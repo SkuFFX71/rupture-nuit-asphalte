@@ -2,6 +2,8 @@
 
 Jeu de conduite 3D pour navigateur. Le Méridien est une région originale de 12 × 12 km, avec environ 80 km de routes entre littoral, ville, vallée et montagne. Dix épreuves jalonnent la carte. Bats les six rivaux pour progresser dans le classement.
 
+La [page Bourgogne–Franche-Comté](https://skuffx71.github.io/rupture-nuit-asphalte/bfc/) permet d’explorer le réseau OpenStreetMap à l’échelle métrique. La carte régionale propose dix départs, dont Dijon, Besançon, Nevers et Les Rousses. Les sources et le format des tuiles sont documentés dans [bfc/data](bfc/data/README.md).
+
 ## Jouer sur Windows ou ROG Ally X
 
 1. Télécharge `Rupture-HD-Windows-v0.3.0.zip` depuis la page Releases.

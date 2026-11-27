@@ -1,0 +1,276 @@
+import { MapGen, gridHeight, makeRoadIndex, roadOffsets } from './mapgen.js';
+
+const STATES = ['asphalt', 'dirt', 'grass'];
+const id = (x, z) => `${x}_${z}`;
+
+function geometry(THREE, data) {
+  const result = new THREE.BufferGeometry();
+  result.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+  result.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
+  result.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
+  result.setAttribute('uv', new THREE.BufferAttribute(data.uv, 2));
+  if (data.line) result.setAttribute('roadMark', new THREE.BufferAttribute(data.line, 1));
+  result.setIndex(new THREE.BufferAttribute(data.indices, 1));
+  return result;
+}
+
+function roadMaterial(THREE, roadTexture) {
+  const material = new THREE.MeshStandardMaterial({map: roadTexture, vertexColors: true, roughness: .86,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2});
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = 'attribute float roadMark; varying float roadPaint;\n' + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nroadPaint = roadMark;');
+    shader.fragmentShader = 'varying float roadPaint;\n' + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      #ifdef USE_MAP
+      float strip = 1.0-smoothstep(0.011, 0.025, abs(vMapUv.x-0.5));
+      float dash = step(0.48, fract(vMapUv.y*0.75));
+      float edges = 1.0-smoothstep(0.009, 0.021, abs(abs(vMapUv.x-0.5)-0.447));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.63,0.62,0.56), max(strip*dash, edges)*roadPaint*0.9);
+      #endif`);
+  };
+  return material;
+}
+
+export class Region {
+  static async create(base) {
+    const region = new Region(base, await MapGen.generate(base));
+    region.overviewTask = fetch(new URL('data/overview.bin', base)).then(response => {
+      if (!response.ok) throw new Error('Aperçu régional indisponible.');
+      return response.arrayBuffer();
+    }).then(bytes => {region.overview = new DataView(bytes);}).catch(error => console.warn(error));
+    return region;
+  }
+
+  constructor(base, manifest) {
+    this.config = manifest;
+    this.size = manifest.tileSize;
+    this.base = base;
+    this.tiles = new Map();
+    this.pending = new Map();
+    this.requests = new Map();
+    this.sequence = 0;
+    this.focus = '';
+    this.targets = null;
+    this.pins = new Set();
+    this.scene = null;
+    this.hasError = false;
+    this.overviewLayer = null;
+    this.worker = new Worker(new URL('worker.js', base), { type: 'module' });
+    this.worker.onmessage = ({data}) => {
+      const request = this.requests.get(data.id);
+      if (!request) return;
+      this.requests.delete(data.id);
+      if (data.error) request.reject(new Error(data.error));
+      else request.resolve(data);
+    };
+    this.worker.onerror = event => {
+      const error = new Error(event.message || 'Le Web Worker des routes n’a pas démarré.');
+      for (const request of this.requests.values()) request.reject(error);
+      this.requests.clear();
+      this.hasError = true;
+    };
+  }
+
+  attach(THREE, scene, terrainTexture, asphaltTexture) {
+    this.THREE = THREE;
+    this.scene = scene;
+    this.terrainMaterial = new THREE.MeshStandardMaterial({map: terrainTexture, vertexColors: true, roughness: .99});
+    this.roadMaterial = roadMaterial(THREE, asphaltTexture);
+    for (const tile of this.tiles.values()) this.draw(tile);
+  }
+
+  request(x, z, lod) {
+    const tileId = id(x, z);
+    if (!Object.hasOwn(this.config.tiles, tileId)) return Promise.resolve(null);
+    const old = this.tiles.get(tileId);
+    if (old?.lod === lod || (old && lod > old.lod)) return Promise.resolve(old);
+    if (this.pending.has(tileId)) return this.pending.get(tileId).then(tile => tile && tile.lod > lod ? this.request(x, z, lod) : tile);
+    if (this.hasError) return Promise.reject(new Error('Le chargeur des routes est indisponible.'));
+    const requestId = ++this.sequence;
+    const pending = new Promise((resolve, reject) => {
+      this.requests.set(requestId, {resolve, reject});
+      const {grid, scale, tileSize} = this.config;
+      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}});
+    }).then(data => {
+      if (this.targets && !this.targets.has(tileId) && !this.pins.has(tileId)) return null;
+      const tile = {x, z, lod, originX: x * this.size, originZ: z * this.size, ...data};
+      tile.roadIndex = makeRoadIndex(data.roads, this.config);
+      if (old) this.remove(old);
+      this.tiles.set(tileId, tile);
+      if (this.scene) this.draw(tile);
+      return tile;
+    }).finally(() => this.pending.delete(tileId));
+    this.pending.set(tileId, pending);
+    return pending;
+  }
+
+  draw(tile) {
+    const scene = this.scene, THREE = this.THREE;
+    tile.meshes = [];
+    for (const [layer, material] of [[tile.terrain, this.terrainMaterial], [tile.road, this.roadMaterial]]) {
+      if (!layer.indices.length) continue;
+      const mesh = new THREE.Mesh(geometry(THREE, layer), material);
+      mesh.position.set(tile.originX, 0, tile.originZ);
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      scene.add(mesh);
+      tile.meshes.push(mesh);
+    }
+    tile.terrain = tile.road = null;
+  }
+
+  remove(tile) {
+    for (const mesh of tile.meshes || []) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+    }
+  }
+
+  update(x, z, force = false) {
+    const i = Math.floor(x / this.size), j = Math.floor(z / this.size);
+    const within = (position, cell) => position - cell * this.size < 1600 ? -1 : (cell + 1) * this.size - position < 1600 ? 1 : 0;
+    const edgeX = within(x, i), edgeZ = within(z, j);
+    const key = `${id(i, j)}:${edgeX}:${edgeZ}`;
+    if (key === this.focus && !force) return;
+    this.focus = key;
+    const priorities = [];
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) priorities.push([Math.max(Math.abs(dx), Math.abs(dz)), dx, dz]);
+    }
+    priorities.sort((a, b) => a[0] - b[0]);
+    this.targets = new Set(priorities.map(([,dx,dz]) => id(i + dx, j + dz)));
+    for (const [distance, dx, dz] of priorities) {
+      const nearEdge = (dx === 0 || dx === edgeX) && (dz === 0 || dz === edgeZ);
+      this.request(i + dx, j + dz, nearEdge ? 1 : [1, 2, 4][distance]).catch(error => console.warn(error.message));
+    }
+    for (const [tileId, tile] of this.tiles) {
+      if (this.targets.has(tileId) || this.pins.has(tileId)) continue;
+      this.remove(tile);
+      this.tiles.delete(tileId);
+    }
+  }
+
+  async preload(x, z) {
+    const i = Math.floor(x / this.size), j = Math.floor(z / this.size);
+    const neighbors = [[i - 1,j], [i + 1,j], [i,j - 1], [i,j + 1]];
+    this.pins = new Set([[i,j], ...neighbors].map(([a,b]) => id(a,b)));
+    try {
+      const data = await this.request(i, j, 1);
+      if (!data) throw new Error('Ce secteur est hors de la région.');
+      await Promise.all(neighbors.map(([a,b]) => this.request(a,b,2)));
+    } finally { this.pins.clear(); }
+  }
+
+  hasTile(x, z) {
+    return Object.hasOwn(this.config.tiles, id(Math.floor(x / this.size), Math.floor(z / this.size)));
+  }
+
+  height(x, z) {
+    const i = Math.floor(x / this.size), j = Math.floor(z / this.size);
+    let tile = this.tiles.get(id(i, j));
+    if (!tile) {
+      for (const [a, b] of [[i - 1,j], [i + 1,j], [i,j - 1], [i,j + 1]]) {
+        tile = this.tiles.get(id(a, b));
+        if (tile) break;
+      }
+    }
+    return tile ? gridHeight(tile.elevation, this.config, x - tile.originX, z - tile.originZ) : 180;
+  }
+
+  eachRoad(x, z, radius, visit) {
+    const scale = this.config.scale;
+    for (let j = Math.floor((z-radius)/this.size); j <= Math.floor((z+radius)/this.size); j++) {
+      for (let i = Math.floor((x-radius)/this.size); i <= Math.floor((x+radius)/this.size); i++) {
+        const tile = this.tiles.get(id(i,j));
+        if (!tile) continue;
+        const data = tile.roads, tx = tile.originX, tz = tile.originZ;
+        for (const k of roadOffsets(tile, x-tx, z-tz, radius)) {
+          visit(tx + data[k]/scale, tz + data[k+1]/scale, tx + data[k+2]/scale, tz + data[k+3]/scale, data[k+4]);
+        }
+      }
+    }
+  }
+
+  nearest(x, z, radius = 60, drivable = false) {
+    let best = Infinity, match = {gap: Infinity, point: null, yaw: 0, surface: 'grass'};
+    this.eachRoad(x, z, radius, (ax, az, bx, bz, meta) => {
+      const kind = meta & 255;
+      if (drivable && (kind > 7 || ((meta >>> 24) & 4))) return;
+      const dx = bx - ax, dz = bz - az;
+      const factor = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+      const px = ax + dx * factor, pz = az + dz * factor;
+      const distance = Math.hypot(x - px, z - pz);
+      const gap = distance - ((meta >>> 8) & 255) * .05;
+      if (gap >= best || distance > radius * 1.5) return;
+      best = gap;
+      match = { gap, point: {x: px, z: pz}, yaw: Math.atan2(dx, dz), surface: STATES[(meta >>> 16) & 255] || 'asphalt', kind };
+    });
+    return match;
+  }
+
+  chooseSpawn(x, z) {
+    let road = this.nearest(x, z, 170, true);
+    if (!road.point) road = this.nearest(x, z, 950, true);
+    if (!road.point) throw new Error('Aucune route carrossable trouvée près de ce repère.');
+    return {...road.point, angle: road.yaw};
+  }
+
+  radar(ctx, player) {
+    const zoom = .172, x = q => 90 + (q - player.x) * zoom, y = q => 60 - (q - player.z) * zoom;
+    ctx.clearRect(0, 0, 180, 120);
+    ctx.save();ctx.beginPath();ctx.rect(0,0,180,120);ctx.clip();
+    for (const major of [false, true]) {
+      ctx.beginPath();
+      this.eachRoad(player.x, player.z, 614, (ax, az, bx, bz, meta) => {
+        if (((meta & 255) < 4) !== major) return;
+        ctx.moveTo(x(ax), y(az)); ctx.lineTo(x(bx), y(bz));
+      });
+      ctx.strokeStyle = major ? '#f4c779' : '#8493a4';
+      ctx.lineWidth = major ? 2.1 : 1.35;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  atlas(canvas, player) {
+    const ctx = canvas.getContext('2d'), {width, height} = canvas;
+    const [left, bottom, right, top] = this.config.bounds;
+    const scale = Math.min((width-30)/(right-left), (height-30)/(top-bottom));
+    const x = n => width/2+(n-(left+right)/2)*scale, z = n => height/2-(n-(bottom+top)/2)*scale;
+    if (!this.overviewLayer || (!this.overviewDrawn && this.overview)) {
+      const photo = document.createElement('canvas');photo.width=width;photo.height=height;
+      const map=photo.getContext('2d');map.fillStyle='#141e22';map.fillRect(0,0,width,height);
+      map.fillStyle='#304235';map.strokeStyle='#78937e';map.lineWidth=1;
+      for (const outline of this.config.outline) {
+        map.beginPath();outline.forEach(([px,pz],i) => i ? map.lineTo(x(px),z(pz)) : map.moveTo(x(px),z(pz)));
+        map.closePath();map.fill();map.stroke();
+      }
+      if (this.overview) {
+        const routes=this.overview;
+        for (let klass=2;klass>=0;klass--) {
+          map.beginPath();
+          for (let i=0;i<routes.byteLength;i+=17) {
+            if (routes.getUint8(i+16)!==klass) continue;
+            map.moveTo(x(routes.getInt32(i,true)), z(routes.getInt32(i+4,true)));
+            map.lineTo(x(routes.getInt32(i+8,true)), z(routes.getInt32(i+12,true)));
+          }
+          map.lineWidth=klass===0?1.26:.72;map.strokeStyle=['#f3ab61','#dfce92','#b0ae86'][klass];map.stroke();
+        }
+        this.overviewDrawn = true;
+      }
+      this.overviewLayer = photo;
+    }
+    ctx.drawImage(this.overviewLayer,0,0);
+    ctx.font='11px system-ui';
+    for (const city of this.config.cities) {
+      ctx.fillStyle='#fff2ce';ctx.beginPath();ctx.arc(x(city.x),z(city.z),2.5,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle='#202920';ctx.lineWidth=3;ctx.strokeText(city.name,x(city.x)+5,z(city.z)-4);
+      ctx.fillText(city.name,x(city.x)+5,z(city.z)-4);
+    }
+    ctx.fillStyle='#57e8e5';ctx.beginPath();ctx.arc(x(player.x),z(player.z),5,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#b9cac3';ctx.fillText('N ↑',width-38,24);
+    ctx.strokeStyle='#c1d3c7';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(18,height-22);ctx.lineTo(18+50000*scale,height-22);ctx.stroke();
+    ctx.fillText('50 km',18,height-28);
+  }
+}

@@ -1,0 +1,9 @@
+Rupture · Bourgogne–Franche-Comté
+
+Dans la version en ligne, ouvre la page, choisis une voiture et clique sur Prendre le volant.
+
+Pour jouer hors ligne sous Windows, extrais l’archive puis lance Lancer.bat. Le lanceur utilise Python 3 pour servir les tuiles depuis ton PC et ouvrir le navigateur. Garde sa fenêtre ouverte pendant la partie.
+
+Le départ est près de Dijon. Ouvre la carte avec M, le bouton Affichage de la manette ou le bouton Carte régionale. Choisis un départ pour déplacer ta voiture près d’une autre ville. Les flèches servent à conduire et Espace actionne le frein à main. La BMW M3 E46 utilise la simulation Rapier. F3 ouvre sa télémétrie.
+
+Le réseau est importé à l’échelle métrique à partir d’OpenStreetMap. Les routes et les chemins sont chargés autour de la voiture. Les données comprennent les voies privées et les sentiers cartographiés. Consulte Sources.html pour les attributions et les licences.
