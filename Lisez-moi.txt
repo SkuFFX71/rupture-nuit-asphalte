@@ -1,0 +1,15 @@
+﻿Rupture HD · Le Méridien · version 0.3.0
+
+Extrais toute l’archive, puis ouvre « Rupture HD.html » dans Edge ou Chrome.
+Le jeu fonctionne hors ligne sur Windows et ROG Ally X. Sur ROG Ally X, sélectionne le mode Manette.
+
+Choisis Exploration puis Jouer. Ouvre Carte pour choisir une épreuve et afficher sa direction et sa distance. Arrête-toi près de la balise de départ pour la lancer. La carte affiche les six rivaux et ton prochain défi.
+
+Clavier
+Flèches pour conduire, Espace pour le frein à main, M pour la carte, E pour l’épreuve, C pour la caméra, R pour se replacer, Échap pour faire pause.
+
+Manette Xbox
+Stick gauche pour diriger, RT pour accélérer, LT pour freiner ou reculer à l’arrêt, A pour le frein à main, Affichage pour la carte, B pour l’épreuve, X pour la caméra, Y pour se replacer, Menu pour faire pause.
+
+Les chronos, le classement et les réglages sont enregistrés dans le navigateur utilisé.
+Les crédits et conditions des éléments inclus figurent dans « Licences.txt ».

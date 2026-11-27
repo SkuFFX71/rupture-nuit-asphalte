@@ -1,0 +1,28 @@
+# Rupture · Le Méridien
+
+Jeu de conduite 3D pour navigateur. Le Méridien est une région originale de 12 × 12 km, avec environ 80 km de routes entre littoral, ville, vallée et montagne. Dix épreuves jalonnent la carte. Bats les six rivaux pour progresser dans le classement.
+
+## Jouer sur Windows ou ROG Ally X
+
+1. Télécharge `Rupture-HD-Windows-v0.3.0.zip` depuis la page Releases.
+2. Choisis **Extraire tout**, puis ouvre **Rupture HD.html** dans Edge ou Chrome.
+3. Choisis une voiture et sélectionne **Jouer** avec le mode **Exploration** actif.
+
+Le jeu fonctionne hors ligne une fois extrait. Sur ROG Ally X, utilise le mode Manette pour les commandes intégrées. Le classement, les chronos et les réglages du garage sont enregistrés dans le navigateur utilisé.
+
+| Action | Clavier | Manette Xbox |
+| --- | --- | --- |
+| Accélérer / freiner et reculer à l’arrêt | ↑ / ↓ | RT / LT |
+| Tourner | ← / → | Stick gauche |
+| Frein à main | Espace | A |
+| Carte et épreuves | M | Affichage (View) |
+| Lancer l’épreuve à proximité | E | B |
+| Changer de caméra | C | X |
+| Replacer la voiture | R | Y |
+| Pause | Échap | Menu |
+
+Choisis une épreuve dans la carte pour afficher sa direction et sa distance. Rejoins la balise, arrête-toi près du départ, puis lance l’épreuve. Les épreuves de drift comptent les travers contrôlés et les autres épreuves mesurent le temps. Le classement de la carte indique le prochain rival à défier.
+
+Les 17 fiches techniques du garage incluent leurs sources. Les BMW M3 E46, M2 F87 et M4 G82 disposent de modèles texturés. Les autres voitures et les décors du Méridien utilisent des modèles simplifiés et des éléments générés dans le jeu.
+
+Les conditions et crédits des éléments inclus figurent dans `Licences.txt`.
