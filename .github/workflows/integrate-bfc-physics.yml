@@ -11,6 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node tools/integrate-bfc-physics.mjs
+      - run: node tools/test-bfc-physics.mjs
       - name: Commit generated game page
         run: |
           git add bfc/index.html
