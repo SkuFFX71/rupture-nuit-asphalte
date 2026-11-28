@@ -1,4 +1,4 @@
-import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.12';
+import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.14';
 import { roadsideMeshes } from './roadside.js?v=0.5.10';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.10';
 import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.13';
@@ -72,7 +72,7 @@ export class Region {
     this.sceneryRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.13', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.14', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
