@@ -3,7 +3,7 @@ import earcut from './vendor/earcut.js';
 const WALLS = [[.57,.48,.38],[.63,.63,.57],[.53,.57,.58],[.47,.52,.53],[.50,.54,.55],
   [.64,.56,.45],[.58,.61,.54],[.43,.50,.55],[.56,.48,.38],[.60,.48,.45]];
 
-export function unpackBuildings(raw, cfg, x0, z0, height) {
+export function unpackBuildings(raw, cfg, x0, z0, height, profiles) {
   const buildings = [], view = new DataView(raw);
   if (view.getUint32(0) !== 0x42464342) throw Error('Format de bâtiments inconnu.');
   const count = view.getUint32(4, true);
@@ -34,7 +34,17 @@ export function unpackBuildings(raw, cfg, x0, z0, height) {
     const roofFaces = earcut(points, rings.slice(1), 2);
     if (!roofFaces.length) continue;
     const polygon = points.map((p,j) => p - (j%2 ? cz : cx));
-    buildings.push({id,type,x:x0+cx,z:z0+cz,y:low-.35,h:high+h-low+.35,w,d,roof,polygon,rings,roofFaces});
+    const building={id,type,x:x0+cx,z:z0+cz,y:low-.35,h:high+h-low+.35,w,d,roof,polygon,rings,roofFaces};
+    const profile=profiles?.[id];
+    if(profile){
+      const base=height(cx,cz), vertices=profile[1];
+      let peak=0;
+      for(let i=2;i<vertices.length;i+=3)peak=Math.max(peak,vertices[i]*.01);
+      building.h=base+peak-building.y;
+      building.roofBase=base;
+      building.roofProfile=profile;
+    }
+    buildings.push(building);
   }
   return buildings;
 }
@@ -67,10 +77,31 @@ export function buildingMesh(buildings, x0, z0) {
   };
   for (const b of buildings) {
     const {polygon,rings} = b;
-    const top=b.y+b.h, x=b.x-x0, z=b.z-z0;
-    const gabled = rectangleRoof(b), wallTop = top-(gabled?b.roof:0);
+    const x=b.x-x0, z=b.z-z0;
     const paint = WALLS[b.type] || WALLS[0], tone = .87 + (Number(b.id.slice(-4))%90)/380;
     const roofColor = (b.type <= 1 ? [.33,.17,.11] : [.33,.32,.29]).map(c=>c*tone);
+    const wallColor=paint.map(channel=>channel*tone);
+    if(b.roofProfile){
+      const [,coordinates,faces,walls]=b.roofProfile, top=[];
+      for(let i=0;i<coordinates.length;i+=3){
+        top.push([x+coordinates[i]*.001,b.roofBase+coordinates[i+2]*.01,z+coordinates[i+1]*.001]);
+      }
+      for(let i=0;i<faces.length;i+=3){
+        const a=top[faces[i]],c=top[faces[i+1]],d=top[faces[i+2]];
+        triangle(a,c,d,roofColor,true);
+      }
+      for(let i=0;i<walls.length;i+=2){
+        const e=top[walls[i]],c=top[walls[i+1]],a=point(e[0],e[2],b.y),d=point(c[0],c[2],b.y);
+        const dx=c[0]-e[0],dz=c[2]-e[2],length=Math.hypot(dx,dz);
+        const ue=((e[0]-x)*dx+(e[2]-z)*dz)/(length*3.5),uc=ue+length/3.5;
+        const vc=(c[1]-b.y)/3.1,ve=(e[1]-b.y)/3.1;
+        triangle(a,c,e,wallColor,false,[ue,0],[uc,vc],[ue,ve]);
+        triangle(a,d,c,wallColor,false,[ue,0],[uc,0],[uc,vc]);
+      }
+      continue;
+    }
+    const top=b.y+b.h;
+    const gabled=rectangleRoof(b),wallTop=top-(gabled?b.roof:0);
     for (let r=0;r<rings.length;r++) {
       const start=rings[r], end=rings[r+1]||polygon.length/2;
       for (let i=start;i<end;i++) {
@@ -78,7 +109,6 @@ export function buildingMesh(buildings, x0, z0) {
         const ax=x+polygon[i*2],az=z+polygon[i*2+1],bx=x+polygon[j*2],bz=z+polygon[j*2+1];
         const a=point(ax,az,b.y), c=point(bx,bz,wallTop), d=point(bx,bz,b.y), e=point(ax,az,wallTop);
         const du=Math.hypot(ax-bx,az-bz)/3.5, dv=(wallTop-b.y)/3.1;
-        const wallColor=paint.map(channel=>channel*tone);
         triangle(a,e,c,wallColor,false,[0,0],[0,dv],[du,dv]);triangle(a,c,d,wallColor,false,[0,0],[du,dv],[du,0]);
       }
     }

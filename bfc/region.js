@@ -1,7 +1,7 @@
 import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.12';
 import { roadsideMeshes } from './roadside.js?v=0.5.10';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.10';
-import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.10';
+import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.13';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
@@ -39,12 +39,13 @@ function roadMaterial(THREE, roadTexture) {
 export class Region {
   static async create(base) {
     const region = new Region(base, await MapGen.generate(base));
-    const files = ['roadside/manifest.json','buildings/manifest.json?v=0.5.12','neighbor-regions.json','forest/manifest.json'];
-    if(region.config.detailSector)files.push('communes-detail.json?v=0.5.12');
-    const [roadside,buildings,neighbors,forest,communes] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
+    const files = ['roadside/manifest.json','buildings/manifest.json?v=0.5.12','neighbor-regions.json','forest/manifest.json',
+      'roofs/manifest.json?v=0.5.13','communes-detail.json?v=0.5.12'];
+    const [roadside,buildings,neighbors,forest,roofs,communes] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
       .then(response=>response.ok?response.json():null).catch(()=>null)));
     region.roadsideConfig = roadside;
     region.buildingsConfig = buildings;
+    region.roofConfig = roofs;
     region.neighborConfig = neighbors;
     region.detailPlaces = communes || [];
     if(forest?.side*forest?.cell===region.size)region.forestConfig=forest;
@@ -71,7 +72,7 @@ export class Region {
     this.sceneryRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.12', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.13', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -126,7 +127,8 @@ export class Region {
       const forestSide=this.forestConfig?.tiles[tileId]?this.forestConfig.side:0;
       const revised=this.config.refinedTiles?.includes(tileId);
       const hasWater=Boolean(this.config.waterTiles?.[tileId]);
-      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary,revised,hasWater});
+      const hasRoofs=Boolean(buildingConfig&&this.roofConfig?.tiles[tileId]);
+      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary,revised,hasWater,hasRoofs});
     }).then(data => {
       if (this.targets && !this.targets.has(tileId) && !this.pins.has(tileId)) return null;
       const tile = {x, z, lod, originX: x * this.size, originZ: z * this.size, ...data};

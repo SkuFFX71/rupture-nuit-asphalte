@@ -1,4 +1,4 @@
-import { buildingMesh } from './building-mesh.js';
+import { buildingMesh } from './building-mesh.js?v=0.5.13';
 import { TRUNK_RADIUS, TRUNK_HEIGHT, TRUNK_CENTER, TRUNK_TOP_RADIUS, TRUNK_SIDES } from './forest.js?v=0.5.10';
 
 const BIN = 32;
