@@ -108,38 +108,101 @@ export function roadWidth(meta) {
   return width + Math.min(width * .14, 1.1);
 }
 
-export function buildRoadMesh(roads, hAt, config, lod = 1) {
+function clipRoadPolygon(poly, signedDistance) {
+  if (!poly.length) return poly;
+  const result = [];
+  let a = poly[poly.length - 1], da = signedDistance(a);
+  for (const b of poly) {
+    const db = signedDistance(b);
+    if ((da >= 0) !== (db >= 0)) {
+      const t = da / (da - db);
+      result.push(a.map((v, i) => v + (b[i] - v) * t));
+    }
+    if (db >= 0) result.push(b);
+    a = b; da = db;
+  }
+  return result;
+}
+
+export function buildRoadMesh(roads, hAt, config, lod = 1, ground = null) {
   const positions = [], colors = [], normals = [], uv = [], line = [], indices = [];
+  // Use exactly the triangles that the renderer draws, including the LOD border fans.
+  const mesh = ground || buildTerrainMesh(hAt, config, 0, 0, lod);
+  const { tileSize, grid } = config;
+  const spacing = tileSize / grid * lod, n = Math.ceil(grid / lod);
+  const cell = v => Math.max(0, Math.min(n - 1, Math.floor(v / spacing)));
+  const bins = Array.from({length: n * n}, () => []);
+  const p = mesh.positions;
+  for (let k = 0; k < mesh.indices.length; k += 3) {
+    const a = mesh.indices[k] * 3, b = mesh.indices[k + 1] * 3, c = mesh.indices[k + 2] * 3;
+    const x = cell((p[a] + p[b] + p[c]) / 3), z = cell((p[a+2] + p[b+2] + p[c+2]) / 3);
+    bins[z * n + x].push(k);
+  }
   for (let i = 0; i < roads.length; i += 5) {
     const meta = roads[i + 4], klass = meta & 255, width = roadWidth(meta);
     if (klass > (lod === 4 ? 4 : lod === 2 ? 8 : 9)) continue;
-    const [ax, az, bx, bz] = [roads[i], roads[i + 1], roads[i + 2], roads[i + 3]].map(p => p / config.scale);
-    const surface = (meta >>> 16) & 255, flags = meta >>> 24;
-    const len = length2D(ax, az, bx, bz);
+    const [ax, az, bx, bz] = [roads[i], roads[i+1], roads[i+2], roads[i+3]].map(v => v / config.scale);
+    const len = Math.hypot(bx-ax, bz-az);
     if (!len || width < .5) continue;
-    const dx = (bx - ax) / len, dz = (bz - az) / len;
-    const count = Math.ceil(len / (lod === 1 ? 13 : 24));
-    const w = width * .5, start = positions.length / 3;
-    const shade = surface === 1 ? [.51, .423, .31] : surface === 2 ? [.37,.415,.262] : COLORS[klass];
+    const dx = (bx-ax)/len, dz = (bz-az)/len, w = width/2;
+    const surface = (meta >>> 16) & 255, flags = meta >>> 24;
+    const shade = surface === 1 ? [.51,.423,.31] : surface === 2 ? [.37,.415,.262] : COLORS[klass];
     const paint = klass < 4 && surface === 0 && !(flags & 2) ? 1 : 0;
-    const endOverlap = Math.min(.28 * width, Math.max(.1, len * .13));
-    for (let step = 0; step <= count; step++) {
-      const run = step / count;
-      const drift = step === 0 ? -endOverlap : step === count ? endOverlap : 0;
-      const x = mix(ax, bx, run) + drift * dx, z = mix(az, bz, run) + drift * dz;
-      for (const side of [-1, 1]) {
-        const px = x + dz * w * side, pz = z - dx * w * side;
-        positions.push(px, hAt(px, pz) + .09, pz); normals.push(0, 1, 0);
-        colors.push(...shade); line.push(paint);
-        uv.push(side < 0 ? 0 : 1, (len * run + (ax * dx + az * dz) % 18) / width);
+    const overlap = Math.min(.28*width, Math.max(.1,len*.13));
+    const offset = (ax*dx+az*dz)%18;
+    const along = v => (v[0]-ax)*dx+(v[2]-az)*dz;
+    const lateral = v => (v[0]-ax)*dz-(v[2]-az)*dx;
+    const point = (s,t) => [ax+dx*s+dz*t,0,az+dz*s-dx*t];
+    const corners = [point(-overlap,-w),point(len+overlap,-w),point(len+overlap,w),point(-overlap,w)];
+    const minX = Math.min(...corners.map(v=>v[0])), maxX = Math.max(...corners.map(v=>v[0]));
+    const minZ = Math.min(...corners.map(v=>v[2])), maxZ = Math.max(...corners.map(v=>v[2]));
+    function emit(poly, sampleOutside = false) {
+      if (poly.length < 3) return;
+      const start = positions.length/3;
+      for (const v of poly) {
+        const [x,y,z] = v;
+        positions.push(x,(sampleOutside ? hAt(x,z) : y)+.09,z);
+        normals.push(0,1,0); colors.push(...shade); line.push(paint);
+        uv.push(Math.max(0,Math.min(1,(lateral(v)/w+1)*.5)),(Math.max(0,Math.min(len,along(v)))+offset)/width);
       }
-      if (step > 0) {
-        const j = start + step * 2;
-        indices.push(j - 2, j, j - 1, j - 1, j, j + 1);
+      for (let j=1;j+1<poly.length;j++) {
+        const a=poly[0], b=poly[j], c=poly[j+1];
+        const area=(b[2]-a[2])*(c[0]-a[0])-(b[0]-a[0])*(c[2]-a[2]);
+        if (area>1e-8) indices.push(start,start+j,start+j+1);
+      }
+    }
+    for (let z=cell(minZ); z<=cell(maxZ); z++) for (let x=cell(minX); x<=cell(maxX); x++) {
+      for (const k of bins[z*n+x]) {
+        let poly = [0,1,2].map(j=>{
+          const v=mesh.indices[k+j]*3;
+          return [p[v],p[v+1],p[v+2]];
+        });
+        poly=clipRoadPolygon(poly,v=>along(v)+overlap);
+        poly=clipRoadPolygon(poly,v=>len+overlap-along(v));
+        poly=clipRoadPolygon(poly,v=>lateral(v)+w);
+        poly=clipRoadPolygon(poly,v=>w-lateral(v));
+        emit(poly);
+      }
+    }
+    // Preserve the original overlap at tile boundaries. The neighbouring tile
+    // provides the exact drape for its own road segments once loaded.
+    if (minX<0 || maxX>tileSize || minZ<0 || maxZ>tileSize) {
+      const pieces=Math.max(1,Math.ceil(len/(lod===1?13:24)));
+      for(let j=0;j<pieces;j++){
+        const s0=j===0?-overlap:len*j/pieces, s1=j===pieces-1?len+overlap:len*(j+1)/pieces;
+        const quad=[point(s0,-w),point(s1,-w),point(s1,w),point(s0,w)];
+        let middle=quad;
+        emit(clipRoadPolygon(middle,v=>-v[0]),true);
+        middle=clipRoadPolygon(middle,v=>v[0]);
+        emit(clipRoadPolygon(middle,v=>v[0]-tileSize),true);
+        middle=clipRoadPolygon(middle,v=>tileSize-v[0]);
+        emit(clipRoadPolygon(middle,v=>-v[2]),true);
+        middle=clipRoadPolygon(middle,v=>v[2]);
+        emit(clipRoadPolygon(middle,v=>v[2]-tileSize),true);
       }
     }
   }
-  return { positions: new Float32Array(positions), normals: new Float32Array(normals), colors: new Float32Array(colors), uv: new Float32Array(uv), line: new Float32Array(line), indices: new Uint32Array(indices) };
+  return {positions:new Float32Array(positions),normals:new Float32Array(normals),colors:new Float32Array(colors),uv:new Float32Array(uv),line:new Float32Array(line),indices:new Uint32Array(indices)};
 }
 
 const BIN = 256;
