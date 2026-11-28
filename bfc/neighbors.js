@@ -18,7 +18,7 @@ function geodetic(x,z){
   return [lon,phi/RAD];
 }
 
-function projected(lon,lat){
+export function projected(lon,lat){
   const phi=lat*RAD,s=ECC*Math.sin(phi);
   const latIso=Math.log(Math.tan(Math.PI/4+phi/2)*((1-s)/(1+s))**(ECC/2));
   const r=LAMBERT_C*Math.exp(-LAMBERT_N*latIso), k=LAMBERT_N*(lon-3)*RAD;

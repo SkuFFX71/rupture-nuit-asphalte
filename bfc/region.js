@@ -1,4 +1,5 @@
 import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.1';
+import { roadsideMeshes } from './roadside.js?v=0.5.8';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
@@ -36,6 +37,7 @@ function roadMaterial(THREE, roadTexture) {
 export class Region {
   static async create(base) {
     const region = new Region(base, await MapGen.generate(base));
+    region.roadsideConfig = await fetch(new URL('data/roadside/manifest.json',base)).then(response=>response.ok?response.json():null).catch(()=>null);
     region.buildingsConfig = await fetch(new URL('data/buildings/manifest.json', base)).then(response => response.ok ? response.json() : null).catch(() => null);
     region.neighborConfig = await fetch(new URL('data/neighbor-regions.json', base)).then(response => response.ok ? response.json() : null).catch(() => null);
     region.overviewTask = fetch(new URL('data/overview.bin', base)).then(response => {
@@ -59,7 +61,7 @@ export class Region {
     this.scene = null;
     this.hasError = false;
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.4', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.8', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -107,7 +109,8 @@ export class Region {
       this.requests.set(requestId, {resolve, reject});
       const {grid, scale, tileSize} = this.config;
       const buildingConfig = lod <= 2 && this.buildingsConfig?.tiles[tileId] ? {pad:this.buildingsConfig.pad,scale:this.buildingsConfig.scale} : null;
-      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,remote,outside,boundary});
+      const hasRoadside=lod<=2&&Boolean(this.roadsideConfig?.tiles[tileId]);
+      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,remote,outside,boundary});
     }).then(data => {
       if (this.targets && !this.targets.has(tileId) && !this.pins.has(tileId)) return null;
       const tile = {x, z, lod, originX: x * this.size, originZ: z * this.size, ...data};
@@ -133,6 +136,15 @@ export class Region {
       scene.add(mesh);
       tile.meshes.push(mesh);
     }
+    if(tile.roadside){
+      for(const mesh of roadsideMeshes(THREE,tile.roadside,(x,z)=>gridHeight(tile.elevation,this.config,x,z))){
+        mesh.position.set(tile.originX,0,tile.originZ);
+        mesh.matrixAutoUpdate=false;
+        mesh.updateMatrix();
+        scene.add(mesh);
+        tile.meshes.push(mesh);
+      }
+    }
     tile.terrain = tile.road = tile.buildingsMesh = null;
   }
 
@@ -140,6 +152,11 @@ export class Region {
     for (const mesh of tile.meshes || []) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
+      if(mesh.material.userData.localRoadside){
+        mesh.material.map?.dispose();
+        mesh.material.dispose();
+        mesh.dispose?.();
+      }
     }
   }
 
@@ -265,7 +282,7 @@ export class Region {
     ctx.restore();
   }
 
-  atlas(canvas, player) {
+  atlas(canvas, player, home) {
     const ctx = canvas.getContext('2d'), {width, height} = canvas;
     const seeNeighbors=Boolean(this.tiles.get(id(Math.floor(player.x/this.size),Math.floor(player.z/this.size)))?.remote);
     if(seeNeighbors!==this.atlasNeighbors){this.overviewLayer=null;this.atlasNeighbors=seeNeighbors;}
@@ -315,6 +332,11 @@ export class Region {
       ctx.fillStyle='#fff2ce';ctx.beginPath();ctx.arc(x(city.x),z(city.z),2.5,0,Math.PI*2);ctx.fill();
       ctx.strokeStyle='#202920';ctx.lineWidth=3;ctx.strokeText(city.name,x(city.x)+5,z(city.z)-4);
       ctx.fillText(city.name,x(city.x)+5,z(city.z)-4);
+    }
+    if(home){
+      ctx.fillStyle='#ffc577';ctx.fillRect(x(home.x)-3,z(home.z)-3,7,7);
+      ctx.strokeStyle='#202920';ctx.lineWidth=3;ctx.strokeText('Mon repère',x(home.x)+6,z(home.z)+15);
+      ctx.fillText('Mon repère',x(home.x)+6,z(home.z)+15);
     }
     ctx.fillStyle='#57e8e5';ctx.beginPath();ctx.arc(x(player.x),z(player.z),5,0,Math.PI*2);ctx.fill();
     ctx.fillStyle='#b9cac3';ctx.fillText('N ↑',width-38,24);

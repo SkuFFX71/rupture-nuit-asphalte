@@ -6,6 +6,8 @@ La [page Bourgogne–Franche-Comté](https://skuffx71.github.io/rupture-nuit-asp
 
 Après la première victoire, **Carrière → Atelier** donne accès au moteur, aux trains roulants et à la carrosserie. L’aperçu 3D et les valeurs de puissance et de couple permettent de comparer les pièces avant leur installation. En exploration, le menu Pause donne accès à la carrière à la manette.
 
+Dans **Carte régionale**, cherche une rue ou une adresse, puis sélectionne l’empreinte d’une habitation pour en faire ton repère. Le bouton **Mon repère** permet de rejoindre la route proche. La fonction utilise la Géoplateforme de l’IGN et les bâtiments cartographiés du secteur.
+
 ## Bourgogne–Franche-Comté sur PC et ROG Ally X
 
 - [Jouer dans le navigateur](https://skuffx71.github.io/rupture-nuit-asphalte/bfc/).

@@ -277,8 +277,43 @@ body.exploring #hint{bottom:79px}
 }
 </style>
 <dialog id="atlas" aria-labelledby="atlas-title">
- <header><h2 id="atlas-title">Carte du Méridien</h2><button id="atlas-close">Fermer</button></header>
- <div id="atlas-layout">
+ <header><h2 id="atlas-title">Carte du Méridien</h2><button id="atlas-home" hidden type="button">Mon repère</button><button id="atlas-close">Fermer</button></header>
+ <style>
+#address-panel{margin:12px 0;padding:12px;border:1px solid #6e8b7d66;background:#182421;border-radius:5px}
+#address-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px}
+#address-form label{grid-column:1/-1;color:#e4eadc;font-size:14px}
+#address-query{min-width:0;border:1px solid #7a9386;background:#111915;color:#f6f5ea;border-radius:4px;padding:8px;font:inherit}
+#address-form button{margin:0}
+#address-status{margin:8px 0;color:#d1ddd0;font-size:13px}
+#address-source{font-size:12px;color:#a8c3b3}
+#address-results,#address-buildings,#address-actions{display:flex;align-items:stretch;gap:5px;flex-wrap:wrap;margin:6px 0}
+#address-results button,#address-buildings button,#address-actions button{font-size:12px}
+#address-buildings button[aria-pressed="true"]{background:#564523;border-color:#ffd282;color:#fff5d6}
+#address-canvas{display:block;width:min(100%,560px);height:auto;border:1px solid #647b6e;border-radius:4px;margin:auto}
+#address-plan{margin-top:8px}
+#address-actions{justify-content:center}
+#atlas-home{margin-left:auto}
+</style>
+<section id="address-panel" hidden>
+ <form id="address-form" autocomplete="off">
+  <label for="address-query">Trouver ma rue ou ma maison</label>
+  <input id="address-query" type="search" maxlength="160" placeholder="Numéro, rue et commune" required>
+  <button id="address-submit" type="submit">Chercher</button>
+ </form>
+ <p id="address-status" role="status"></p>
+ <div id="address-results" aria-label="Adresses trouvées"></div>
+ <div id="address-plan" hidden>
+  <canvas id="address-canvas" width="560" height="300" aria-label="Plan des bâtiments autour de l’adresse"></canvas>
+  <div id="address-buildings" aria-label="Bâtiments à sélectionner"></div>
+  <div id="address-actions">
+   <button id="address-travel" type="button">Rejoindre la rue</button>
+   <button id="address-save" type="button" disabled>Choisir comme repère</button>
+  </div>
+ </div>
+ <small id="address-source">Recherche d’adresse via la Géoplateforme de l’IGN.</small>
+</section>
+
+<div id="atlas-layout">
   <canvas id="atlas-canvas" width="480" height="480" aria-label="Réseau routier et départs régionaux"></canvas>
   <section><p id="rival-line"></p><div id="rival-ranks" aria-label="Classement des rivaux"></div><div id="atlas-events" aria-label="Épreuves et destinations"></div></section>
  </div>
@@ -7419,6 +7454,7 @@ function drawDetailedDebug(now, dt) {
 
 let bfcRegion = null, bfcLoading = null, bfcScene = null, bfcRadarTime = -1;
 let bfcSpawn = null, bfcOriginX = 0, bfcOriginZ = 0;
+let bfcTraveling = false, bfcAtlasVisit = 0;
 const bfcPublicNumber = new Intl.NumberFormat('fr-FR');
 
 function isBfcActive() { return mode === 'explore' && bfcRegion !== null; }
@@ -7430,7 +7466,7 @@ function prepareBfcStart(resume) {
   button.disabled = true;
   message.hidden = false;
   message.textContent = 'Chargement du relief et des routes autour de Dijon…';
-  bfcLoading = import('./region.js?v=0.5.4').then(({Region}) => Region.create(new URL('.', document.baseURI)))
+  bfcLoading = import('./region.js?v=0.5.8').then(({Region}) => Region.create(new URL('.', document.baseURI)))
     .then(async region => {
       await careerRoster(region.base);
       const race = careerNext();
@@ -7551,6 +7587,7 @@ function drawBfcHUD() {
 
 function openBfcAtlas() {
   if(careerRace&&!careerRace.done)return;
+  bfcAtlasVisit++;
   status = 'atlas';clearControls();showTouch(false);
   const metadata = bfcRegion.config;
   $('atlas-title').textContent = 'Bourgogne–Franche-Comté';
@@ -7565,11 +7602,15 @@ function openBfcAtlas() {
     button.onclick = () => jumpBfc(city);
     list.append(button);
   }
-  bfcRegion.atlas($('atlas-canvas'),bfcWalker&&!bfcInterior?bfcWalker:player);
+  openAddressSearch();
+  bfcRegion.atlas($('atlas-canvas'),bfcWalker&&!bfcInterior?bfcWalker:player,careerProfile().home);
   atlas.showModal();
 }
 
 async function jumpBfc(city) {
+  if(bfcTraveling||addressBusy)return;
+  bfcTraveling=true;
+  const visit=bfcAtlasVisit;
   const buttons = [...$('atlas-events').querySelectorAll('button')];
   const line = $('rival-line');
   const old = line.textContent;
@@ -7578,7 +7619,7 @@ async function jumpBfc(city) {
   try {
     await bfcRegion.preload(city.x, city.z);
     const spawn = bfcRegion.chooseSpawn(city.x, city.z);
-    if (!atlas.open) return;
+    if (!atlas.open||visit!==bfcAtlasVisit) return;
     resetBfcWalking();
     bfcSpawn = worldState.spawn = spawn;
     placeOnTerrain(spawn, spawn.angle);
@@ -7588,7 +7629,7 @@ async function jumpBfc(city) {
     atlas.close();
     line.textContent = old;
   } catch (error) { line.textContent = error.message; }
-  finally { buttons.forEach(button => {button.disabled = false;}); }
+  finally { bfcTraveling=false;buttons.forEach(button => {button.disabled = false;}); }
 }
 
 const careerCatalog={"starter":{"id":"bmw-116i","name":"BMW 116i E87","brand":"BMW","market":"Allemagne","year":2010,"engine":"4 cylindres 2,0 L atmosphérique","cyl":4,"hp":122,"kw":90,"torque":185,"torqueRpm":3000,"powerRpm":6000,"red":6500,"mass":1350,"top":204,"length":4.239,"width":1.748,"height":1.421,"wheelbase":2.66,"final":3.38,"box":"manual6","ratios":[4.32,2.46,1.66,1.23,1.0,0.85],"color":6515569,"grip":0.96,"frontWeight":0.51,"dragArea":0.65,"radius":0.309,"style":"hatch","source":"https://www.press.bmwgroup.com/spain/article/attachment/T0084819ES/132019"},"starterPhysics":{"chassis":{"mass":1350,"wheelbase":2.66,"frontTrack":1.484,"rearTrack":1.497,"centerOfMass":{"x":0,"y":0.53,"z":0.03},"inertia":{"x":1810,"y":2010,"z":520},"colliders":[{"half":[0.82,0.24,1.99],"center":[0,0.4,0]},{"half":[0.67,0.27,0.93],"center":[0,0.97,-0.22]}]},"wheel":{"frontRadius":0.309,"rearRadius":0.309,"inertia":1.13},"suspension":{"front":{"rest":0.45,"spring":30750,"bump":2300,"rebound":3200,"antiRoll":8400},"rear":{"rest":0.45,"spring":28500,"bump":2150,"rebound":3000,"antiRoll":6550}},"tires":{"muX":1.02,"muYFront":0.99,"muYRear":1.01,"referenceLoad":3300},"engine":{"idleRpm":800,"redlineRpm":6500,"flywheelInertia":0.24,"engineBrakeBase":11,"engineBrakePerRad":0.049,"torqueCurve":[[0,0],[800,90],[1600,145],[2500,176],[3000,185],[4200,169],[5200,152],[6000,143],[6500,124],[6700,0]]},"transmission":{"forwardRatios":[4.32,2.46,1.66,1.23,1,0.85],"finalDrive":3.38,"upshiftRpm":6100,"downshiftRpm":1900,"clutchCapacity":235,"clutchLaunchRpm":1950,"differential":{"type":"open","lockFraction":0,"preload":0}},"aero":{"dragArea":0.65,"frontDownforceArea":-0.035,"rearDownforceArea":-0.065},"brakes":{"maxTorque":4510,"frontBias":0.66}},"carPriceMultiplier":0.7,"prices":{"bmw-116i":3360,"m3-e46":18690,"m2-f87":28350,"m4-g82":52430,"m3-e92":26950,"m5-f90":40250,"golf-r20":23590,"rs3-8y":37730,"c63-s":36750,"911-gt3":111300,"a110-s":45360,"supra-a90":34860,"mustang-dh":46130,"corvette-c8":64750,"m3-e30":55930,"mx5-nd":11340,"emira-v6":58730,"458-italia":124600,"bmw-118i":4760,"bmw-120i":6370},"upgradePrices":{"tires":[0,480,690,530],"suspension":[0,1040,1250],"brakes":[0,780,1060],"differential":[0,960,1420],"steering":[0,840],"fenders":[0,1160],"bonnet":[0,1490,830],"front":[0,640,720],"rear":[0,520,625],"wing":[0,420,1130]},"paintPrice":390,"engineWorkshop":{"groups":{"engine":{"label":"Moteur","stock":"Moteur d’origine","options":[{"id":"built","name":"Moteur préparé","price":2950,"note":"Moteur de remplacement de la même famille, recalibré pour les hauts régimes.","torque":1.11}]},"pistons":{"label":"Pistons","stock":"Pistons de série","options":[{"id":"forged","name":"Pistons forgés","price":680,"note":"Augmentent légèrement la compression et acceptent davantage de suralimentation.","torque":1.025,"headroom":0.12}]},"rods":{"label":"Bielles","stock":"Bielles de série","options":[{"id":"forged","name":"Bielles forgées","price":550,"note":"Renforcent le bas moteur et augmentent le couple admissible avec une suralimentation.","headroom":0.12}]},"boost":{"label":"Admission","stock":"Admission d’origine","options":[{"id":"turbo-response","name":"Turbo compact","price":1780,"note":"Monte tôt en pression. Son gain maximal est modéré pour faciliter les relances.","gain":0.29,"response":[[0.15,0.43,1]],"audio":"compact"},{"id":"turbo","name":"Kit turbo sport","price":2180,"note":"Le couple augmente progressivement dans les mi-régimes.","gain":0.43,"response":[[0.29,0.61,1]],"audio":"turbo"},{"id":"turbo-track","name":"Turbo gros débit","price":2760,"note":"Commence à pousser plus tard et privilégie la puissance à haut régime. Les pièces forgées élargissent sa plage de couple.","gain":0.55,"response":[[0.47,0.81,1]],"audio":"track"},{"id":"biturbo","name":"Kit biturbo séquentiel","price":3480,"note":"Un petit turbo aide à bas régime. Un second prend progressivement le relais, puis les deux poussent ensemble.","gain":0.58,"response":[[0.16,0.42,0.39],[0.44,0.76,0.61]],"audio":"biturbo"},{"id":"compressor","name":"Kit compresseur","price":2390,"note":"Réponse dès les bas régimes, avec un sifflement qui suit le régime moteur.","gain":0.3,"response":[[0.09,0.3,1]],"audio":"compressor"}]},"exhaust":{"label":"Échappement","stock":"Échappement de série","options":[{"id":"sport","name":"Ligne sport","price":790,"note":"Libère un peu de couple à haut régime et rend le son plus grave et plus présent.","gain":0.06,"response":[[0.3,0.77,1]],"audio":"sport"}]}},"swaps":{"bmw-116i":[{"id":"bmw-118i","price":2050},{"id":"bmw-120i","price":2750}],"bmw-118i":[{"id":"bmw-120i","price":2500}]},"boostHeadroom":0.2,"clutchCapacityRatio":1.25,"sound":{"compact":{"gain":0.014,"base":210,"perRpm":0.15},"turbo":{"gain":0.017,"base":180,"perRpm":0.13},"track":{"gain":0.021,"base":155,"perRpm":0.11},"biturbo":{"gain":0.025,"base":155,"perRpm":0.16},"compressor":{"gain":0.02,"base":70,"perRpm":0.1},"sport":{"volume":1.26,"filter":1.48,"harmonic":0.022}}},"genericPhysics":{"length":4.492,"width":1.78,"height":1.372,"mass":1570,"grip":1.02,"bodyGripScale":0.99,"repeatPurseFraction":0.33},"nextCars":[{"id":"bmw-118i","name":"BMW 118i E87","price":6800,"hp":143,"torque":190,"top":210,"mass":1375,"color":4205934},{"id":"bmw-120i","name":"BMW 120i E87","price":9100,"hp":170,"torque":210,"top":224,"mass":1390,"color":6513249}]};
@@ -7601,7 +7642,7 @@ const careerRivalCars = ['m3-e30','m3-e46','m3-e92','m2-f87','m4-g82','m5-f90','
 
 function careerCreate() {
   return {version:1,cash:0,selected:careerCatalog.starter.id,cars:[careerCatalog.starter.id],
-    results:{},parts:{},engineParts:{},paints:{},properties:{}};
+    results:{},parts:{},engineParts:{},paints:{},properties:{},home:null,homeDecor:{}};
 }
 
 function careerProfile() {
@@ -8388,8 +8429,8 @@ function enterBfcInterior(building) {
   room.add(new THREE.HemisphereLight(0xf8e3cb,0x927a66,2.75));
   const lamp=new THREE.PointLight(0xffe4bb,29,23);lamp.position.set(0,2.85,0);room.add(lamp);
   const width=clamp(building.w*.8,5.6,15),depth=clamp(building.d*.78,6,17),type=classifyBfcProperty(building);
-  const design=careerProfile().properties[building.id]?.decor||0;
-  const sofa=careerProfile().properties[building.id]?.furniture||0;
+  const saved=careerProfile().properties[building.id]||careerProfile().homeDecor[building.id];
+  const design=saved?.decor||0,sofa=saved?.furniture||0;
   const walls=material(ownedDecor[design][1],.78),floor=material(0x665043,.73),wood=material(0x473128,.83),cloth=material(upholstery[sofa][1],.96);
   box(room,floor,width,.12,depth,0,-.06,0);
   for(const direction of [-1,1]){
@@ -8448,7 +8489,7 @@ function resetBfcWalking() {
 
 function drawBfcWalkingHUD() {
   const actor=bfcWalker;
-  $('event').textContent=bfcInterior?propertyLabels[bfcInterior.type]:'À pied';
+  $('event').textContent=bfcInterior?(careerProfile().home?.id===bfcInterior.building.id?'Mon repère':propertyLabels[bfcInterior.type]):'À pied';
   $('time').textContent=bfcInterior?'Intérieur':Math.round(bfcHeight(actor.x,actor.z))+' m';
   $('objective').textContent=careerEuro.format(careerProfile().cash)+(avatarIntegrity<100?` · Intégrité ${avatarIntegrity} %`:'');
   const door=buildingByDoor();
@@ -8498,13 +8539,14 @@ function openBfcProperty() {
       if(careerCommit(next)){$('career-wallet').textContent=careerEuro.format(next.cash);careerMessage(`${cards[card]}${prize?' · '+careerEuro.format(prize):''}`);}
     });
   }
-  if(careerProfile().properties[building.id]){
-    ownedDecor.forEach(([label,color],index)=>button(label,()=>careerPay(90,next=>{next.properties[building.id].decor=index;})&&walls.color.setHex(color)));
-    upholstery.forEach(([label,color],index)=>button(label,()=>careerPay(140,next=>{next.properties[building.id].furniture=index;})&&cloth.color.setHex(color)));
+  if(careerProfile().properties[building.id]||careerProfile().home?.id===building.id){
+    const save=(key,index)=>next=>{(next.properties[building.id]|| (next.homeDecor[building.id]||={}))[key]=index;};
+    ownedDecor.forEach(([label,color],index)=>button(label,()=>careerPay(90,save('decor',index))&&walls.color.setHex(color)));
+    upholstery.forEach(([label,color],index)=>button(label,()=>careerPay(140,save('furniture',index))&&cloth.color.setHex(color)));
   }else{
     const price= Math.round(clamp(building.w*building.d,16,500)*870/100)*100;
     button(`Acheter le repère · ${careerEuro.format(price)}`,()=>{
-      if(careerPay(price,next=>{next.properties[building.id]={decor:0};})){dialog.close();}
+      if(careerPay(price,next=>{next.properties[building.id]={decor:0,...next.homeDecor[building.id]};})){dialog.close();}
     });
   }
   dialog.showModal();
@@ -8790,6 +8832,218 @@ function makeCarStudioReflections() {
       panel.material.dispose();
     }
   }
+}
+
+let addressQuery = null;
+let addressView = null;
+let addressBusy = false;
+let addressLocation = null;
+
+function updateAddressHome() {
+  $('atlas-home').hidden = !careerProfile().home;
+}
+
+function openAddressSearch() {
+  $('address-panel').hidden = false;
+  updateAddressHome();
+}
+
+function closeAddressSearch() {
+  addressQuery?.abort();
+  addressQuery = null;
+  addressView = null;
+  addressLocation = null;
+  $('address-submit').disabled = false;
+  $('address-plan').hidden = true;
+  $('address-panel').hidden = true;
+  $('atlas-home').hidden = true;
+  $('address-query').value = '';
+  $('address-results').replaceChildren();
+  $('address-buildings').replaceChildren();
+  $('address-status').textContent = '';
+}
+
+async function searchBfcAddress(event) {
+  event.preventDefault();
+  const text = $('address-query').value.trim();
+  if (text.length < 3) {
+    $('address-status').textContent = 'Ajoute le nom de la rue et de la commune.';
+    return;
+  }
+  if (addressBusy) return;
+  addressQuery?.abort();
+  const request = new AbortController();
+  addressQuery = request;
+  addressView = null;
+  $('address-results').replaceChildren();
+  $('address-plan').hidden = true;
+  $('address-submit').disabled = true;
+  $('address-status').textContent = 'Recherche de l’adresse…';
+  try {
+    const url = new URL('https://data.geopf.fr/geocodage/search');
+    url.search = new URLSearchParams({q:text,index:'address',limit:'5'});
+    const timeout = setTimeout(() => request.abort('timeout'), 9000);
+    const response = await fetch(url, {signal:request.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'})
+      .finally(() => clearTimeout(timeout));
+    if (!response.ok) throw new Error('Le service d’adresses est indisponible.');
+    const data = await response.json();
+    const {projected} = await import('./neighbors.js?v=0.5.8');
+    if (addressQuery !== request || !atlas.open) return;
+    const features = (data.features || []).filter(feature =>
+      typeof feature.properties?.label==='string' && feature.geometry?.type==='Point'
+      && feature.geometry.coordinates?.length===2 && feature.geometry.coordinates.every(Number.isFinite));
+    for (const feature of features) {
+      const [x,z] = projected(...feature.geometry.coordinates);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = feature.properties.label;
+      button.onclick = () => locateBfcAddress({x,z});
+      $('address-results').append(button);
+    }
+    $('address-status').textContent = features.length ? 'Choisis l’adresse à afficher.' : 'Aucune adresse trouvée.';
+  } catch (error) {
+    if (addressQuery === request && atlas.open) $('address-status').textContent =
+      error.name==='AbortError'||request.signal.aborted?'Le service d’adresses a mis trop de temps à répondre.':error.message;
+  } finally {
+    if (addressQuery === request) {
+      addressQuery = null;
+      $('address-submit').disabled = false;
+    }
+  }
+}
+
+async function locateBfcAddress(point) {
+  if (addressBusy || bfcTraveling || !atlas.open) return;
+  const size=bfcRegion.size, tile=`${Math.floor(point.x/size)}_${Math.floor(point.z/size)}`;
+  if (!bfcRegion.hasTile(point.x,point.z) && !bfcRegion.neighborConfig?.tiles[tile]) {
+    $('address-status').textContent = 'Cette adresse se trouve hors des secteurs chargés dans le jeu.';
+    return;
+  }
+  addressBusy = true;
+  const location = addressLocation = {};
+  $('address-plan').hidden = true;
+  const buttons = [...$('address-results').children, $('address-submit')];
+  for (const button of buttons) button.disabled = true;
+  $('address-status').textContent = 'Chargement des routes et bâtiments de la rue…';
+  try {
+    await bfcRegion.preload(point.x,point.z);
+    if (addressLocation !== location || !atlas.open) return;
+    const buildings = bfcRegion.nearbyBuildings(point.x,point.z,100);
+    const candidates = buildings.filter(b=>classifyBfcProperty(b)<=1 && b.h>=2.4 && b.w>=2.6 && b.d>=2.6)
+      .map(building=>({building,distance:ringContains(building,point.x,point.z)?0:footprintDistance(building,point.x,point.z)}))
+      .filter(entry=>entry.distance<48).sort((a,b)=>a.distance-b.distance||String(a.building.id).localeCompare(b.building.id)).slice(0,8);
+    const roads = [];
+    bfcRegion.eachRoad(point.x,point.z,125,(ax,az,bx,bz,meta)=>roads.push([ax,az,bx,bz,meta&255]));
+    addressView = {point,buildings,candidates,roads,selected:null};
+    const list = $('address-buildings');
+    list.replaceChildren();
+    for (const [i,{building,distance}] of candidates.entries()) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = `${i+1}. ${propertyLabels[building.type]} · ${Math.round(distance)} m`;
+      button.setAttribute('aria-pressed','false');
+      button.onclick = () => selectAddressBuilding(i);
+      list.append(button);
+    }
+    $('address-travel').textContent = 'Rejoindre la rue';
+    $('address-save').disabled = true;
+    $('address-plan').hidden = false;
+    $('address-status').textContent = candidates.length
+      ? 'Le point bleu indique l’adresse. Choisis l’empreinte de ton bâtiment.'
+      : 'La rue peut être rejointe. Aucune habitation proche n’est renseignée sur ce secteur.';
+    drawAddressPlan();
+  } catch (error) {
+    if (addressLocation === location && atlas.open) $('address-status').textContent = error.message;
+  } finally {
+    addressBusy = false;
+    for (const button of buttons) button.disabled = false;
+  }
+}
+
+function selectAddressBuilding(index) {
+  const candidate = addressView?.candidates[index];
+  if (!candidate) return;
+  addressView.selected = candidate.building;
+  $('address-save').disabled = false;
+  $('address-travel').textContent = 'Rejoindre le bâtiment';
+  [...$('address-buildings').children].forEach((button,i)=>button.setAttribute('aria-pressed',String(index===i)));
+  drawAddressPlan();
+}
+
+function drawAddressPlan() {
+  const {point,roads,buildings,candidates,selected} = addressView;
+  const canvas = $('address-canvas'), ctx = canvas.getContext('2d');
+  const x = px => canvas.width/2+(px-point.x)*2.8;
+  const y = pz => canvas.height/2-(pz-point.z)*2.8;
+  ctx.fillStyle = '#172420';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.lineCap = 'round';
+  for (const [ax,az,bx,bz,kind] of roads) {
+    ctx.strokeStyle = kind<=7?'#677579':'#45534b';
+    ctx.lineWidth = kind<=7?5:2;
+    ctx.beginPath();ctx.moveTo(x(ax),y(az));ctx.lineTo(x(bx),y(bz));ctx.stroke();
+  }
+  for (const b of buildings) {
+    const list = candidates.findIndex(entry=>entry.building.id===b.id), active = selected?.id===b.id;
+    ctx.fillStyle = active?'#db9c4a':list>=0?'#739b82':'#465c50';
+    ctx.strokeStyle = active?'#ffdda8':'#97b39f';
+    ctx.lineWidth = active?2:1;
+    ctx.beginPath();
+    for (const [ring,start] of b.rings.entries()) {
+      const end = b.rings[ring+1]??b.polygon.length/2;
+      for(let i=start;i<end;i++) {
+        const px=x(b.x+b.polygon[i*2]), pz=y(b.z+b.polygon[i*2+1]);
+        if(i===start)ctx.moveTo(px,pz);
+        else ctx.lineTo(px,pz);
+      }
+      ctx.closePath();
+    }
+    ctx.fill('evenodd');ctx.stroke();
+  }
+  ctx.font = 'bold 12px system-ui';
+  ctx.textAlign = 'center';ctx.textBaseline = 'middle';
+  for (const [i,{building:b}] of candidates.entries()) {
+    ctx.fillStyle = '#21332e';
+    ctx.beginPath();ctx.arc(x(b.x),y(b.z),9,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle = '#fff3d5';ctx.fillText(String(i+1),x(b.x),y(b.z));
+  }
+  ctx.fillStyle = '#59d0ff';ctx.strokeStyle = '#112831';ctx.lineWidth = 1.5;
+  ctx.beginPath();ctx.arc(x(point.x),y(point.z),4.5,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.fillText('N ↑',canvas.width-25,18);
+}
+
+function saveAddressHome() {
+  const b = addressView?.selected;
+  if (!b) return;
+  if(!careerCommit({...careerProfile(),home:{id:b.id,x:b.x,z:b.z}})){
+    $('address-status').textContent = 'La sauvegarde locale est indisponible.';
+    return;
+  }
+  updateAddressHome();
+  $('address-status').textContent = 'Ton repère a été enregistré.';
+  bfcRegion.atlas($('atlas-canvas'),bfcWalker&&!bfcInterior?bfcWalker:player,careerProfile().home);
+}
+
+function installAddressSearch() {
+  $('address-form').onsubmit = searchBfcAddress;
+  $('address-save').onclick = saveAddressHome;
+  $('address-travel').onclick = () => {
+    const point = addressView?.selected || addressView?.point;
+    if (point && !addressBusy) jumpBfc({x:point.x,z:point.z,name:addressView.selected?'Bâtiment sélectionné':'Rue sélectionnée'});
+  };
+  $('atlas-home').onclick = () => {
+    const point = careerProfile().home;
+    if (point && !addressBusy) jumpBfc({...point,name:'Mon repère'});
+  };
+  $('address-canvas').onclick = event => {
+    if(!addressView)return;
+    const canvas=$('address-canvas'), bounds=canvas.getBoundingClientRect(), {point,candidates}=addressView;
+    const x=point.x+((event.clientX-bounds.left)*canvas.width/bounds.width-canvas.width/2)/2.8;
+    const z=point.z-( (event.clientY-bounds.top)*canvas.height/bounds.height-canvas.height/2)/2.8;
+    const index=candidates.findIndex(({building:b})=>ringContains(b,x,z)||Math.hypot(x-b.x,z-b.z)<3.3);
+    if(index>=0)selectAddressBuilding(index);
+  };
+  atlas.addEventListener('close',closeAddressSearch);
 }
 
 const $=id=>document.getElementById(id);
@@ -9778,7 +10032,7 @@ function press(code){if(code==='Escape'){if($('career-dialog').open)$('career-di
  const side=code==='KeyJ'?-1:1;
  player.signal=player.signal===side?0:side;player.signalSince=elapsed;
  }else keys.add(code)}
-addEventListener('keydown',e=>{if(status==='menu'||!commands.includes(e.code))return;e.preventDefault();if(!e.repeat)press(e.code)});
+addEventListener('keydown',e=>{if(status==='menu'||!commands.includes(e.code)||(e.code!=='Escape'&&e.target.closest?.('input,textarea,select,[contenteditable]')))return;e.preventDefault();if(!e.repeat)press(e.code)});
 addEventListener('pointerdown',()=>document.body.classList.remove('gamepad-nav'));
 addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>{if(status==='racing')pause();else clearControls()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&status==='racing')pause()});
@@ -10440,6 +10694,7 @@ $('world-action').onclick=()=>{if(status==='racing'&&mode==='explore'&&worldStat
 $('continue-world').onclick=()=>isBfcActive()?continueCareerFromResult():transitionBackToExplore;
 
 installCareer();
+installAddressSearch();
 requestAnimationFrame(frame);
 let previewModel,previewScene,previewCamera,previewSize='',previewTimestamp=0;
 const paintDialog=$('paint-dialog');

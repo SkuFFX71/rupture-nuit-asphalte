@@ -13,15 +13,17 @@ async function bytesOf(url) {
 }
 
 self.onmessage = async ({ data: request }) => {
-  const { id, x, z, lod, config, buildingConfig, remote, outside, boundary } = request;
+  const { id, x, z, lod, config, buildingConfig, hasRoadside, remote, outside, boundary } = request;
   try {
     const remoteData = remote ? import('./neighbors.js').then(source=>source.buildNeighborTile(x,z,config)).catch(error=>{
       if(outside)throw error;
       return null;
     }) : null;
-    const [bytes, footprintBytes, extension] = await Promise.all([
+    const [bytes, footprintBytes, roadside, extension] = await Promise.all([
       outside ? null : bytesOf(new URL(`data/tiles/${x}_${z}.bin.gz${x === 9 && z === 1 ? self.location.search : ''}`, self.location.href)),
       buildingConfig ? bytesOf(new URL(`data/buildings/${x}_${z}.bin.gz`, self.location.href)) : null,
+      hasRoadside ? fetch(new URL(`data/roadside/${x}_${z}.json`, self.location.href))
+        .then(response=>response.ok?response.json():null).catch(()=>null) : null,
       remoteData,
     ]);
     const base = bytes ? readTile(bytes,config) : extension;
@@ -51,7 +53,7 @@ self.onmessage = async ({ data: request }) => {
     const buildings = footprintBytes ? unpackBuildings(footprintBytes, buildingConfig, x*config.tileSize,z*config.tileSize,height) : [];
     const buildingsMesh = buildings.length ? buildingMesh(buildings,x*config.tileSize,z*config.tileSize) : null;
     const buffers = [elevation,roads,...Object.values(terrain),...Object.values(road),...Object.values(buildingsMesh||{})].map(a=>a.buffer);
-    self.postMessage({ id, elevation, roads, terrain, road, buildings, buildingsMesh, remote:outside, extension:Boolean(extension) }, buffers);
+    self.postMessage({ id, elevation, roads, terrain, road, buildings, buildingsMesh, roadside, remote:outside, extension:Boolean(extension) }, buffers);
   } catch (error) {
     self.postMessage({ id, error: error.message || String(error) });
   }
