@@ -1,4 +1,4 @@
-import { readTile, cityTourTerrain, buildTerrainMesh, gridHeight, MapGen } from './mapgen.js?v=0.5.12';
+import { readTile, cityTourTerrain, buildTerrainMesh, gridHeight, MapGen } from './mapgen.js?v=0.5.14';
 import { unpackBuildings, buildingMesh } from './building-mesh.js?v=0.5.13';
 import { buildWaterMesh } from './water.js?v=0.5.12';
 
@@ -53,7 +53,7 @@ self.onmessage = async ({ data: request }) => {
     const sample = cityTourTerrain(elevation, config);
     const terrain = buildTerrainMesh(sample, config, x, z, lod);
     const height = (a,b) => gridHeight(elevation, config, a,b);
-    const road = MapGen.buildRoadMesh(roads, height, config, lod);
+    const road = MapGen.buildRoadMesh(roads, height, config, lod, terrain);
     const profiles = roofBytes ? JSON.parse(new TextDecoder().decode(roofBytes)) : null;
     const buildings = footprintBytes ? unpackBuildings(footprintBytes, buildingConfig, x*config.tileSize,z*config.tileSize,height,profiles) : [];
     const buildingsMesh = buildings.length ? buildingMesh(buildings,x*config.tileSize,z*config.tileSize) : null;
