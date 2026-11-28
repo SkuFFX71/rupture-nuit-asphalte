@@ -242,7 +242,7 @@
 #car-spec{font-size:13px;margin:4px 0 12px}#car-spec p{margin:3px 0;color:#fff}#car-spec a{color:#f6bc83;font-size:11px;margin-left:6px}
 #spec-model{color:#cbcbd0}#g-force{font-size:11px;color:#cfdae9;margin-top:3px;letter-spacing:.025em}#g-force.at-limit{color:#ffba62}
 </style><div id="art"></div><main id="menu"><header>RUPTURE / NUIT D’ASPHALTE</header><section><div class="label">EXPLORATION</div><h1>RUPTURE</h1><p>Bourgogne–Franche-Comté</p></section><section><div class="label">BIBLIOTHÈQUE</div><div class="row" id="garage-filters" aria-label="Origine"></div><div class="row" id="garage" aria-label="Véhicules"></div><div id="car-spec"><div id="spec-name"></div><p id="stats"></p><small id="spec-model"></small> <a id="spec-source" rel="noopener" target="_blank">Fiche constructeur</a> <a id="spec-weight-source" rel="noopener" target="_blank" hidden>Masse</a></div><div class="row"><button data-mode="explore" class="selected">Bourgogne–Franche-Comté</button><button data-mode="chrono">Circuit urbain</button><button data-mode="pursuit">Poursuite</button></div><output id="career-summary"></output><small id="career-stage"></small><div class="row"><button id="paint-open">Atelier 3D</button><button id="creator-open" type="button" hidden>Créateur</button><button class="primary" id="play">Prendre le volant ↗</button></div><details id="pad-help"><summary>Commandes manette</summary><p>Stick gauche ou croix · direction<br>RT / R2 · gaz · LT / L2 · frein et marche arrière<br>A / × · confirmer ou frein à main · X / □ · caméra<br>Y / △ · remettre sur la piste · LB / L1 et RB / R1 · clignotants<br>Menu / Options · pause · Vue / Create · carte · B / ○ · retour</p></details><p style="font-size:12px"><a style="color:#d9d8d5" href="https://www.meshy.ai/">Modèles 3D Meshy</a> · <a style="color:#d9d8d5" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · matériaux adaptés pour Rupture</p><p id="bfc-loading" role="status" hidden></p><p id="error" role="alert" hidden></p></section></main>
-<div id="hud" hidden><div class="glass"><strong id="event"></strong><p id="time"></p><small id="objective"></small></div><canvas class="glass" id="map" width="180" height="120"></canvas><div class="glass" id="speedbox"><div id="speed">0</div><small id="gear"></small><div id="g-force"></div><progress id="rev" value="0" max="1"></progress></div><div class="glass" id="hint">↑↓ ou Z/S · accélérer / freiner &nbsp; ←→ ou Q/D · tourner<br>Espace · frein à main &nbsp; C · caméra &nbsp; R · réinitialiser &nbsp; Échap · pause<br>J / L · clignotants &nbsp; M · carte &nbsp; H · carrière</div></div>
+<div id="hud" hidden><div class="glass"><strong id="event"></strong><p id="time"></p><small id="objective"></small></div><canvas class="glass" id="map" width="180" height="120"></canvas><div class="glass" id="speedbox"><div id="speed">0</div><small id="gear"></small><div id="g-force"></div><small id="vehicle-damage" style="color:#ffb38a"></small><progress id="rev" value="0" max="1"></progress></div><div class="glass" id="hint">↑↓ ou Z/S · accélérer / freiner &nbsp; ←→ ou Q/D · tourner<br>Espace · frein à main &nbsp; C · caméra &nbsp; R · réinitialiser &nbsp; Échap · pause<br>J / L · clignotants &nbsp; M · carte &nbsp; H · carrière</div></div>
 <div id="touch" hidden>
  <div class="steering"><button data-key="ArrowLeft" aria-label="Tourner à gauche">◀</button><button data-key="ArrowRight" aria-label="Tourner à droite">▶</button></div>
  <button data-key="Space" aria-label="Frein à main">Frein à main</button>
@@ -6501,486 +6501,7 @@ const detailedRapier = (() => {const exports = {};"use strict";Object.defineProp
 //# sourceMappingURL=rapier.cjs.map
 
 return exports;})();
-(function (root, build) {
-  if (typeof module === 'object') module.exports = build();
-  else root.RupturePhysics = build();
-})(globalThis, function () {
-  'use strict';
-
-  const HZ = 120;
-  const SUBSTEPS = 2;
-  const GRAVITY = 9.81;
-  const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
-  const ZERO = { x: 0, y: 0, z: 0 };
-  const UP = { x: 0, y: 1, z: 0 };
-  const GRID = 48;
-  const CELL = 1.5;
-  const SECTOR = 24;
-  const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
-  const v = (x, y, z) => ({ x, y, z });
-  const add = (a, b) => v(a.x + b.x, a.y + b.y, a.z + b.z);
-  const sub = (a, b) => v(a.x - b.x, a.y - b.y, a.z - b.z);
-  const mul = (a, s) => v(a.x * s, a.y * s, a.z * s);
-  const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
-  const cross = (a, b) => v(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
-  const norm = a => mul(a, 1 / (Math.hypot(a.x, a.y, a.z) || 1));
-  function rotate(q, a) {
-    const t = mul(cross(q, a), 2);
-    return add(a, add(mul(t, q.w), cross(q, t)));
-  }
-
-  function groundNormal(height, point) {
-    const d = .22, { x, z } = point;
-    return norm(v(height(x - d, z) - height(x + d, z), 2 * d, height(x, z - d) - height(x, z + d)));
-  }
-
-  function castHeightRay(height, origin, down, limit) {
-    const signedHeight = a => origin.y + down.y * a - height(origin.x + down.x * a, origin.z + down.z * a);
-    let a = 0, fa = signedHeight(0);
-    if (fa <= 0 || down.y >= -.08) return null;
-    let b = limit, fb = signedHeight(b);
-    if (fb > 0) return null;
-    for (let i = 0; i < 5; i++) {
-      const x = (a * fb - b * fa) / (fb - fa);
-      const f = signedHeight(x);
-      if (Math.abs(f) < .0008) return x;
-      if (f > 0) { a = x; fa = f; }
-      else { b = x; fb = f; }
-    }
-    return (a * fb - b * fa) / (fb - fa);
-  }
-
-  function makeSuspension(config) {
-    const wheels = [];
-    for (const front of [true, false]) {
-      const chassis = config.chassis;
-      const track = front ? chassis.frontTrack : chassis.rearTrack;
-      const radius = front ? config.wheel.frontRadius : config.wheel.rearRadius;
-      const tune = front ? config.suspension.front : config.suspension.rear;
-      for (const side of [-1, 1]) wheels.push({ front, side, radius, tune, mount: v(side * track / 2, tune.mountHeight, (front ? 1 : -1) * chassis.wheelbase / 2) });
-    }
-    return wheels;
-  }
-
-  const suspension = {
-    reset(car) {
-      car.wheels = makeSuspension(car.config);
-      for (const wheel of car.wheels) {
-        wheel.hit = null;
-        wheel.load = 0;
-        wheel.normal = UP;
-        wheel.length = wheel.tune.rest;
-      }
-    },
-    step(car, input, dt) {
-      const at = car.body.translation(), orientation = car.body.rotation();
-      const down = rotate(orientation, v(0, -1, 0));
-      const height = car.ground.height;
-      for (const wheel of car.wheels) {
-        const tune = wheel.tune;
-        const origin = add(at, rotate(orientation, wheel.mount));
-        const distance = castHeightRay(height, origin, down, tune.droop + wheel.radius);
-        const lastLength = wheel.length;
-        wheel.length = distance === null ? tune.droop : clamp(distance - wheel.radius, tune.min, tune.droop);
-        const normal = distance === null ? UP : groundNormal(height, add(origin, mul(down, distance)));
-        const point = distance === null ? null : add(origin, mul(down, distance));
-        const compression = tune.rest - wheel.length;
-        const damperSpeed = car.config.suspension.maxDamperSpeed;
-        const compressionSpeed = wheel.hit && point ? clamp((lastLength - wheel.length) / dt, -damperSpeed, damperSpeed) : 0;
-        const bump = Math.max(0, tune.min + tune.bumpStopTravel - wheel.length);
-        wheel.load = point ? Math.max(0, compression * tune.spring + compressionSpeed * (compressionSpeed >= 0 ? tune.bump : tune.rebound) + bump * tune.bumpStop) : 0;
-        wheel.hit = point;
-        wheel.normal = normal;
-        if (point && car.config.tires) {
-          const tires = car.config.tires;
-          wheel.surface = car.ground.surface(point.x, point.z);
-          const grip = tires.surface[wheel.surface] ?? tires.surface.asphalt;
-          wheel.grip = (wheel.grip ?? grip) + (grip - (wheel.grip ?? grip)) * (1 - Math.exp(-dt / tires.gripResponseSeconds));
-        }
-      }
-      for (let axle = 0; axle < car.wheels.length; axle += 2) {
-        const left = car.wheels[axle], right = car.wheels[axle + 1];
-        if (!left.hit || !right.hit) continue;
-        const force = (right.length - left.length) * left.tune.antiRoll;
-        left.load += force;
-        right.load -= force;
-      }
-      for (const wheel of car.wheels) {
-        wheel.load = clamp(wheel.load, 0, car.config.suspension.maxNormalLoad);
-        if (wheel.hit && wheel.load > 0) car.body.addForceAtPoint(mul(wheel.normal, wheel.load), wheel.hit, true);
-      }
-    }
-  };
-
-  function magic(slip, { b, c, e }) {
-    const scaled = b * slip;
-    return Math.sin(c * Math.atan(scaled - e * (scaled - Math.atan(scaled))));
-  }
-
-  function wheelOmega(previous, drive, brake, inertia, dt, radius, groundOmega, force) {
-    const external = previous * inertia / dt + drive - force(0) * radius;
-    if (Math.abs(external) <= brake) return 0;
-    const free = previous + dt / inertia * (drive - Math.sign(external) * brake);
-    let lo = Math.min(free, groundOmega), hi = Math.max(free, groundOmega);
-    if (hi - lo < .0001) return free;
-    for (let i = 0; i < 14; i++) {
-      const omega = (lo + hi) * .5;
-      const residual = omega - free + dt / inertia * radius * force(omega);
-      if (residual > 0) hi = omega;
-      else lo = omega;
-    }
-    return (lo + hi) * .5;
-  }
-
-  const tires = {
-    reset(car) {
-      for (const wheel of car.wheels) Object.assign(wheel, { omega: 0, angle: 0, steer: 0, slip: 0, slipAngle: 0, temperature: car.config.tires.initialTemperature, wear: 0, force: ZERO, usage: 0, drive: 0, brake: 0 });
-    },
-    step(car, input, dt) {
-      const body = car.body, cfg = car.config.tires, inertia = car.config.wheel.inertia;
-      const orientation = body.rotation();
-      const center = body.worldCom(), velocity = body.linvel(), angular = body.angvel();
-      for (const wheel of car.wheels) {
-        wheel.force = ZERO; wheel.usage = 0;
-        if (!wheel.hit || wheel.load < 1) {
-          const omega = wheel.omega + wheel.drive / inertia * dt;
-          wheel.omega = Math.sign(omega) * Math.max(0, Math.abs(omega) - wheel.brake / inertia * dt);
-          wheel.slip = wheel.slipAngle = 0;
-        } else {
-          const kind = wheel.surface, grip = wheel.grip;
-          const lateralCurve = wheel.front ? cfg.frontLateral : cfg.rearLateral;
-          const lateralMu = wheel.front ? cfg.muYFront : cfg.muYRear;
-          const heading = rotate(orientation, v(Math.sin(wheel.steer), 0, Math.cos(wheel.steer)));
-          const forward = norm(sub(heading, mul(wheel.normal, dot(heading, wheel.normal))));
-          const side = cross(wheel.normal, forward);
-          const speed = add(velocity, cross(angular, sub(wheel.hit, center)));
-          const longitudinal = dot(speed, forward), lateral = dot(speed, side);
-          const floor = Math.max(cfg.slipSpeedFloor, Math.abs(longitudinal));
-          wheel.slipAngle = Math.atan2(lateral, floor);
-          const loadFactor = (Math.max(cfg.minLoadForSensitivity, wheel.load) / cfg.referenceLoad) ** -cfg.loadSensitivity;
-          const temp = Math.abs(wheel.temperature - cfg.optimalTemperature) / cfg.temperatureGripWidth;
-          const tempFactor = 1 - Math.min(cfg.maximumTemperatureGripLoss, temp * temp * cfg.temperatureGripGain);
-          const base = wheel.load * grip * loadFactor * tempFactor * (1 - cfg.wornGripLoss * wheel.wear);
-          const maxX = cfg.muX * base, maxY = lateralMu * base;
-          const sideDemand = -magic(wheel.slipAngle, lateralCurve);
-          const slipRatio = omega => (omega * wheel.radius - longitudinal) / floor;
-          const rawX = omega => magic(slipRatio(omega), cfg.longitudinal);
-          const rawY = omega => {
-            const slide = clamp((Math.abs(slipRatio(omega)) - cfg.combinedSlideStart) / (cfg.combinedSlideFull - cfg.combinedSlideStart), 0, 1);
-            return sideDemand * (1 - cfg.combinedSlideLoss * slide);
-          };
-          const force = omega => {
-            const x = rawX(omega);
-            return maxX * x / Math.max(1, Math.hypot(x, rawY(omega)));
-          };
-          wheel.omega = wheelOmega(wheel.omega, wheel.drive, wheel.brake, inertia, dt, wheel.radius, longitudinal / wheel.radius, force);
-          wheel.slip = slipRatio(wheel.omega);
-          const lateralDemand = rawY(wheel.omega);
-          const demand = Math.hypot(rawX(wheel.omega), lateralDemand);
-          const fx = force(wheel.omega), fy = maxY * lateralDemand / Math.max(1, demand);
-          const rolling = (cfg.rollingResistance[kind] ?? cfg.rollingResistance.asphalt) * wheel.load * clamp(longitudinal / cfg.rollingSpeedFloor, -1, 1);
-          wheel.force = add(mul(forward, fx - rolling), mul(side, fy));
-          wheel.usage = Math.min(1, demand);
-          body.addForceAtPoint(wheel.force, wheel.hit, true);
-          const heat = Math.abs(fx * (wheel.omega * wheel.radius - longitudinal)) + Math.abs(fy * lateral);
-          wheel.temperature += dt * heat / cfg.heatCapacity;
-          wheel.wear = Math.min(1, wheel.wear + dt * heat / cfg.wearEnergy);
-        }
-        wheel.temperature += (cfg.ambientTemperature - wheel.temperature) * cfg.cooling * dt;
-        wheel.angle += wheel.omega * dt;
-      }
-    }
-  };
-
-  const RPM = 60 / (2 * Math.PI);
-  function sampleTorque(curve, rpm) {
-    for (let i = 1; i < curve.length; i++) {
-      const [rpmTo, torqueTo] = curve[i];
-      if (rpm > rpmTo) continue;
-      const [rpmFrom, torqueFrom] = curve[i - 1];
-      return torqueFrom + (torqueTo - torqueFrom) * clamp((rpm - rpmFrom) / (rpmTo - rpmFrom), 0, 1);
-    }
-    return curve.at(-1)[1];
-  }
-
-  const engine = {
-    reset(car) {
-      car.engine = { omega: car.config.engine.idleRpm / RPM, torque: 0, reaction: 0, limited: false };
-    },
-    step(car, input, dt) {
-      const cfg = car.config.engine, state = car.engine;
-      const rpm = state.omega * RPM;
-      state.limited = rpm >= cfg.redlineRpm || (state.limited && rpm > cfg.redlineRpm - cfg.limiterHysteresisRpm);
-      const throttle = clamp(input.throttle || 0, 0, 1);
-      const drag = cfg.engineBrakeBase + cfg.engineBrakePerRad * state.omega;
-      const idleTorque = drag + (cfg.idleRpm / RPM - state.omega) * cfg.idleGain;
-      state.torque = (state.limited ? 0 : sampleTorque(cfg.torqueCurve, rpm) * throttle)
-        + (1 - throttle) * clamp(idleTorque, 0, cfg.maxIdleTorque) - drag * (1 - throttle);
-      state.omega = Math.max(0, state.omega + dt * (state.torque - state.reaction) / cfg.flywheelInertia);
-    }
-  };
-
-  function axleTorque(left, right, total, options) {
-    const bias = options.type === 'torsen' ? (options.torqueBias - 1) / (options.torqueBias + 1) : options.lockFraction;
-    const cap = options.preload + Math.abs(total) * bias * .5;
-    const correction = options.type === 'open' ? 0 : clamp((left.omega - right.omega) * options.viscosity, -cap, cap);
-    left.drive = total * .5 - correction;
-    right.drive = total * .5 + correction;
-  }
-
-  function looseAxleBudget(left, right, fraction, car) {
-    if (!fraction || ![left, right].some(wheel => wheel.surface === 'grass' || wheel.surface === 'dirt')) return Infinity;
-    const budget = wheel => wheel.load * (wheel.grip || 0) * car.config.tires.muX * wheel.radius;
-    const a = budget(left), b = budget(right);
-    const diff = car.config.transmission.differential;
-    const share = diff.type === 'open' ? 0 : diff.lockFraction;
-    return (2 * Math.min(a, b) + share * Math.abs(a - b)) * car.config.transmission.looseTractionFraction / fraction;
-  }
-
-  const transmission = {
-    reset(car) {
-      car.transmission = { gear: 1, shiftTime: 0, manual: false, clutch: 0, output: 0 };
-    },
-    step(car, input, dt) {
-      const cfg = car.config.transmission, state = car.transmission;
-      const eng = car.engine, gears = cfg.forwardRatios;
-      const rpm = eng.omega * RPM;
-      const v = dot(car.body.linvel(), rotate(car.body.rotation(), { x: 0, y: 0, z: 1 }));
-      state.manual = input.manual ?? state.manual;
-      state.shiftTime = Math.max(0, state.shiftTime - dt);
-      let target = state.gear;
-      if (input.reverse && Math.abs(v) < 1) target = -1;
-      else if (!input.reverse && state.gear === -1 && Math.abs(v) < 1) target = 1;
-      else if (state.manual && car.shiftRequest && state.gear > 0) {
-        const requested = clamp(state.gear + car.shiftRequest, 1, gears.length);
-        const rpmAfterShift = Math.abs(v) / car.config.wheel.rearRadius * gears[requested - 1] * cfg.finalDrive * RPM;
-        if (requested >= state.gear || rpmAfterShift < car.config.engine.redlineRpm) target = requested;
-      }
-      else if (!state.manual && target > 0 && state.shiftTime === 0) {
-        const coupledRpm = Math.abs(v) / car.config.wheel.rearRadius * gears[target - 1] * cfg.finalDrive * RPM;
-        if (rpm >= cfg.upshiftRpm && coupledRpm >= cfg.upshiftRpm * cfg.upshiftMinimumCoupling && state.clutch > .85 && input.throttle > .30) target = Math.min(gears.length, target + 1);
-        else if (rpm < cfg.downshiftRpm && target > 1) target--;
-      }
-      car.shiftRequest = 0;
-      if (target !== state.gear) {
-        state.gear = target;
-        state.shiftTime = state.manual ? cfg.manualShiftDuration : cfg.automaticShiftDuration;
-      }
-      const ratio = (target < 0 ? -cfg.reverseRatio : gears[target - 1]) * cfg.finalDrive;
-      const [fl, fr, rl, rr] = car.wheels;
-      const axleSpeed = ((fl.omega + fr.omega) * cfg.frontShare + (rl.omega + rr.omega) * (1 - cfg.frontShare)) * .5;
-      const launch = clamp(Math.max(Math.abs(v) / cfg.coupledSpeed, (rpm - car.config.engine.idleRpm) / (cfg.clutchLaunchRpm - car.config.engine.idleRpm) * input.throttle), 0, 1);
-      const engage = state.shiftTime > 0 || (input.handbrake && cfg.frontShare < .5) ? 0 : launch * (1 - clamp(input.clutch || 0, 0, 1));
-      state.clutch = engage;
-      const capacity = cfg.clutchCapacity * engage;
-      eng.reaction = clamp((eng.omega - axleSpeed * ratio) * cfg.clutchStiffness * engage, -capacity, capacity);
-      if (eng.reaction > 0 && input.throttle > 0) {
-        const torque = Math.min(looseAxleBudget(fl, fr, cfg.frontShare, car), looseAxleBudget(rl, rr, 1 - cfg.frontShare, car));
-        eng.reaction = Math.min(eng.reaction, torque / Math.abs(ratio * cfg.efficiency));
-      }
-      state.output = eng.reaction * ratio * cfg.efficiency;
-      axleTorque(fl, fr, state.output * cfg.frontShare, cfg.differential);
-      axleTorque(rl, rr, state.output * (1 - cfg.frontShare), cfg.differential);
-    }
-  };
-
-  const brakes = {
-    reset(car) {
-      for (const wheel of car.wheels) {
-        wheel.absPressure = 1;
-        wheel.brakeTemperature = car.config.brakes.ambientTemperature;
-      }
-    },
-    step(car, input, dt) {
-      const cfg = car.config.brakes, pedal = clamp(input.brake || 0, 0, 1);
-      const velocity = car.body.linvel(), forward = rotate(car.body.rotation(), v(0, 0, 1));
-      const along = dot(velocity, forward);
-      const abs = input.abs ?? cfg.abs;
-      for (const wheel of car.wheels) {
-        const locking = -Math.sign(along) * wheel.slip > cfg.absSlip;
-        if (abs && pedal > 0 && wheel.hit && Math.abs(along) > cfg.absMinSpeed) {
-          wheel.absPressure = clamp(wheel.absPressure + dt * (locking ? -cfg.absReleaseRate : cfg.absApplyRate), cfg.absMinimumPressure, 1);
-        } else wheel.absPressure = 1;
-        const fade = 1 - cfg.maximumFade * clamp((wheel.brakeTemperature - cfg.fadeFrom) / (cfg.fadeTo - cfg.fadeFrom), 0, 1);
-        const bias = wheel.front ? cfg.frontBias : 1 - cfg.frontBias;
-        const service = pedal * cfg.maxTorque * bias * .5 * fade * wheel.absPressure;
-        wheel.brake = service + (!wheel.front && input.handbrake ? cfg.handbrakeTorquePerRearWheel : 0);
-        wheel.brakeTemperature += dt * (service * Math.abs(wheel.omega) / cfg.heatCapacity - cfg.cooling * (wheel.brakeTemperature - cfg.ambientTemperature));
-      }
-    }
-  };
-
-  function aeroForce(config, speed) { return .5 * config.airDensity * speed * speed; }
-
-  const aero = {
-    step(car) {
-      const cfg = car.config.aero;
-      const body = car.body, velocity = body.linvel(), orientation = body.rotation(), position = body.translation();
-      const speed = Math.hypot(velocity.x, velocity.y, velocity.z);
-      const pressure = aeroForce(cfg, speed);
-      const center = add(position, rotate(orientation, v(0, cfg.centerOfPressureHeight, 0)));
-      body.addForceAtPoint(mul(norm(velocity), -pressure * cfg.dragArea), center, true);
-      const up = rotate(orientation, UP), half = car.config.chassis.wheelbase / 2;
-      for (const [z, area] of [[half, cfg.frontDownforceArea], [-half, cfg.rearDownforceArea]]) {
-        const point = add(position, rotate(orientation, v(0, 0, z)));
-        body.addForceAtPoint(mul(up, -pressure * area), point, true);
-      }
-    }
-  };
-
-  const steering = {
-    reset(car) { car.rack = 0; car.feedback = 0; },
-    step(car, input, dt) {
-      const cfg = car.config.steering, chassis = car.config.chassis;
-      const velocity = car.body.linvel(), speed = Math.hypot(velocity.x, velocity.z);
-      const command = clamp(input.steer || 0, -1, 1);
-      const orientation = car.body.rotation();
-      const side = rotate(orientation, v(1, 0, 0));
-      const forward = rotate(orientation, v(0, 0, 1));
-      const along = dot(velocity, forward);
-      const slide = Math.atan2(dot(velocity, side), Math.max(1, along));
-      let available = Math.max(cfg.minimumHighSpeedFraction, 1 / (1 + (speed / cfg.highSpeedReference) ** 2));
-      if (along > 4 && command * slide > 0 && command * car.body.angvel().y < 0) {
-        const correction = clamp((Math.abs(slide) - cfg.counterSteerStart) / (cfg.counterSteerFull - cfg.counterSteerStart), 0, 1);
-        available += Math.max(0, cfg.counterSteerMinimumFraction - available) * correction;
-      }
-      const target = Math.sign(command) * Math.abs(command) ** cfg.steeringCurve * available * cfg.maxWheelAngle;
-      const rate = Math.abs(target) > Math.abs(car.rack) ? cfg.rackRate : cfg.returnRate;
-      car.rack += clamp(target - car.rack, -rate * dt, rate * dt);
-      const curvature = Math.tan(car.rack) / chassis.wheelbase;
-      let align = 0;
-      for (const wheel of car.wheels) {
-        if (!wheel.front) continue;
-        wheel.steer = Math.atan(chassis.wheelbase * curvature / (1 - wheel.mount.x * curvature));
-        align -= dot(wheel.force, side) * (cfg.casterTrail + cfg.pneumaticTrail * (1 - wheel.usage));
-      }
-      car.feedback = clamp(align / cfg.feedbackScale, -1, 1);
-    }
-  };
-
-  function buildingCollider(rapier, building) {
-    const {polygon,rings,roofFaces,w,d,h,y,x,z} = building;
-    if (!polygon) return rapier.ColliderDesc.cuboid(w/2,h/2,d/2).setTranslation(x,y+h/2,z);
-    const vertices = [], triangles = [], count=polygon.length/2;
-    for (let i=0;i<count;i++) vertices.push(polygon[i*2],0,polygon[i*2+1],polygon[i*2],h,polygon[i*2+1]);
-    for (let r=0;r<rings.length;r++) {
-      const start=rings[r], end=rings[r+1]||count;
-      for (let j=start;j<end;j++) {
-        const a=j*2,b=(j+1===end?start:j+1)*2;
-        triangles.push(a,a+1,b,b,a+1,b+1);
-      }
-    }
-    for (const face of roofFaces) triangles.push(face*2+1);
-    return rapier.ColliderDesc.trimesh(new Float32Array(vertices),new Uint32Array(triangles)).setTranslation(x,y,z);
-  }
-
-  class Vehicle {
-    constructor(rapier, config, ground) {
-      this.rapier = rapier;
-      this.config = config;
-      this.ground = ground;
-      this.world = new rapier.World(v(0, -GRAVITY, 0));
-      this.world.timestep = 1 / (HZ * SUBSTEPS);
-      this.world.integrationParameters.numSolverIterations = 8;
-      this.world.integrationParameters.maxCcdSubsteps = 2;
-      const chassis = config.chassis;
-      const desc = rapier.RigidBodyDesc.dynamic()
-        .setAdditionalMassProperties(chassis.mass, chassis.centerOfMass, chassis.inertia, IDENTITY)
-        .setAngularDamping(chassis.angularDamping).setCcdEnabled(true).setCanSleep(false);
-      this.body = this.world.createRigidBody(desc);
-      for (const shape of chassis.colliders) {
-        const collider = rapier.ColliderDesc.cuboid(...shape.half)
-          .setTranslation(...shape.center).setDensity(0)
-          .setFriction(chassis.bodyFriction).setRestitution(chassis.restitution);
-        this.world.createCollider(collider, this.body);
-      }
-      this.body.recomputeMassPropertiesFromColliders();
-      this.sector = null;
-      this.groundCollider = null;
-      this.sceneryColliders = [];
-      this.subsystems = config.suspension ? [suspension] : [];
-      if (config.steering) this.subsystems.push(steering);
-      if (config.transmission) this.subsystems.push(transmission);
-      if (config.engine) this.subsystems.push(engine);
-      if (config.brakes) this.subsystems.push(brakes);
-      if (config.tires) this.subsystems.push(tires);
-      if (config.aero) this.subsystems.push(aero);
-      this.reset(0, 0, 0);
-    }
-
-    reset(x, z, yaw) {
-      this.ensureGround(x, z);
-      const position = v(x, this.ground.height(x, z) + this.config.chassis.spawnClearance, z);
-      const orientation = { ...IDENTITY, y: Math.sin(yaw / 2), w: Math.cos(yaw / 2) };
-      this.body.setTranslation(position, true);
-      this.body.setRotation(orientation, true);
-      this.body.setLinvel(ZERO, true);
-      this.body.setAngvel(ZERO, true);
-      this.body.resetForces(true);
-      this.body.resetTorques(true);
-      this.shiftRequest = 0;
-      for (const system of this.subsystems) system.reset?.(this);
-      this.current = this.snapshot();
-      this.previous = this.current;
-    }
-
-    ensureGround(x, z) {
-      const sx = Math.round(x / SECTOR), sz = Math.round(z / SECTOR);
-      if (this.sector && this.sector[0] === sx && this.sector[1] === sz) return;
-      const cx = sx * SECTOR, cz = sz * SECTOR;
-      const vertices = new Float32Array((GRID + 1) ** 2 * 3);
-      const indices = new Uint32Array(GRID * GRID * 6);
-      for (let j = 0; j <= GRID; j++) {
-        for (let i = 0; i <= GRID; i++) {
-          const px = (i - GRID / 2) * CELL, pz = (j - GRID / 2) * CELL;
-          const row = (j * (GRID + 1) + i) * 3;
-          vertices[row] = px;
-          vertices[row + 1] = this.ground.height(px + cx, pz + cz);
-          vertices[row + 2] = pz;
-          if (i === GRID || j === GRID) continue;
-          const a = row / 3, b = a + GRID + 1;
-          indices.set([a, b, a + 1, a + 1, b, b + 1], (j * GRID + i) * 6);
-        }
-      }
-      if (this.groundCollider) this.world.removeCollider(this.groundCollider, false);
-      this.groundCollider = this.world.createCollider(this.rapier.ColliderDesc.trimesh(vertices, indices, this.rapier.TriMeshFlags.FIX_INTERNAL_EDGES)
-        .setTranslation(cx, 0, cz).setFriction(this.config.chassis.bodyFriction));
-      for (const collider of this.sceneryColliders) this.world.removeCollider(collider, false);
-      this.sceneryColliders.length = 0;
-      for (const building of this.ground.buildings?.(cx, cz, GRID * CELL / 2) || []) {
-        const collider = buildingCollider(this.rapier, building)
-          .setFriction(this.config.chassis.bodyFriction);
-        this.sceneryColliders.push(this.world.createCollider(collider));
-      }
-      this.sector = [sx, sz];
-    }
-
-    step(input) {
-      const { x, z } = this.body.translation();
-      this.ensureGround(x, z);
-      this.previous = this.current;
-      for (let substep = 0; substep < SUBSTEPS; substep++) {
-        this.body.resetForces(false);
-        this.body.resetTorques(false);
-        const dt = this.world.timestep;
-        for (const system of this.subsystems) system.step?.(this, input, dt);
-        this.world.step();
-      }
-      this.current = this.snapshot();
-    }
-
-    snapshot() {
-      return { position: this.body.translation(), orientation: this.body.rotation(),
-        wheels: this.wheels?.map(w => ({ y: w.mount.y - w.length, angle: w.angle || 0, steer: w.steer || 0 })) || [] };
-    }
-
-    shift(change) { this.shiftRequest = Math.sign(change); }
-
-    dispose() { this.world.free(); }
-  }
-
-  return { Vehicle, HZ, SUBSTEPS, GRAVITY, RPM, sampleTorque, v, add, sub, mul, dot, cross, norm, rotate, clamp, ZERO, UP };
-});
+</script><script src="physics.js?v=0.5.14"></script><script src="damage-visual.js?v=0.5.14"></script><script>
 
 const detailedCarConfig = {
   "id": "m3-e46",
@@ -7221,6 +6742,16 @@ function detailedConfiguration(parts) {
     cfg.aero.dragArea += aero.drag;
     cfg.aero[name === 'front' ? 'frontDownforceArea' : 'rearDownforceArea'] += aero.area;
   }
+  cfg.driftAssist = parts.tires === 3;
+  if(cfg.driftAssist){
+    cfg.tires.muX *= 1.10;
+    cfg.tires.muYRear *= 1.17;
+    cfg.tires.muYFront *= 1.03;
+    cfg.tires.combinedSlideLoss = .24;
+    cfg.steering.counterSteerMinimumFraction = Math.max(.80,cfg.steering.counterSteerMinimumFraction);
+    cfg.steering.rackRate = Math.max(4.5,cfg.steering.rackRate);
+    cfg.steering.maxWheelAngle = Math.max(.84,cfg.steering.maxWheelAngle);
+  }
   return isBfcActive()?applyWorkshopEngine(cfg,cars[selected]):cfg;
 }
 
@@ -7392,6 +6923,7 @@ function renderDetailedDrive(alpha) {
     model.pivot.rotation.y = THREE.MathUtils.lerp(a.steer, b.steer, alpha);
     model.spin.rotation.x = THREE.MathUtils.lerp(a.angle, b.angle, alpha);
   });
+  RuptureDamageVisual.updateImpactBody(car, detailedVehicle, cars[selected], THREE);
   return car.root.position.y;
 }
 
@@ -7474,7 +7006,7 @@ function prepareBfcStart(resume) {
   button.disabled = true;
   message.hidden = false;
   message.textContent = 'Chargement du relief et des routes autour de Dijon…';
-  bfcLoading = import('./region.js?v=0.5.13').then(({Region}) => Region.create(new URL('.', document.baseURI)))
+  bfcLoading = import('./region.js?v=0.5.14').then(({Region}) => Region.create(new URL('.', document.baseURI)))
     .then(async region => {
       await careerRoster(region.base);
       const race = careerNext();
@@ -9953,6 +9485,8 @@ function drawHUD(){
  $('speed').textContent=Math.round(Math.hypot(player.v,player.u)*3.6);$('gear').textContent='KM/H  ·  '+(player.reversing?'R':player.gear+1)+'  ·  '+Math.round(player.rpm)+' tr/min';$('rev').value=player.rpm/cars[selected].red;
  $('g-force').textContent=Math.abs(player.gLat).toFixed(2).replace('.',',')+' g lat.'+(player.gripLimited?' · LIMITE':'');
  $('g-force').classList.toggle('at-limit',player.gripLimited);
+ const damage=detailedVehicle?.damage;
+ $('vehicle-damage').textContent=damage&&Math.max(damage.front,damage.rear,damage.left,damage.right,damage.engine)>0 ? 'Dégâts '+Math.round(Math.max(damage.front,damage.rear,damage.left,damage.right)*100)+' % · moteur '+Math.round(damage.engine*100)+' %' : '';
  if(mode==='explore'){updateWorldHUD();return}
  $('time').textContent=formatTime(mode==='chrono'?elapsed:Math.max(0,60-elapsed));
  $('objective').textContent=mode==='chrono'?Math.floor(lap*100)+' % du tour'+(record?' · Record '+formatTime(record):''):'Risque d’interception '+Math.floor(heat*100)+' %';
