@@ -241,7 +241,7 @@
 #garage{max-width:700px;max-height:94px;overflow:auto;align-content:start}#garage button{padding:8px 11px;font-size:13px}
 #car-spec{font-size:13px;margin:4px 0 12px}#car-spec p{margin:3px 0;color:#fff}#car-spec a{color:#f6bc83;font-size:11px;margin-left:6px}
 #spec-model{color:#cbcbd0}#g-force{font-size:11px;color:#cfdae9;margin-top:3px;letter-spacing:.025em}#g-force.at-limit{color:#ffba62}
-</style><div id="art"></div><main id="menu"><header>RUPTURE / NUIT D’ASPHALTE</header><section><div class="label">EXPLORATION</div><h1>RUPTURE</h1><p>Bourgogne–Franche-Comté</p></section><section><div class="label">BIBLIOTHÈQUE</div><div class="row" id="garage-filters" aria-label="Origine"></div><div class="row" id="garage" aria-label="Véhicules"></div><div id="car-spec"><div id="spec-name"></div><p id="stats"></p><small id="spec-model"></small> <a id="spec-source" rel="noopener" target="_blank">Fiche constructeur</a> <a id="spec-weight-source" rel="noopener" target="_blank" hidden>Masse</a></div><div class="row"><button data-mode="explore" class="selected">Bourgogne–Franche-Comté</button><button data-mode="chrono">Circuit urbain</button><button data-mode="pursuit">Poursuite</button></div><output id="career-summary"></output><small id="career-stage"></small><div class="row"><button id="paint-open">Atelier 3D</button><button id="creator-open" type="button" hidden>Créateur</button><button class="primary" id="play">Prendre le volant ↗</button></div><details id="pad-help"><summary>Commandes manette</summary><p>À pied : stick gauche · marcher · stick droit · caméra · L3 · courir · A / × · sauter · B / ○ · accroupir · X / □ · interagir · Y / △ · véhicule<br>En voiture : stick gauche ou croix · direction<br>RT / R2 · gaz · LT / L2 · frein et marche arrière<br>A / × · confirmer ou frein à main · X / □ · caméra<br>Y / △ · remettre sur la piste · LB / L1 et RB / R1 · clignotants<br>Menu / Options · pause · Vue / Create · carte · B / ○ · retour</p></details><p style="font-size:12px"><a style="color:#d9d8d5" href="https://www.meshy.ai/">Modèles 3D Meshy</a> · <a style="color:#d9d8d5" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · matériaux adaptés pour Rupture</p><p id="bfc-loading" role="status" hidden></p><p id="error" role="alert" hidden></p></section></main>
+</style><div id="art"></div><main id="menu"><header>RUPTURE / NUIT D’ASPHALTE</header><section><div class="label">EXPLORATION</div><h1>RUPTURE</h1><p>Bourgogne–Franche-Comté</p></section><section><div class="label">BIBLIOTHÈQUE</div><div class="row" id="garage-filters" aria-label="Origine"></div><div class="row" id="garage" aria-label="Véhicules"></div><div id="car-spec"><div id="spec-name"></div><p id="stats"></p><small id="spec-model"></small> <a id="spec-source" rel="noopener" target="_blank">Fiche constructeur</a> <a id="spec-weight-source" rel="noopener" target="_blank" hidden>Masse</a></div><div class="row"><button data-mode="explore" class="selected">Bourgogne–Franche-Comté</button><button data-mode="chrono">Circuit urbain</button><button data-mode="pursuit">Poursuite</button></div><output id="career-summary"></output><small id="career-stage"></small><div class="row"><button id="paint-open">Atelier 3D</button><button id="creator-open" type="button" hidden>Créateur</button><button class="primary" id="play">Prendre le volant ↗</button></div><details id="pad-help"><summary>Commandes manette</summary><p>À pied : stick gauche · marcher · stick droit · caméra · L3 · courir · A / × · sauter · B / ○ · accroupir · X / □ · interagir · Croix droite · véhicule<br>En voiture : stick gauche · direction<br>RT / R2 · gaz · LT / L2 · frein et marche arrière<br>A / × · confirmer ou frein à main · X / □ · caméra<br>Y / △ · remettre sur la route proche · croix droite · entrer/sortir · LB / L1 et RB / R1 · clignotants<br>Menu / Options · pause · Vue / Create · carte · B / ○ · retour</p></details><p style="font-size:12px"><a style="color:#d9d8d5" href="https://www.meshy.ai/">Modèles 3D Meshy</a> · <a style="color:#d9d8d5" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · matériaux adaptés pour Rupture</p><p id="bfc-loading" role="status" hidden></p><p id="error" role="alert" hidden></p></section></main>
 <div id="hud" hidden><div class="glass"><strong id="event"></strong><p id="time"></p><small id="objective"></small></div><canvas class="glass" id="map" width="180" height="120"></canvas><div class="glass" id="speedbox"><div id="speed">0</div><small id="gear"></small><div id="g-force"></div><small id="vehicle-damage" style="color:#ffb38a"></small><progress id="rev" value="0" max="1"></progress></div><div class="glass" id="hint">↑↓ ou Z/S · accélérer / freiner &nbsp; ←→ ou Q/D · tourner<br>Espace · frein à main &nbsp; C · caméra &nbsp; R · réinitialiser &nbsp; Échap · pause<br>J / L · clignotants &nbsp; M · carte &nbsp; H · carrière</div></div>
 <div id="touch" hidden>
  <div class="steering"><button data-key="ArrowLeft" aria-label="Tourner à gauche">◀</button><button data-key="ArrowRight" aria-label="Tourner à droite">▶</button></div>
@@ -9029,14 +9029,16 @@ function pollGamepad(){
    if(hit(10)){bfcWalker.sprint=!bfcWalker.sprint;if(bfcWalker.sprint)bfcWalker.crouched=false;}
    if(hit(11)){bfcWalker.orbit=bfcWalker.heading;bfcWalker.pitch=.33;}
    if(hit(2))press('KeyE');
-   if(hit(3)&&bfcWalker)press('KeyF');
+   if(hit(15)&&bfcWalker)press('KeyF');
    if(hit(8))press('KeyM');
    if(hit(9))press('Escape');
    padUsingRace=true;
    return;
   }
   walkPad.x=walkPad.y=walkPad.lookX=walkPad.lookY=0;walkPad.jump=false;
-  padInput.steer=normalizeStick(stickX)+(Number(Boolean(padButtons[14]))-Number(Boolean(padButtons[15])));
+  if(isBfcActive()&&hit(15)){resetPadInputs();press('KeyF');return;}
+  if(isBfcActive()&&hit(3)){recoverBfcRoad();return;}
+  padInput.steer=normalizeStick(stickX)+(isBfcActive()?0:Number(Boolean(padButtons[14]))-Number(Boolean(padButtons[15])));
   padInput.steer=clamp(padInput.steer,-1,1);
   padInput.gas=trigger(7);padInput.brake=trigger(6);padInput.hand=Boolean(padButtons[0]);
   if(Math.abs(padInput.steer)>.06||padInput.gas||padInput.brake||padInput.hand)padUsingRace=true;
@@ -9549,7 +9551,7 @@ function drawHUD(){
  if(!hint.dataset.driveHint)hint.dataset.driveHint=hint.innerHTML;
  if(hint.dataset.walkMode!==String(walking)){
    hint.dataset.walkMode=String(walking);
-   hint.innerHTML=walking?'Stick G · marcher / L3 courir · Stick D · caméra / R3 centrer<br>A · sauter · B · accroupir · X · interagir · Y · véhicule<br>Clavier : ZQSD / WASD · Maj courir · Espace sauter · Ctrl accroupir · F véhicule':hint.dataset.driveHint;
+   hint.innerHTML=walking?'Stick G · marcher / L3 courir · Stick D · caméra / R3 centrer<br>A · sauter · B · accroupir · X · interagir · Croix droite · véhicule<br>Clavier : ZQSD / WASD · Maj courir · Espace sauter · Ctrl accroupir · F véhicule':hint.dataset.driveHint;
  }
  $('speed').textContent=Math.round(Math.hypot(player.v,player.u)*3.6);$('gear').textContent='KM/H  ·  '+(player.reversing?'R':player.gear+1)+'  ·  '+Math.round(player.rpm)+' tr/min';$('rev').value=player.rpm/cars[selected].red;
  $('g-force').textContent=Math.abs(player.gLat).toFixed(2).replace('.',',')+' g lat.'+(player.gripLimited?' · LIMITE':'');
@@ -9598,7 +9600,36 @@ function render(dt,alpha=1){
  renderer.render(mode==='explore'?worldState.scene:scene,camera);
 }
 const commands=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyZ','KeyS','KeyA','KeyQ','KeyD','Space','KeyC','KeyR','KeyJ','KeyL','KeyE','KeyM','Escape','KeyT','KeyI','KeyK','KeyV','KeyH','KeyF','KeyP','ShiftLeft','ShiftRight','ControlLeft','ControlRight','F3'];
-function press(code){if(code==='Escape'){if($('career-dialog').open)$('career-dialog').close();else if(atlas.open)atlas.close();else pause();return}if(status!=='racing')return;if(isBfcActive()){if(handleBfcWalkKey(code))return;if(code==='KeyR'&&careerRace){careerStartRace(careerRace.event);return}if(code==='KeyH'){showCareerDialog('career');return}}if(detailedVehicle&&pressDetailedDrive(code))return;if(code==='KeyC')view=(view+1)%3;else if(code==='KeyR'){if(mode==='explore')resetOpenPosition();else place(lastIndex)}else if(code==='KeyM'){openWorldAtlas()}else if(code==='KeyE'){$('world-action').click()}else if(code==='KeyJ'||code==='KeyL'){
+function recoverBfcRoad(){
+ if(!bfcRegion||!detailedVehicle||bfcWalker)return false;
+ const x=player.x,z=player.z,heading=player.heading;
+ let road=null;
+ for(const radius of [60,170,950]){
+   let best=Infinity;
+   bfcRegion.eachRoad(x,z,radius,(ax,az,bx,bz,meta)=>{
+     if((meta&255)>7||((meta>>>24)&4))return;
+     const dx=bx-ax,dz=bz-az,len=dx*dx+dz*dz;
+     if(!len)return;
+     const t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/len));
+     const px=ax+dx*t,pz=az+dz*t,d=Math.hypot(px-x,pz-z);
+     if(d>radius||d>=best)return;
+     best=d;road={x:px,z:pz,yaw:Math.atan2(dx,dz)};
+   });
+   if(road)break;
+ }
+ if(!road)return false;
+ let yaw=road.yaw;
+ if(Math.cos(yaw-heading)<0)yaw+=Math.PI;
+ const vehicle=detailedVehicle,damage=vehicle.damage?{...vehicle.damage}:null;
+ vehicle.reset(road.x-bfcOriginX,road.z-bfcOriginZ,yaw);
+ if(damage){vehicle.damage=damage;vehicle.damageRevision++;}
+ player.x=road.x;player.z=road.z;player.heading=yaw;
+ player.altitude=vehicle.current.position.y;player.v=player.u=0;
+ player.gLat=0;player.gripLimited=false;
+ resetPadInputs();
+ return true;
+}
+function press(code){if(code==='Escape'){if($('career-dialog').open)$('career-dialog').close();else if(atlas.open)atlas.close();else pause();return}if(status!=='racing')return;if(isBfcActive()){if(handleBfcWalkKey(code))return;if(code==='KeyR'&&!bfcWalker){recoverBfcRoad();return}if(code==='KeyH'){showCareerDialog('career');return}}if(detailedVehicle&&pressDetailedDrive(code))return;if(code==='KeyC')view=(view+1)%3;else if(code==='KeyR'){if(mode==='explore')resetOpenPosition();else place(lastIndex)}else if(code==='KeyM'){openWorldAtlas()}else if(code==='KeyE'){$('world-action').click()}else if(code==='KeyJ'||code==='KeyL'){
  const side=code==='KeyJ'?-1:1;
  player.signal=player.signal===side?0:side;player.signalSince=elapsed;
  }else keys.add(code)}
