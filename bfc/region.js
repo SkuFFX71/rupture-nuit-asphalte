@@ -1,6 +1,7 @@
 import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.1';
-import { roadsideMeshes } from './roadside.js?v=0.5.8';
-import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.9';
+import { roadsideMeshes } from './roadside.js?v=0.5.10';
+import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.10';
+import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.10';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
@@ -65,8 +66,10 @@ export class Region {
     this.pins = new Set();
     this.scene = null;
     this.hasError = false;
+    this.sceneryRevision = 0;
+    this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.9', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.10', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -146,7 +149,9 @@ export class Region {
       tile.meshes.push(mesh);
     }
     if(tile.roadside){
-      for(const mesh of roadsideMeshes(THREE,tile.roadside,(x,z)=>gridHeight(tile.elevation,this.config,x,z))){
+      const {meshes,blocks}=roadsideMeshes(THREE,tile.roadside,(x,z)=>gridHeight(tile.elevation,this.config,x,z));
+      tile.roadsideIndex=indexRoadside(blocks,tile.originX,tile.originZ);
+      for(const mesh of meshes){
         mesh.position.set(tile.originX,0,tile.originZ);
         mesh.matrixAutoUpdate=false;
         mesh.updateMatrix();
@@ -154,10 +159,12 @@ export class Region {
         tile.meshes.push(mesh);
       }
     }
+    if(tile.roadsideIndex||tile.buildings.length)this.sceneryRevision++;
     tile.terrain = tile.road = tile.buildingsMesh = null;
   }
 
   remove(tile) {
+    if(tile.roadsideIndex||tile.buildings.length)this.sceneryRevision++;
     for (const mesh of tile.meshes || []) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
@@ -250,6 +257,18 @@ export class Region {
         for(const b of this.tiles.get(id(i,j))?.buildings||[]){
           if(Math.abs(x-b.x)<=radius+b.w*.5&&Math.abs(z-b.z)<=radius+b.d*.5) result.push(b);
         }
+      }
+    }
+    return result;
+  }
+
+  nearbyRoadside(x,z,radius) {
+    const result=[];
+    const margin=radius+8;
+    for(let j=Math.floor((z-margin)/this.size);j<=Math.floor((z+margin)/this.size);j++){
+      for(let i=Math.floor((x-margin)/this.size);i<=Math.floor((x+margin)/this.size);i++){
+        const index=this.tiles.get(id(i,j))?.roadsideIndex;
+        if(index)queryRoadside(index,x,z,radius,result);
       }
     }
     return result;

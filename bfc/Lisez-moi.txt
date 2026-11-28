@@ -12,6 +12,8 @@ Dans Carte régionale, saisis une rue et sa commune, puis choisis l’adresse et
 
 Les flèches servent à conduire. Espace actionne le frein à main et F3 ouvre la télémétrie. Après la première victoire, ouvre Carrière puis Atelier pour préparer le moteur, régler les trains roulants ou modifier la carrosserie. Sélectionne une pièce pour en voir l’effet avant l’achat. Le menu Pause de la manette permet d’accéder à la carrière en exploration.
 
-Après la Blacklist, la partie à deux fonctionne par invitation et réponse WebRTC. Les deux joueurs gardent leur garage et leurs crédits enregistrés dans leur navigateur. La connexion dépend des réseaux des deux joueurs. L’armurerie du jeu propose un émetteur d’impulsions fictif utilisable avec G à pied dans cette partie.
+Après la Blacklist, la partie à deux fonctionne par invitation et réponse WebRTC. Les deux joueurs gardent leur garage et leurs crédits enregistrés dans leur navigateur. La connexion dépend des réseaux des deux joueurs.
+
+Les bâtiments, troncs, glissières et panneaux de la carte régionale sont solides. À pied, les murs et le mobilier sont également solides. Les effets de dégâts et les pénalités liées à l’état du véhicule sont suspendus.
 
 Les départs voisins téléchargent le terrain et les routes d’OpenFreeMap et Mapzen avec une connexion Internet. Les bâtiments de la carte principale sont intégrés à l’archive. Consulte Sources.html pour les attributions et les licences.

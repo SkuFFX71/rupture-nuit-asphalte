@@ -2,6 +2,11 @@ const PATCH_METRES = 192;
 const TREE_SPACING = 18;
 const MAX_TREES = 7800;
 const FOOTPRINT_BIN = 64;
+export const TRUNK_RADIUS = .027;
+export const TRUNK_HEIGHT = .75;
+export const TRUNK_CENTER = .37;
+export const TRUNK_TOP_RADIUS = .48;
+export const TRUNK_SIDES = 6;
 
 export function forestGroundMaterial(THREE, base, mask, side, size) {
   const texture = new THREE.DataTexture(mask, side, side, THREE.RedFormat);
@@ -75,11 +80,12 @@ function crownGeometry(THREE, conifer, distant) {
 export class RegionForest {
   constructor(THREE, scene, region) {
     this.region = region;
+    this.revision = 0;
     this.cells = new Map();
     this.footprints = new WeakMap();
     this.pose = new THREE.Object3D();
     this.color = new THREE.Color();
-    this.trunks = instanceBatch(THREE, scene, new THREE.CylinderGeometry(.48,1,1,6), 'Troncs des forêts');
+    this.trunks = instanceBatch(THREE, scene, new THREE.CylinderGeometry(TRUNK_TOP_RADIUS,1,1,TRUNK_SIDES), 'Troncs des forêts');
     this.leaves = [
       instanceBatch(THREE, scene, crownGeometry(THREE,false,false), 'Feuillus des forêts'),
       instanceBatch(THREE, scene, crownGeometry(THREE,true,false), 'Conifères des forêts'),
@@ -176,6 +182,19 @@ export class RegionForest {
       if(trees.length||old?.trees.length)changed=true;
     }
     if(changed||(centreChanged&&this.trunks.count))this.draw(ix,iz);
+    if(changed)this.revision++;
+  }
+
+  nearbyTrunks(x,z,radius) {
+    const result=[],margin=radius+.5;
+    for(let j=Math.floor((z-margin)/PATCH_METRES);j<=Math.floor((z+margin)/PATCH_METRES);j++){
+      for(let i=Math.floor((x-margin)/PATCH_METRES);i<=Math.floor((x+margin)/PATCH_METRES);i++){
+        for(const tree of this.cells.get(`${i}_${j}`)?.trees||[]){
+          if(Math.abs(tree.x-x)<=margin&&Math.abs(tree.z-z)<=margin)result.push(tree);
+        }
+      }
+    }
+    return result;
   }
 
   draw(ix,iz) {
@@ -188,8 +207,8 @@ export class RegionForest {
         if(count>=MAX_TREES)break;
         const {x,y,z,height,rotation,tone,conifer}=tree;
         pose.rotation.set(0,rotation,0);
-        pose.position.set(x,y+height*.37,z);
-        pose.scale.set(height*.027,height*.75,height*.027);
+        pose.position.set(x,y+height*TRUNK_CENTER,z);
+        pose.scale.set(height*TRUNK_RADIUS,height*TRUNK_HEIGHT,height*TRUNK_RADIUS);
         pose.updateMatrix();
         trunks.setMatrixAt(count,pose.matrix);
         trunks.setColorAt(count++,color.setHex(0x675035).multiplyScalar(.68+tone*.34));

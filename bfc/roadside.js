@@ -117,5 +117,5 @@ export function roadsideMeshes(THREE, data, height) {
     meshes.push(mesh);
   }
   for(let i=0;i<panels.length;i+=32)meshes.push(panelBatch(THREE,panels.slice(i,i+32)));
-  return meshes;
+  return {meshes,blocks};
 }
