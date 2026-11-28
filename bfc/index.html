@@ -241,7 +241,7 @@
 #garage{max-width:700px;max-height:94px;overflow:auto;align-content:start}#garage button{padding:8px 11px;font-size:13px}
 #car-spec{font-size:13px;margin:4px 0 12px}#car-spec p{margin:3px 0;color:#fff}#car-spec a{color:#f6bc83;font-size:11px;margin-left:6px}
 #spec-model{color:#cbcbd0}#g-force{font-size:11px;color:#cfdae9;margin-top:3px;letter-spacing:.025em}#g-force.at-limit{color:#ffba62}
-</style><div id="art"></div><main id="menu"><header>RUPTURE / NUIT D’ASPHALTE</header><section><div class="label">EXPLORATION</div><h1>RUPTURE</h1><p>Bourgogne–Franche-Comté</p></section><section><div class="label">BIBLIOTHÈQUE</div><div class="row" id="garage-filters" aria-label="Origine"></div><div class="row" id="garage" aria-label="Véhicules"></div><div id="car-spec"><div id="spec-name"></div><p id="stats"></p><small id="spec-model"></small> <a id="spec-source" rel="noopener" target="_blank">Fiche constructeur</a> <a id="spec-weight-source" rel="noopener" target="_blank" hidden>Masse</a></div><div class="row"><button data-mode="explore" class="selected">Bourgogne–Franche-Comté</button><button data-mode="chrono">Circuit urbain</button><button data-mode="pursuit">Poursuite</button></div><output id="career-summary"></output><small id="career-stage"></small><div class="row"><button id="paint-open">Atelier 3D</button><button class="primary" id="play">Prendre le volant ↗</button></div><details id="pad-help"><summary>Commandes manette</summary><p>Stick gauche ou croix · direction<br>RT / R2 · gaz · LT / L2 · frein et marche arrière<br>A / × · confirmer ou frein à main · X / □ · caméra<br>Y / △ · remettre sur la piste · LB / L1 et RB / R1 · clignotants<br>Menu / Options · pause · Vue / Create · carte · B / ○ · retour</p></details><p style="font-size:12px"><a style="color:#d9d8d5" href="https://www.meshy.ai/">Modèles 3D Meshy</a> · <a style="color:#d9d8d5" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · matériaux adaptés pour Rupture</p><p id="bfc-loading" role="status" hidden></p><p id="error" role="alert" hidden></p></section></main>
+</style><div id="art"></div><main id="menu"><header>RUPTURE / NUIT D’ASPHALTE</header><section><div class="label">EXPLORATION</div><h1>RUPTURE</h1><p>Bourgogne–Franche-Comté</p></section><section><div class="label">BIBLIOTHÈQUE</div><div class="row" id="garage-filters" aria-label="Origine"></div><div class="row" id="garage" aria-label="Véhicules"></div><div id="car-spec"><div id="spec-name"></div><p id="stats"></p><small id="spec-model"></small> <a id="spec-source" rel="noopener" target="_blank">Fiche constructeur</a> <a id="spec-weight-source" rel="noopener" target="_blank" hidden>Masse</a></div><div class="row"><button data-mode="explore" class="selected">Bourgogne–Franche-Comté</button><button data-mode="chrono">Circuit urbain</button><button data-mode="pursuit">Poursuite</button></div><output id="career-summary"></output><small id="career-stage"></small><div class="row"><button id="paint-open">Atelier 3D</button><button id="creator-open" type="button" hidden>Créateur</button><button class="primary" id="play">Prendre le volant ↗</button></div><details id="pad-help"><summary>Commandes manette</summary><p>Stick gauche ou croix · direction<br>RT / R2 · gaz · LT / L2 · frein et marche arrière<br>A / × · confirmer ou frein à main · X / □ · caméra<br>Y / △ · remettre sur la piste · LB / L1 et RB / R1 · clignotants<br>Menu / Options · pause · Vue / Create · carte · B / ○ · retour</p></details><p style="font-size:12px"><a style="color:#d9d8d5" href="https://www.meshy.ai/">Modèles 3D Meshy</a> · <a style="color:#d9d8d5" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · matériaux adaptés pour Rupture</p><p id="bfc-loading" role="status" hidden></p><p id="error" role="alert" hidden></p></section></main>
 <div id="hud" hidden><div class="glass"><strong id="event"></strong><p id="time"></p><small id="objective"></small></div><canvas class="glass" id="map" width="180" height="120"></canvas><div class="glass" id="speedbox"><div id="speed">0</div><small id="gear"></small><div id="g-force"></div><progress id="rev" value="0" max="1"></progress></div><div class="glass" id="hint">↑↓ ou Z/S · accélérer / freiner &nbsp; ←→ ou Q/D · tourner<br>Espace · frein à main &nbsp; C · caméra &nbsp; R · réinitialiser &nbsp; Échap · pause<br>J / L · clignotants &nbsp; M · carte &nbsp; H · carrière</div></div>
 <div id="touch" hidden>
  <div class="steering"><button data-key="ArrowLeft" aria-label="Tourner à gauche">◀</button><button data-key="ArrowRight" aria-label="Tourner à droite">▶</button></div>
@@ -357,6 +357,7 @@ body.exploring #hint{bottom:79px}
 #career-dialog::backdrop{background:#0c1018bf}#career-dialog h2{margin:0;font-size:20px}#career-dialog header{display:flex;align-items:center;justify-content:space-between;gap:10px;color:inherit;letter-spacing:normal}
 #career-wallet{display:block;margin:9px 0 12px;color:#ffcc8f}#career-content{display:grid;gap:5px}#career-content button{display:flex;justify-content:space-between;align-items:center;text-align:left;gap:8px;padding:8px 10px;font-size:13px}#career-content small{white-space:nowrap;color:#f0c28f}#career-message{min-height:1.2em;font-size:13px}
 #career-content textarea{resize:vertical;background:#0b121a;color:inherit;border:1px solid #6e7c86;padding:6px;font:12px monospace}
+#career-content .creator-credit{display:grid;gap:8px}#career-content .creator-credit input{padding:8px;background:#0b121a;color:inherit;border:1px solid #6e7c86;border-radius:4px;font:inherit}
 </style>
 <dialog id="career-dialog" aria-labelledby="career-dialog-title">
  <header><h2 id="career-dialog-title">Carrière</h2><button id="career-close" type="button">Fermer</button></header>
@@ -364,6 +365,13 @@ body.exploring #hint{bottom:79px}
  <div id="career-content"></div>
  <p id="career-message" role="status"></p>
 </dialog>
+<template id="creator-form">
+ <form class="creator-credit">
+  <label for="creator-amount">Montant à ajouter en euros du jeu</label>
+  <input id="creator-amount" name="amount" type="number" inputmode="numeric" min="1" step="1" required>
+  <button type="submit">Ajouter au solde</button>
+ </form>
+</template>
 <p id="career-loader" role="status" hidden>Chargement du départ…</p>
 
 <div id="center" hidden><section class="glass"><h2 id="result"></h2><p id="detail"></p><div class="row"><button id="resume">Reprendre</button><button id="retry">Recommencer</button><button id="continue-world" hidden>Revenir sur la carte</button><button id="back">Garage</button></div></section></div>
@@ -6856,7 +6864,7 @@ return exports;})();
         }
       }
       if (this.groundCollider) this.world.removeCollider(this.groundCollider, false);
-      this.groundCollider = this.world.createCollider(this.rapier.ColliderDesc.trimesh(vertices, indices)
+      this.groundCollider = this.world.createCollider(this.rapier.ColliderDesc.trimesh(vertices, indices, this.rapier.TriMeshFlags.FIX_INTERNAL_EDGES)
         .setTranslation(cx, 0, cz).setFriction(this.config.chassis.bodyFriction));
       for (const collider of this.sceneryColliders) this.world.removeCollider(collider, false);
       this.sceneryColliders.length = 0;
@@ -7386,7 +7394,7 @@ function prepareBfcStart(resume) {
   button.disabled = true;
   message.hidden = false;
   message.textContent = 'Chargement du relief et des routes autour de Dijon…';
-  bfcLoading = import('./region.js?v=0.5.1').then(({Region}) => Region.create(new URL('.', document.baseURI)))
+  bfcLoading = import('./region.js?v=0.5.4').then(({Region}) => Region.create(new URL('.', document.baseURI)))
     .then(async region => {
       await careerRoster(region.base);
       const race = careerNext();
@@ -7549,6 +7557,7 @@ async function jumpBfc(city) {
 
 const careerCatalog={"starter":{"id":"bmw-116i","name":"BMW 116i E87","brand":"BMW","market":"Allemagne","year":2010,"engine":"4 cylindres 2,0 L atmosphérique","cyl":4,"hp":122,"kw":90,"torque":185,"torqueRpm":3000,"powerRpm":6000,"red":6500,"mass":1350,"top":204,"length":4.239,"width":1.748,"height":1.421,"wheelbase":2.66,"final":3.38,"box":"manual6","ratios":[4.32,2.46,1.66,1.23,1.0,0.85],"color":6515569,"grip":0.96,"frontWeight":0.51,"dragArea":0.65,"radius":0.309,"style":"hatch","source":"https://www.press.bmwgroup.com/spain/article/attachment/T0084819ES/132019"},"starterPhysics":{"chassis":{"mass":1350,"wheelbase":2.66,"frontTrack":1.484,"rearTrack":1.497,"centerOfMass":{"x":0,"y":0.53,"z":0.03},"inertia":{"x":1810,"y":2010,"z":520},"colliders":[{"half":[0.82,0.24,1.99],"center":[0,0.4,0]},{"half":[0.67,0.27,0.93],"center":[0,0.97,-0.22]}]},"wheel":{"frontRadius":0.309,"rearRadius":0.309,"inertia":1.13},"suspension":{"front":{"rest":0.45,"spring":30750,"bump":2300,"rebound":3200,"antiRoll":8400},"rear":{"rest":0.45,"spring":28500,"bump":2150,"rebound":3000,"antiRoll":6550}},"tires":{"muX":1.02,"muYFront":0.99,"muYRear":1.01,"referenceLoad":3300},"engine":{"idleRpm":800,"redlineRpm":6500,"flywheelInertia":0.24,"engineBrakeBase":11,"engineBrakePerRad":0.049,"torqueCurve":[[0,0],[800,90],[1600,145],[2500,176],[3000,185],[4200,169],[5200,152],[6000,143],[6500,124],[6700,0]]},"transmission":{"forwardRatios":[4.32,2.46,1.66,1.23,1,0.85],"finalDrive":3.38,"upshiftRpm":6100,"downshiftRpm":1900,"clutchCapacity":235,"clutchLaunchRpm":1950,"differential":{"type":"open","lockFraction":0,"preload":0}},"aero":{"dragArea":0.65,"frontDownforceArea":-0.035,"rearDownforceArea":-0.065},"brakes":{"maxTorque":4510,"frontBias":0.66}},"prices":{"bmw-116i":4800,"m3-e46":26700,"m2-f87":40500,"m4-g82":74900,"m3-e92":38500,"m5-f90":57500,"golf-r20":33700,"rs3-8y":53900,"c63-s":52500,"911-gt3":159000,"a110-s":64800,"supra-a90":49800,"mustang-dh":65900,"corvette-c8":92500,"m3-e30":79900,"mx5-nd":16200,"emira-v6":83900,"458-italia":178000,"bmw-118i":6800,"bmw-120i":9100},"upgradePrices":{"tires":[0,480,690,530],"suspension":[0,1040,1250],"brakes":[0,780,1060],"differential":[0,960,1420],"steering":[0,840],"fenders":[0,1160],"bonnet":[0,1490,830],"front":[0,640,720],"rear":[0,520,625],"wing":[0,420,1130]},"paintPrice":390,"genericPhysics":{"length":4.492,"width":1.78,"height":1.372,"mass":1570,"grip":1.02,"bodyGripScale":0.99,"repeatPurseFraction":0.33},"nextCars":[{"id":"bmw-118i","name":"BMW 118i E87","price":6800,"hp":143,"torque":190,"top":210,"mass":1375,"color":4205934},{"id":"bmw-120i","name":"BMW 120i E87","price":9100,"hp":170,"torque":210,"top":224,"mass":1390,"color":6513249}]};
 const careerKey = 'rupture-bfc-career-v1';
+const careerCreatorMode = new URLSearchParams(location.search).get('createur') === '1';
 const careerEuro = new Intl.NumberFormat('fr-FR', {style:'currency',currency:'EUR',maximumFractionDigits:0});
 let careerRaces = [], careerRace = null, careerBusy = false, careerProgress = null;
 let careerReturnStatus = 'racing';
@@ -7794,11 +7803,12 @@ function renderCareerRace() {
 }
 
 function showCareerDialog(kind) {
+  if(kind==='creator'&&!careerCreatorMode)return;
   if(careerRace&&!careerRace.done)return;
   const dialog=$('career-dialog');
   if(!dialog.open){careerReturnStatus=status;status='career-dialog';clearControls();showTouch(false);}
   $('career-message').textContent='';
-  $('career-dialog-title').textContent=({garage:'Atelier',dealer:'Concession',equipment:'Armurerie fictive'})[kind]||'Carrière';
+  $('career-dialog-title').textContent=({garage:'Atelier',dealer:'Concession',equipment:'Armurerie fictive',creator:'Créateur'})[kind]||'Carrière';
   const body=$('career-content');body.replaceChildren();
   const profile=careerProfile();
   $('career-wallet').textContent=careerEuro.format(profile.cash);
@@ -7807,7 +7817,24 @@ function showCareerDialog(kind) {
     left.textContent=name;right.textContent=label;
     button.type='button';button.disabled=disabled;button.append(left,right);button.onclick=handler;body.append(button);
   };
-  if(kind==='garage'){
+  if(kind==='creator'){
+    const form=$('creator-form').content.firstElementChild.cloneNode(true);
+    form.onsubmit=event=>{
+      event.preventDefault();
+      const amount=form.elements.amount.valueAsNumber;
+      const current=careerProfile();
+      const cash=current.cash+amount;
+      if(!Number.isSafeInteger(amount)||amount<1||!Number.isSafeInteger(cash)){
+        careerMessage('Saisis un montant entier positif compatible avec le solde.');
+        return;
+      }
+      if(!careerCommit({...current,cash}))return;
+      $('career-wallet').textContent=careerEuro.format(cash);
+      careerMessage(`${careerEuro.format(amount)} ajoutés à la sauvegarde locale.`);
+      form.reset();
+    };
+    body.append(form);
+  }else if(kind==='garage'){
     const c=careerCarDetails();
     const repair=(100-careerCondition(c.id))*12;
     if(repair)add('Remise en état',careerEuro.format(repair),()=>{
@@ -7836,6 +7863,7 @@ function showCareerDialog(kind) {
       add(`${c.name} · ${c.hp} ch`,profile.cars.includes(c.id)?'Dans le garage':careerEuro.format(price),()=>careerBuyCar(c,price),c.id===profile.selected);
     }
   }else{
+    if(careerCreatorMode)add('Créateur','Sauvegarde locale',()=>showCareerDialog('creator'));
     const next=careerNext(),max=next?careerRaces.indexOf(next):careerRaces.length-1;
     for(let i=0;i<=max;i++){
       const race=careerRaces[i];
@@ -7917,6 +7945,8 @@ function installCareer() {
   updateCareerMenu();
   $('career-dialog').addEventListener('close',()=>{if(status==='career-dialog'){status=careerReturnStatus;showTouch(status==='racing');}});
   $('career-open').onclick=()=>showCareerDialog('career');
+  $('creator-open').hidden=!careerCreatorMode;
+  $('creator-open').onclick=()=>showCareerDialog('creator');
   $('career-close').onclick=()=>$('career-dialog').close();
   $('career-walk').onclick=toggleBfcWalking;
   $('career-door').onclick=bfcDoorAction;

@@ -8,6 +8,7 @@ La [page Bourgogne–Franche-Comté](https://skuffx71.github.io/rupture-nuit-asp
 
 - [Jouer dans le navigateur](https://skuffx71.github.io/rupture-nuit-asphalte/bfc/).
 - [Télécharger la version Windows](https://github.com/SkuFFX71/rupture-nuit-asphalte/releases/latest). Extrais l’archive Bourgogne–Franche-Comté et lance `Lancer.bat` avec Python 3.
+- [Ouvrir le mode Créateur](https://skuffx71.github.io/rupture-nuit-asphalte/bfc/?createur=1). Le bouton **Créateur** permet d’ajouter des euros du jeu à la sauvegarde locale.
 
 ## Contribuer au jeu
 

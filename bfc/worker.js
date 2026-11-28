@@ -20,7 +20,7 @@ self.onmessage = async ({ data: request }) => {
       return null;
     }) : null;
     const [bytes, footprintBytes, extension] = await Promise.all([
-      outside ? null : bytesOf(new URL(`data/tiles/${x}_${z}.bin.gz`, self.location.href)),
+      outside ? null : bytesOf(new URL(`data/tiles/${x}_${z}.bin.gz${x === 9 && z === 1 ? self.location.search : ''}`, self.location.href)),
       buildingConfig ? bytesOf(new URL(`data/buildings/${x}_${z}.bin.gz`, self.location.href)) : null,
       remoteData,
     ]);

@@ -4,6 +4,8 @@ Dans la version en ligne, ouvre la page puis clique sur Prendre le départ. La p
 
 Pour jouer hors ligne sous Windows, extrais l’archive puis lance Lancer.bat. Le lanceur utilise Python 3 pour servir les tuiles depuis ton PC et ouvrir le navigateur. Garde sa fenêtre ouverte pendant la partie.
 
+Pour créditer la sauvegarde locale, ouvre http://127.0.0.1:8767/?createur=1 avec le lanceur en cours, puis clique sur Créateur.
+
 M ouvre la carte et H ouvre la carrière. F permet de descendre à l’arrêt ou de remonter près de la voiture. À pied, approche-toi d’un bâtiment et utilise E pour entrer ou sortir. P ouvre les services ou les réglages du repère. Fais glisser la souris pour orienter la caméra à pied.
 
 Les flèches servent à conduire. Espace actionne le frein à main et F3 ouvre la télémétrie. Les garages proposent des pneus drift, un kit grand-angle, des réglages mécaniques et de la peinture.

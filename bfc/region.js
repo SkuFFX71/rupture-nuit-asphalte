@@ -59,7 +59,7 @@ export class Region {
     this.scene = null;
     this.hasError = false;
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.1', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.4', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
