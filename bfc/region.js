@@ -1,4 +1,4 @@
-import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.11';
+import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.12';
 import { roadsideMeshes } from './roadside.js?v=0.5.10';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.10';
 import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.10';
@@ -39,12 +39,14 @@ function roadMaterial(THREE, roadTexture) {
 export class Region {
   static async create(base) {
     const region = new Region(base, await MapGen.generate(base));
-    const files = ['roadside/manifest.json','buildings/manifest.json','neighbor-regions.json','forest/manifest.json'];
-    const [roadside,buildings,neighbors,forest] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
+    const files = ['roadside/manifest.json','buildings/manifest.json?v=0.5.12','neighbor-regions.json','forest/manifest.json'];
+    if(region.config.detailSector)files.push('communes-detail.json?v=0.5.12');
+    const [roadside,buildings,neighbors,forest,communes] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
       .then(response=>response.ok?response.json():null).catch(()=>null)));
     region.roadsideConfig = roadside;
     region.buildingsConfig = buildings;
     region.neighborConfig = neighbors;
+    region.detailPlaces = communes || [];
     if(forest?.side*forest?.cell===region.size)region.forestConfig=forest;
     region.overviewTask = fetch(new URL('data/overview.bin', base)).then(response => {
       if (!response.ok) throw new Error('Aperçu régional indisponible.');
@@ -69,7 +71,7 @@ export class Region {
     this.sceneryRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.11', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.12', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -91,6 +93,8 @@ export class Region {
     this.terrainMaterial = new THREE.MeshStandardMaterial({map: terrainTexture, vertexColors: true, roughness: .99});
     if(this.forestConfig)this.forestView = new RegionForest(THREE,scene,this);
     this.roadMaterial = roadMaterial(THREE, asphaltTexture);
+    this.waterMaterial = new THREE.MeshStandardMaterial({color:0x406c76,roughness:.34,metalness:.17,
+      polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:THREE.DoubleSide});
     this.buildingMaterial = new THREE.MeshStandardMaterial({map:terrainTexture,vertexColors:true,roughness:.88,side:THREE.DoubleSide});
     this.buildingMaterial.onBeforeCompile = shader => {
       shader.vertexShader='attribute float facadeWall; varying float wall;\n'+shader.vertexShader;
@@ -121,7 +125,8 @@ export class Region {
       const hasRoadside=lod<=2&&Boolean(this.roadsideConfig?.tiles[tileId]);
       const forestSide=this.forestConfig?.tiles[tileId]?this.forestConfig.side:0;
       const revised=this.config.refinedTiles?.includes(tileId);
-      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary,revised});
+      const hasWater=Boolean(this.config.waterTiles?.[tileId]);
+      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary,revised,hasWater});
     }).then(data => {
       if (this.targets && !this.targets.has(tileId) && !this.pins.has(tileId)) return null;
       const tile = {x, z, lod, originX: x * this.size, originZ: z * this.size, ...data};
@@ -140,9 +145,10 @@ export class Region {
     tile.meshes = [];
     const terrainMaterial = tile.forest && tile.terrain?.indices.length ?
       forestGroundMaterial(THREE,this.terrainMaterial,tile.forest,this.forestConfig.side,this.size) : this.terrainMaterial;
-    for (const [layer, material] of [[tile.terrain,terrainMaterial],[tile.road,this.roadMaterial],[tile.buildingsMesh,this.buildingMaterial]]) {
+    for (const [layer, material] of [[tile.terrain,terrainMaterial],[tile.water,this.waterMaterial],[tile.road,this.roadMaterial],[tile.buildingsMesh,this.buildingMaterial]]) {
       if (!layer?.indices.length) continue;
       const mesh = new THREE.Mesh(geometry(THREE, layer), material);
+      if(layer===tile.water)mesh.name='Surfaces en eau IGN';
       mesh.position.set(tile.originX, 0, tile.originZ);
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
@@ -161,7 +167,7 @@ export class Region {
       }
     }
     if(tile.roadsideIndex||tile.buildings.length)this.sceneryRevision++;
-    tile.terrain = tile.road = tile.buildingsMesh = null;
+    tile.terrain = tile.road = tile.buildingsMesh = tile.water = null;
   }
 
   remove(tile) {
@@ -356,7 +362,14 @@ export class Region {
     }
     ctx.drawImage(this.overviewLayer,0,0);
     ctx.font='11px system-ui';
-    const cities=seeNeighbors?[this.config.cities[0],...this.neighborConfig.cities]:this.config.cities;
+    const detail=this.config.detailSector?.bounds;
+    const quick=this.detailPlaces.filter(city=>['Chalon-sur-Saône','Louhans-Châteaurenaud'].includes(city.name));
+    const cities=seeNeighbors?[this.config.cities[0],...this.neighborConfig.cities]:[...this.config.cities,...quick];
+    if(detail&&!seeNeighbors){
+      const [a,b,c,d]=detail;
+      ctx.save();ctx.strokeStyle='#92d9cb';ctx.setLineDash([4,4]);
+      ctx.strokeRect(x(a),z(d),x(c)-x(a),z(b)-z(d));ctx.restore();
+    }
     if(seeNeighbors){
       ctx.beginPath();this.eachRoad(player.x,player.z,6500,(a,b,c,d,meta)=>{
         if((meta&255)>3)return;ctx.moveTo(x(a),z(b));ctx.lineTo(x(c),z(d));

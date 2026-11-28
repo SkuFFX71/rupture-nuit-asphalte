@@ -293,7 +293,15 @@ body.exploring #hint{bottom:79px}
 #address-plan{margin-top:8px}
 #address-actions{justify-content:center}
 #atlas-home{margin-left:auto}
+#detail-form{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:8px 0}
+#detail-form[hidden]{display:none}
+#detail-commune{min-width:0;max-width:100%;background:#111915;color:#f6f5ea;border:1px solid #7a9386;border-radius:4px;padding:7px;font:inherit}
 </style>
+<form id="detail-form" hidden>
+ <label for="detail-commune">Commune du secteur détaillé</label>
+ <select id="detail-commune" required><option value="">Choisir une commune</option></select>
+ <button id="detail-travel" type="submit">Rejoindre</button>
+</form>
 <section id="address-panel" hidden>
  <form id="address-form" autocomplete="off">
   <label for="address-query">Trouver ma rue ou ma maison</label>
@@ -7454,6 +7462,7 @@ function drawDetailedDebug(now, dt) {
 let bfcRegion = null, bfcLoading = null, bfcScene = null, bfcRadarTime = -1;
 let bfcSpawn = null, bfcOriginX = 0, bfcOriginZ = 0;
 let bfcTraveling = false, bfcAtlasVisit = 0;
+let bfcCurrentPlace = null;
 const bfcPublicNumber = new Intl.NumberFormat('fr-FR');
 
 function isBfcActive() { return mode === 'explore' && bfcRegion !== null; }
@@ -7465,7 +7474,7 @@ function prepareBfcStart(resume) {
   button.disabled = true;
   message.hidden = false;
   message.textContent = 'Chargement du relief et des routes autour de Dijon…';
-  bfcLoading = import('./region.js?v=0.5.11').then(({Region}) => Region.create(new URL('.', document.baseURI)))
+  bfcLoading = import('./region.js?v=0.5.12').then(({Region}) => Region.create(new URL('.', document.baseURI)))
     .then(async region => {
       await careerRoster(region.base);
       const race = careerNext();
@@ -7554,9 +7563,16 @@ function drawBfcHUD() {
   const tileKey=`${Math.floor(player.x/bfcRegion.size)}_${Math.floor(player.z/bfcRegion.size)}`;
   const terrainTile=bfcRegion.tiles.get(tileKey),external=terrainTile?.remote;
   $('bfc-neighbor-credit').hidden=!terrainTile?.extension;
-  const destinations=external?bfcRegion.neighborConfig.cities:[...bfcRegion.config.cities,...(bfcRegion.config.refinedPlaces||[])];
-  const current = destinations.reduce((best, city) =>
-    Math.hypot(player.x-city.x, player.z-city.z)<Math.hypot(player.x-best.x, player.z-best.z)?city:best);
+  const radarDue=elapsed-bfcRadarTime>.10||elapsed<bfcRadarTime;
+  if(radarDue||!bfcCurrentPlace){
+    const bounds=bfcRegion.config.detailSector?.bounds;
+    const detailed=bounds&&player.x>=bounds[0]&&player.z>=bounds[1]&&player.x<=bounds[2]&&player.z<=bounds[3];
+    const destinations=external?bfcRegion.neighborConfig.cities:[...bfcRegion.config.cities,
+      ...(bfcRegion.config.refinedPlaces||[]),...(detailed?bfcRegion.detailPlaces:[])];
+    bfcCurrentPlace=destinations.reduce((best,city)=>(player.x-city.x)**2+(player.z-city.z)**2<
+      (player.x-best.x)**2+(player.z-best.z)**2?city:best);
+  }
+  const current=bfcCurrentPlace;
   $('event').textContent = current.region || 'Bourgogne–Franche-Comté';
   $('time').textContent = Math.round(bfcHeight(player.x,player.z)) + ' m · ' + current.name;
   $('objective').textContent = 'Exploration libre';
@@ -7574,7 +7590,7 @@ function drawBfcHUD() {
   $('career-walk').disabled=false;
   $('career-walk').textContent='Descendre';
   $('career-door').hidden=$('career-property').hidden=true;
-  if (elapsed-bfcRadarTime > .10 || elapsed < bfcRadarTime) {
+  if (radarDue) {
     bfcRadarTime = elapsed;
     bfcRegion.update(player.x, player.z);
     bfcRegion.radar(map, player);
@@ -7588,16 +7604,26 @@ function openBfcAtlas() {
   status = 'atlas';clearControls();showTouch(false);
   const metadata = bfcRegion.config;
   $('atlas-title').textContent = 'Bourgogne–Franche-Comté';
-  $('rival-line').textContent = `${bfcPublicNumber.format(metadata.areaKm2)} km² · ${bfcPublicNumber.format(Math.round(metadata.data.lengthKm))} km de voies cartographiées`;
+  const detail=metadata.detailSector;
+  $('rival-line').textContent = detail
+    ? `${bfcPublicNumber.format(metadata.areaKm2)} km² · ${bfcPublicNumber.format(detail.communes)} communes dans le secteur détaillé`
+    : `${bfcPublicNumber.format(metadata.areaKm2)} km² · ${bfcPublicNumber.format(Math.round(metadata.data.lengthKm))} km de voies cartographiées`;
   $('rival-ranks').replaceChildren();
   const list = $('atlas-events');list.replaceChildren();
   list.setAttribute('aria-label', 'Départs régionaux');
-  for (const city of [...metadata.cities,...(metadata.refinedPlaces||[]),...(bfcRegion.forestConfig?.places||[]),...(bfcRegion.neighborConfig?.cities||[])]) {
+  const quick=bfcRegion.detailPlaces.filter(city=>['Chalon-sur-Saône','Louhans-Châteaurenaud'].includes(city.name));
+  for (const city of [...metadata.cities,...(metadata.refinedPlaces||[]),...quick,...(bfcRegion.forestConfig?.places||[]),...(bfcRegion.neighborConfig?.cities||[])]) {
     const button = document.createElement('button');button.type = 'button';
     button.textContent = city.remote?`${city.name} · ${city.region}`:city.name;
     button.style.setProperty('--marker','#88c4ac');
     button.onclick = () => jumpBfc(city);
     list.append(button);
+  }
+  const form=$('detail-form'),commune=$('detail-commune');
+  form.hidden=!bfcRegion.detailPlaces.length;
+  if(!form.hidden&&commune.options.length===1){
+    bfcRegion.detailPlaces.forEach((place,i)=>commune.add(new Option(`${place.name} (${place.dep})`,i)));
+    form.onsubmit=event=>{event.preventDefault();if(commune.value!=='')jumpBfc(bfcRegion.detailPlaces[Number(commune.value)]);};
   }
   openAddressSearch();
   bfcRegion.atlas($('atlas-canvas'),bfcWalker&&!bfcInterior?bfcWalker:player,careerProfile().home);
@@ -7609,6 +7635,7 @@ async function jumpBfc(city) {
   bfcTraveling=true;
   const visit=bfcAtlasVisit;
   const buttons = [...$('atlas-events').querySelectorAll('button')];
+  buttons.push($('detail-travel'));
   const line = $('rival-line');
   const old = line.textContent;
   buttons.forEach(button => {button.disabled = true;});
