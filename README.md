@@ -4,6 +4,15 @@ Jeu de conduite 3D pour navigateur. Le Méridien est une région originale de 12
 
 La [page Bourgogne–Franche-Comté](https://skuffx71.github.io/rupture-nuit-asphalte/bfc/) propose une carrière en BMW 116i. Une première victoire et quatre podiums ouvrent la Blacklist, puis une partie à deux par invitation. La région se visite en voiture et à pied. La carte propose aussi des départs vers Grand Est, Île-de-France, Centre-Val de Loire et Auvergne-Rhône-Alpes. Les sources et le format des tuiles sont documentés dans [bfc/data](bfc/data/README.md).
 
+## Bourgogne–Franche-Comté sur PC et ROG Ally X
+
+- [Jouer dans le navigateur](https://skuffx71.github.io/rupture-nuit-asphalte/bfc/).
+- [Télécharger la version Windows](https://github.com/SkuFFX71/rupture-nuit-asphalte/releases/latest). Extrais l’archive Bourgogne–Franche-Comté et lance `Lancer.bat` avec Python 3.
+
+## Contribuer au jeu
+
+Crée un fork, place tes changements sur une branche puis ouvre une pull request. La version Bourgogne–Franche-Comté démarre dans [bfc/index.html](bfc/index.html). Le terrain et le chargement de la carte sont dans [bfc/region.js](bfc/region.js) et [bfc/mapgen.js](bfc/mapgen.js). Le [dossier bfc/cars](bfc/cars/README.md) contient les modèles texturés ajoutés à cette version et explique comment proposer un véhicule ou une texture.
+
 ## Jouer sur Windows ou ROG Ally X
 
 1. Télécharge `Rupture-HD-Windows-v0.3.0.zip` depuis la page Releases.

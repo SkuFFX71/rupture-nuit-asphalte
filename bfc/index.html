@@ -7888,6 +7888,11 @@ function careerApplySelection(rebuild) {
   const position={x:player.x,z:player.z},yaw=player.heading;
   if(rebuild){removeModel(car);car=carModel(spec);attachImportedCar(car,spec);bfcScene.add(car.root);}
   car.bodyCoat.color.set(careerProfile().paints[spec.id]||spec.color);
+  if(car.finish){
+    const paint=careerProfile().paints[spec.id];
+    car.finish.paintChoice.value.set(paint||spec.color);
+    car.finish.paintMix.value=Number(Boolean(paint)||car.finishTintFromCatalogue);
+  }
   if(!rebuild)applyBodyParts(car,spec);
   placeOnTerrain(position,yaw);
   if(isDetailedSelection()&&!detailedReady)prepareDetailedStart(()=>placeOnTerrain(position,yaw));
@@ -8915,19 +8920,21 @@ for(const c of cars){
 function makeCarFinish(base,details,c,model){
  const masks=makeCarMasks(details);
  const mat=new THREE.MeshPhysicalMaterial({
-  map:base.map||null,normalMap:base.normalMap||null,normalScale:new THREE.Vector2(.39,.39),
+  map:base.map||null,normalMap:base.normalMap||null,normalScale:new THREE.Vector2().setScalar(details.normalScale??.39),
   metalnessMap:base.metalnessMap||null,roughnessMap:base.roughnessMap||null,metalness:1,roughness:1,
-  color:base.map?0xffffff:c.color,clearcoat:.72,clearcoatRoughness:.18,envMapIntensity:1.14,
+  color:base.map?0xffffff:c.color,clearcoat:details.clearcoat??.72,clearcoatRoughness:.18,envMapIntensity:1.14,
   side:THREE.FrontSide
  });
  mat.userData.ownedTextures=[...Object.values(masks),mat.map,mat.normalMap,mat.metalnessMap,mat.roughnessMap].filter(Boolean);
- const paint=garagePaint[c.face];
+ const paint=careerProfile().paints[c.id]||garagePaint[c.face];
  const uniforms={
   finishSide:{value:masks.side},finishRoof:{value:masks.roof},finishRear:{value:masks.rear},finishFront:{value:masks.front},
   paintChoice:{value:new THREE.Color(paint||c.color)},paintMix:{value:Number(Boolean(paint))},
-  paintFamily:{value:c.face},carLighting:{value:new THREE.Vector4(0,0,0,0)},halfLength:{value:c.length*.5}
+  paintFamily:{value:details.paintFamily??c.face},carLighting:{value:new THREE.Vector4(0,0,0,0)},halfLength:{value:c.length*.5}
  };
  model.finish=uniforms;
+ model.finishTintFromCatalogue=Boolean(details.tintFromCatalogue);
+ if(model.finishTintFromCatalogue)uniforms.paintMix.value=1;
  mat.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,uniforms);
   shader.vertexShader='varying vec3 finishPosition; varying vec3 finishNormal;\n'+shader.vertexShader;
@@ -8961,9 +8968,10 @@ function makeCarFinish(base,details,c,model){
    float silver=smoothstep(.16,.43,brightness)*(1.-smoothstep(.29,.56,chroma));
    float orange=smoothstep(.10,.29,(diffuseColor.r-diffuseColor.b)/max(.04,high))*smoothstep(.04,.14,brightness);
    float blue=smoothstep(.075,.23,(diffuseColor.b-diffuseColor.r)/max(.04,high))*smoothstep(.044,.13,high);
-   float paintArea=paintFamily<.5?silver:paintFamily<1.5?orange:blue;
+   float graphite=smoothstep(.045,.16,brightness)*(1.-smoothstep(.20,.48,chroma));
+   float paintArea=paintFamily<.5?silver:paintFamily<1.5?orange:paintFamily<2.5?blue:graphite;
    paintArea*=1.-max(glass,lamps);
-   float shade=paintFamily<.5?brightness/.62:paintFamily<1.5?brightness/.29:high/.39;
+   float shade=paintFamily<.5?brightness/.62:paintFamily<1.5?brightness/.29:paintFamily<2.5?high/.39:brightness/.18;
    vec3 paint=paintChoice*clamp(shade,.38,1.48);
    diffuseColor.rgb=mix(diffuseColor.rgb,paint,paintMix*paintArea);
    vec3 darkGlass=vec3(.009,.017,.024)*(1.+brightness*.24);
@@ -9005,18 +9013,18 @@ function makeRollingWheels(model,c,details){
   pivot.traverse(o=>{if(o.geometry)o.geometry.dispose()});
   pivot.removeFromParent();
  }
- const rimColor=[0xb8c2cb,0x535c66,0x747e8c][c.face];
+ const rimColor=[0xb8c2cb,0x535c66,0x747e8c][c.face]??c.rim;
  const tyre=new THREE.MeshStandardMaterial({color:0x15171b,roughness:.82});
  const tread=new THREE.MeshStandardMaterial({color:0x20242a,roughness:.73});
  const alloy=new THREE.MeshStandardMaterial({color:rimColor,metalness:.78,roughness:.29});
  const inner=new THREE.MeshStandardMaterial({color:0x20262c,metalness:.50,roughness:.44});
  const rotor=new THREE.MeshStandardMaterial({color:0x646a72,metalness:.8,roughness:.36});
- const brakePaint=new THREE.MeshStandardMaterial({color:[0x182335,0x234691,0xad212d][c.face],roughness:.43,metalness:.24});
+ const brakePaint=new THREE.MeshStandardMaterial({color:[0x182335,0x234691,0xad212d][c.face]??0x32373c,roughness:.43,metalness:.24});
  const hubPaint=new THREE.MeshStandardMaterial({color:0x274566,metalness:.38,roughness:.31});
  model.wheels=[];
  for(const axleIndex of [1,0])for(const side of [-1,1]){
   const [z,y,x,radius]=details.wheels[axleIndex],front=axleIndex===1;
-  const width=front?.224:.250, profile=radius*.127, rimRadius=radius*.715;
+  const width=details.tyreWidths?.[axleIndex]??(front?.224:.250), profile=radius*.127, rimRadius=radius*.715;
   const pivot=new THREE.Group(),spin=new THREE.Group();pivot.position.set(side*x,y,z);
   model.root.add(pivot);pivot.add(spin);
   const barrel=(parent,material,r,w,offset)=>{
@@ -9048,11 +9056,23 @@ function makeRollingWheels(model,c,details){
  }
  for(const lamp of model.chassis.children)lamp.visible=lamp===model.editedBody;
 }
+let regionalCarModels;
+function attachRegionalCar(model,c){
+ regionalCarModels??=import('./cars/models.js?v=0.5.2');
+ regionalCarModels.then(({models})=>{
+  const entry=models[c.id];
+  if(!entry||model.disposed)return;
+  new GLTFLoader().load(entry.url.href,asset=>mountImportedCar(model,c,asset,entry),undefined,error=>console.warn('Modèle régional',c.id,error));
+ }).catch(error=>console.warn('Catalogue des modèles régionaux',error));
+}
 function attachImportedCar(model,c){
- const encoded=importedModels[c.face];if(!encoded)return;
+ const encoded=importedModels[c.face];
+ if(!encoded){attachRegionalCar(model,c);return;}
  const data=atob(encoded), bytes=new Uint8Array(data.length);
  for(let i=0;i<data.length;i++)bytes[i]=data.charCodeAt(i);
- new GLTFLoader().parse(bytes.buffer,'',asset=>{
+ new GLTFLoader().parse(bytes.buffer,'',asset=>mountImportedCar(model,c,asset,bodyDetails[c.face]),error=>console.error('Meshy GLB',error));
+}
+function mountImportedCar(model,c,asset,details){
   const original=asset.scene, bounds=new THREE.Box3().setFromObject(original);
   const dimensions=bounds.getSize(new THREE.Vector3());
   if(dimensions.x>dimensions.z)original.rotation.y=Math.PI/2;
@@ -9062,7 +9082,7 @@ function attachImportedCar(model,c){
   normalized.add(original);normalized.scale.setScalar(scale);
   normalized.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
   normalized.updateMatrixWorld(true);
-  const body=new THREE.Group(),details=bodyDetails[c.face];
+  const body=new THREE.Group();
   body.name='Meshy bodywork';
   const parts=[];
   original.traverse(part=>{if(part.isMesh)parts.push(part)});
@@ -9082,7 +9102,6 @@ function attachImportedCar(model,c){
   makeRollingWheels(model,c,details);
   model.chassis.add(body);model.importedBody=body;
   applyBodyParts(model,c);
- },error=>console.error('Meshy GLB',error));
 }
 
 
