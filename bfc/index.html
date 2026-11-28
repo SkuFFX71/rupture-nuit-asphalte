@@ -358,6 +358,24 @@ body.exploring #hint{bottom:79px}
 #career-wallet{display:block;margin:9px 0 12px;color:#ffcc8f}#career-content{display:grid;gap:5px}#career-content button{display:flex;justify-content:space-between;align-items:center;text-align:left;gap:8px;padding:8px 10px;font-size:13px}#career-content small{white-space:nowrap;color:#f0c28f}#career-message{min-height:1.2em;font-size:13px}
 #career-content textarea{resize:vertical;background:#0b121a;color:inherit;border:1px solid #6e7c86;padding:6px;font:12px monospace}
 #career-content .creator-credit{display:grid;gap:8px}#career-content .creator-credit input{padding:8px;background:#0b121a;color:inherit;border:1px solid #6e7c86;border-radius:4px;font:inherit}
+#career-dialog[data-view="garage"]{width:min(810px,calc(100% - 28px))}
+.workshop-car{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:12px;border:1px solid #39424e;border-radius:4px;background:#141e29}
+.workshop-car h3,.workshop-preview h3{margin:0;font-size:17px}.workshop-car output,.workshop-after{font-variant-numeric:tabular-nums;color:#f6c183}
+.workshop-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:11px 0}
+#career-content .workshop-tabs button{justify-content:center;min-height:42px;text-align:center}
+#career-content .workshop button[aria-pressed="true"]{border-color:#ffc27a;background:#3e3025;color:#fff4e4}
+.workshop-layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:12px}
+.workshop-items{display:grid;align-content:start;gap:10px;max-height:min(45vh,420px);overflow:auto;padding-right:4px}
+.workshop-items section{display:grid;gap:4px}.workshop-items h3{margin:2px 0;font-size:12px;color:#b8c6d3}
+#career-content .workshop-items button{min-height:38px;border:1px solid #39424e;background:#1b2530;color:#eff1ed}
+.workshop-preview{align-self:start;display:grid;gap:9px;padding:12px 14px;border-radius:4px;background:#1c2834;border:1px solid #455260;min-width:0}
+.workshop-preview p{margin:0;font-size:13px;line-height:1.35}.workshop-preview output:empty,.workshop-preview p:empty{display:none}.workshop-after{font-size:20px;font-weight:700}
+.workshop-stage{height:clamp(112px,24vh,177px);overflow:hidden;border-radius:3px;background:#10151c;touch-action:pan-y}
+.workshop-stage canvas.world{position:static;display:block;width:100%!important;height:100%!important;pointer-events:none}
+#career-content .workshop-install{justify-content:center;text-align:center;background:#eec292;color:#1b1613;border-color:#f1d0ab}
+#career-content .workshop-install:disabled{opacity:.56}.workshop-balance{color:#ffc989}
+.workshop-back{margin-top:10px}
+@media(max-width:550px){.workshop-layout{grid-template-columns:1fr;gap:8px}.workshop-items{max-height:30vh}.workshop-tabs{margin:8px 0}.workshop-preview{padding:9px}.workshop-car{padding:8px}}
 </style>
 <dialog id="career-dialog" aria-labelledby="career-dialog-title">
  <header><h2 id="career-dialog-title">Carrière</h2><button id="career-close" type="button">Fermer</button></header>
@@ -372,9 +390,27 @@ body.exploring #hint{bottom:79px}
   <button type="submit">Ajouter au solde</button>
  </form>
 </template>
+<template id="workshop-template">
+ <div class="workshop">
+  <div class="workshop-car"><h3></h3><output aria-label="Puissance et couple actuels"></output></div>
+  <nav class="workshop-tabs" aria-label="Catégories de l’atelier"></nav>
+  <div class="workshop-layout">
+   <div class="workshop-items" aria-label="Pièces disponibles"></div>
+   <section class="workshop-preview" aria-label="Aperçu avant achat">
+    <div class="workshop-stage" aria-label="Aperçu du véhicule en 3D"></div>
+    <h3></h3>
+    <output class="workshop-after" aria-label="Puissance et couple avec cette pièce"></output>
+    <p class="workshop-description"></p>
+    <p class="workshop-balance" role="status"></p>
+    <button class="workshop-install" type="button"></button>
+   </section>
+  </div>
+  <button class="workshop-back" type="button">Retour à la carrière</button>
+ </div>
+</template>
 <p id="career-loader" role="status" hidden>Chargement du départ…</p>
 
-<div id="center" hidden><section class="glass"><h2 id="result"></h2><p id="detail"></p><div class="row"><button id="resume">Reprendre</button><button id="retry">Recommencer</button><button id="continue-world" hidden>Revenir sur la carte</button><button id="back">Garage</button></div></section></div>
+<div id="center" hidden><section class="glass"><h2 id="result"></h2><p id="detail"></p><div class="row"><button id="resume">Reprendre</button><button id="career-pause" type="button" hidden>Carrière</button><button id="retry">Recommencer</button><button id="continue-world" hidden>Revenir sur la carte</button><button id="back">Garage</button></div></section></div>
 <script>
 console.warn('Scripts "build/three.js" and "build/three.min.js" are deprecated with r150+, and will be removed with r160. Please use ES Modules or alternatives: https://threejs.org/docs/index.html#manual/en/introduction/Installation'),
 /**
@@ -7142,7 +7178,7 @@ function detailedConfiguration(parts) {
     cfg.aero.dragArea += aero.drag;
     cfg.aero[name === 'front' ? 'frontDownforceArea' : 'rearDownforceArea'] += aero.area;
   }
-  return cfg;
+  return isBfcActive()?applyWorkshopEngine(cfg,cars[selected]):cfg;
 }
 
 function detailedRoadGap(x, z) {
@@ -7194,7 +7230,7 @@ function placeDetailedDrive(position, yaw) {
     return;
   }
   if (!detailedReady) return;
-  const source = JSON.stringify([cars[selected].id,player.setup.parts]);
+  const source = JSON.stringify([cars[selected].id,player.setup.parts,isBfcActive()?workshopEngineParts(cars[selected]):null]);
   if(isBfcActive())placeBfcPhysicsAt(position.x,position.z);
   if (!detailedVehicle || source !== detailedSource) {
     if (detailedVehicle) detailedVehicle.dispose();
@@ -7555,16 +7591,17 @@ async function jumpBfc(city) {
   finally { buttons.forEach(button => {button.disabled = false;}); }
 }
 
-const careerCatalog={"starter":{"id":"bmw-116i","name":"BMW 116i E87","brand":"BMW","market":"Allemagne","year":2010,"engine":"4 cylindres 2,0 L atmosphérique","cyl":4,"hp":122,"kw":90,"torque":185,"torqueRpm":3000,"powerRpm":6000,"red":6500,"mass":1350,"top":204,"length":4.239,"width":1.748,"height":1.421,"wheelbase":2.66,"final":3.38,"box":"manual6","ratios":[4.32,2.46,1.66,1.23,1.0,0.85],"color":6515569,"grip":0.96,"frontWeight":0.51,"dragArea":0.65,"radius":0.309,"style":"hatch","source":"https://www.press.bmwgroup.com/spain/article/attachment/T0084819ES/132019"},"starterPhysics":{"chassis":{"mass":1350,"wheelbase":2.66,"frontTrack":1.484,"rearTrack":1.497,"centerOfMass":{"x":0,"y":0.53,"z":0.03},"inertia":{"x":1810,"y":2010,"z":520},"colliders":[{"half":[0.82,0.24,1.99],"center":[0,0.4,0]},{"half":[0.67,0.27,0.93],"center":[0,0.97,-0.22]}]},"wheel":{"frontRadius":0.309,"rearRadius":0.309,"inertia":1.13},"suspension":{"front":{"rest":0.45,"spring":30750,"bump":2300,"rebound":3200,"antiRoll":8400},"rear":{"rest":0.45,"spring":28500,"bump":2150,"rebound":3000,"antiRoll":6550}},"tires":{"muX":1.02,"muYFront":0.99,"muYRear":1.01,"referenceLoad":3300},"engine":{"idleRpm":800,"redlineRpm":6500,"flywheelInertia":0.24,"engineBrakeBase":11,"engineBrakePerRad":0.049,"torqueCurve":[[0,0],[800,90],[1600,145],[2500,176],[3000,185],[4200,169],[5200,152],[6000,143],[6500,124],[6700,0]]},"transmission":{"forwardRatios":[4.32,2.46,1.66,1.23,1,0.85],"finalDrive":3.38,"upshiftRpm":6100,"downshiftRpm":1900,"clutchCapacity":235,"clutchLaunchRpm":1950,"differential":{"type":"open","lockFraction":0,"preload":0}},"aero":{"dragArea":0.65,"frontDownforceArea":-0.035,"rearDownforceArea":-0.065},"brakes":{"maxTorque":4510,"frontBias":0.66}},"prices":{"bmw-116i":4800,"m3-e46":26700,"m2-f87":40500,"m4-g82":74900,"m3-e92":38500,"m5-f90":57500,"golf-r20":33700,"rs3-8y":53900,"c63-s":52500,"911-gt3":159000,"a110-s":64800,"supra-a90":49800,"mustang-dh":65900,"corvette-c8":92500,"m3-e30":79900,"mx5-nd":16200,"emira-v6":83900,"458-italia":178000,"bmw-118i":6800,"bmw-120i":9100},"upgradePrices":{"tires":[0,480,690,530],"suspension":[0,1040,1250],"brakes":[0,780,1060],"differential":[0,960,1420],"steering":[0,840],"fenders":[0,1160],"bonnet":[0,1490,830],"front":[0,640,720],"rear":[0,520,625],"wing":[0,420,1130]},"paintPrice":390,"genericPhysics":{"length":4.492,"width":1.78,"height":1.372,"mass":1570,"grip":1.02,"bodyGripScale":0.99,"repeatPurseFraction":0.33},"nextCars":[{"id":"bmw-118i","name":"BMW 118i E87","price":6800,"hp":143,"torque":190,"top":210,"mass":1375,"color":4205934},{"id":"bmw-120i","name":"BMW 120i E87","price":9100,"hp":170,"torque":210,"top":224,"mass":1390,"color":6513249}]};
+const careerCatalog={"starter":{"id":"bmw-116i","name":"BMW 116i E87","brand":"BMW","market":"Allemagne","year":2010,"engine":"4 cylindres 2,0 L atmosphérique","cyl":4,"hp":122,"kw":90,"torque":185,"torqueRpm":3000,"powerRpm":6000,"red":6500,"mass":1350,"top":204,"length":4.239,"width":1.748,"height":1.421,"wheelbase":2.66,"final":3.38,"box":"manual6","ratios":[4.32,2.46,1.66,1.23,1.0,0.85],"color":6515569,"grip":0.96,"frontWeight":0.51,"dragArea":0.65,"radius":0.309,"style":"hatch","source":"https://www.press.bmwgroup.com/spain/article/attachment/T0084819ES/132019"},"starterPhysics":{"chassis":{"mass":1350,"wheelbase":2.66,"frontTrack":1.484,"rearTrack":1.497,"centerOfMass":{"x":0,"y":0.53,"z":0.03},"inertia":{"x":1810,"y":2010,"z":520},"colliders":[{"half":[0.82,0.24,1.99],"center":[0,0.4,0]},{"half":[0.67,0.27,0.93],"center":[0,0.97,-0.22]}]},"wheel":{"frontRadius":0.309,"rearRadius":0.309,"inertia":1.13},"suspension":{"front":{"rest":0.45,"spring":30750,"bump":2300,"rebound":3200,"antiRoll":8400},"rear":{"rest":0.45,"spring":28500,"bump":2150,"rebound":3000,"antiRoll":6550}},"tires":{"muX":1.02,"muYFront":0.99,"muYRear":1.01,"referenceLoad":3300},"engine":{"idleRpm":800,"redlineRpm":6500,"flywheelInertia":0.24,"engineBrakeBase":11,"engineBrakePerRad":0.049,"torqueCurve":[[0,0],[800,90],[1600,145],[2500,176],[3000,185],[4200,169],[5200,152],[6000,143],[6500,124],[6700,0]]},"transmission":{"forwardRatios":[4.32,2.46,1.66,1.23,1,0.85],"finalDrive":3.38,"upshiftRpm":6100,"downshiftRpm":1900,"clutchCapacity":235,"clutchLaunchRpm":1950,"differential":{"type":"open","lockFraction":0,"preload":0}},"aero":{"dragArea":0.65,"frontDownforceArea":-0.035,"rearDownforceArea":-0.065},"brakes":{"maxTorque":4510,"frontBias":0.66}},"carPriceMultiplier":0.7,"prices":{"bmw-116i":3360,"m3-e46":18690,"m2-f87":28350,"m4-g82":52430,"m3-e92":26950,"m5-f90":40250,"golf-r20":23590,"rs3-8y":37730,"c63-s":36750,"911-gt3":111300,"a110-s":45360,"supra-a90":34860,"mustang-dh":46130,"corvette-c8":64750,"m3-e30":55930,"mx5-nd":11340,"emira-v6":58730,"458-italia":124600,"bmw-118i":4760,"bmw-120i":6370},"upgradePrices":{"tires":[0,480,690,530],"suspension":[0,1040,1250],"brakes":[0,780,1060],"differential":[0,960,1420],"steering":[0,840],"fenders":[0,1160],"bonnet":[0,1490,830],"front":[0,640,720],"rear":[0,520,625],"wing":[0,420,1130]},"paintPrice":390,"engineWorkshop":{"groups":{"engine":{"label":"Moteur","stock":"Moteur d’origine","options":[{"id":"built","name":"Moteur préparé","price":2950,"note":"Moteur de remplacement de la même famille, recalibré pour les hauts régimes.","torque":1.11}]},"pistons":{"label":"Pistons","stock":"Pistons de série","options":[{"id":"forged","name":"Pistons forgés","price":680,"note":"Augmentent légèrement la compression et acceptent davantage de suralimentation.","torque":1.025,"headroom":0.12}]},"rods":{"label":"Bielles","stock":"Bielles de série","options":[{"id":"forged","name":"Bielles forgées","price":550,"note":"Renforcent le bas moteur et augmentent le couple admissible avec une suralimentation.","headroom":0.12}]},"boost":{"label":"Admission","stock":"Admission d’origine","options":[{"id":"turbo-response","name":"Turbo compact","price":1780,"note":"Monte tôt en pression. Son gain maximal est modéré pour faciliter les relances.","gain":0.29,"response":[[0.15,0.43,1]],"audio":"compact"},{"id":"turbo","name":"Kit turbo sport","price":2180,"note":"Le couple augmente progressivement dans les mi-régimes.","gain":0.43,"response":[[0.29,0.61,1]],"audio":"turbo"},{"id":"turbo-track","name":"Turbo gros débit","price":2760,"note":"Commence à pousser plus tard et privilégie la puissance à haut régime. Les pièces forgées élargissent sa plage de couple.","gain":0.55,"response":[[0.47,0.81,1]],"audio":"track"},{"id":"biturbo","name":"Kit biturbo séquentiel","price":3480,"note":"Un petit turbo aide à bas régime. Un second prend progressivement le relais, puis les deux poussent ensemble.","gain":0.58,"response":[[0.16,0.42,0.39],[0.44,0.76,0.61]],"audio":"biturbo"},{"id":"compressor","name":"Kit compresseur","price":2390,"note":"Réponse dès les bas régimes, avec un sifflement qui suit le régime moteur.","gain":0.3,"response":[[0.09,0.3,1]],"audio":"compressor"}]},"exhaust":{"label":"Échappement","stock":"Échappement de série","options":[{"id":"sport","name":"Ligne sport","price":790,"note":"Libère un peu de couple à haut régime et rend le son plus grave et plus présent.","gain":0.06,"response":[[0.3,0.77,1]],"audio":"sport"}]}},"swaps":{"bmw-116i":[{"id":"bmw-118i","price":2050},{"id":"bmw-120i","price":2750}],"bmw-118i":[{"id":"bmw-120i","price":2500}]},"boostHeadroom":0.2,"clutchCapacityRatio":1.25,"sound":{"compact":{"gain":0.014,"base":210,"perRpm":0.15},"turbo":{"gain":0.017,"base":180,"perRpm":0.13},"track":{"gain":0.021,"base":155,"perRpm":0.11},"biturbo":{"gain":0.025,"base":155,"perRpm":0.16},"compressor":{"gain":0.02,"base":70,"perRpm":0.1},"sport":{"volume":1.26,"filter":1.48,"harmonic":0.022}}},"genericPhysics":{"length":4.492,"width":1.78,"height":1.372,"mass":1570,"grip":1.02,"bodyGripScale":0.99,"repeatPurseFraction":0.33},"nextCars":[{"id":"bmw-118i","name":"BMW 118i E87","price":6800,"hp":143,"torque":190,"top":210,"mass":1375,"color":4205934},{"id":"bmw-120i","name":"BMW 120i E87","price":9100,"hp":170,"torque":210,"top":224,"mass":1390,"color":6513249}]};
 const careerKey = 'rupture-bfc-career-v1';
 const careerCreatorMode = new URLSearchParams(location.search).get('createur') === '1';
 const careerEuro = new Intl.NumberFormat('fr-FR', {style:'currency',currency:'EUR',maximumFractionDigits:0});
 let careerRaces = [], careerRace = null, careerBusy = false, careerProgress = null;
 let careerReturnStatus = 'racing';
+const careerRivalCars = ['m3-e30','m3-e46','m3-e92','m2-f87','m4-g82','m5-f90','bmw-116i'];
 
 function careerCreate() {
   return {version:1,cash:0,selected:careerCatalog.starter.id,cars:[careerCatalog.starter.id],
-    results:{},parts:{},paints:{},properties:{}};
+    results:{},parts:{},engineParts:{},paints:{},properties:{}};
 }
 
 function careerProfile() {
@@ -7672,7 +7709,7 @@ function physicsForCatalogue(car){
 function updateCareerMenu() {
   if (!$('career-summary')) return;
   const p=careerProfile(), car=careerCarDetails();
-  $('career-summary').textContent=`${car.name} · ${car.hp} ch · ${careerEuro.format(p.cash)}`;
+  $('career-summary').textContent=`${car.name} · ${workshopEngineStats(car).hp} ch · ${careerEuro.format(p.cash)}`;
   $('career-stage').textContent=careerCompleted(p)?'Blacklist terminée':careerQualified(p)?'Blacklist':`${Object.keys(p.results).filter(id=>p.results[id].purse>0&&careerRaces.slice(0,5).some(r=>r.id===id)).length} / 5 courses de qualification`;
   $('play').textContent=Object.keys(p.results).length?'Reprendre la carrière':'Prendre le départ';
 }
@@ -7725,9 +7762,13 @@ function beginCareerRace(race) {
   placeOnTerrain(grid,grid.angle);
   camera.position.set(grid.x-Math.sin(grid.angle)*7,player.altitude+3.2,grid.z-Math.cos(grid.angle)*7);
   const paces=race.duel?[race.pace]:[-3.0,-.9,1.8,4.1].map(delta=>race.pace/3.6+delta).map(v=>v*3.6);
+  const first=careerRaces.indexOf(race);
   const allies=paces.map((pace,i)=>{
-    const model=carModel(cars[(i+3)%cars.length]);
+    const spec=cars.find(c=>c.id===careerRivalCars[(first+i)%careerRivalCars.length]);
+    const model=carModel(spec);
     model.root.traverse(o=>{if(o.material){o.material.transparent=true;o.material.opacity=.53;}});
+    model.rival=true;
+    attachImportedCar(model,spec);
     bfcScene.add(model.root);
     return {model,pace:pace/3.6,dist:-(i+1)*5,vel:0,lane:(i%2?1:-1)*1.75,finish:null};
   });
@@ -7798,7 +7839,7 @@ function renderCareerRace() {
     const z=p.z+Math.cos(p.angle)*dist-Math.sin(p.angle)*ai.lane;
     ai.model.root.position.set(x,bfcHeight(x,z)+.07,z);
     ai.model.root.rotation.y=p.angle;
-    for(const wheel of ai.model.wheels)wheel.spin.rotation.x=ai.dist/.33;
+    for(const wheel of ai.model.wheels)wheel.spin.rotation.x=ai.dist/(wheel.radius||.33);
   }
 }
 
@@ -7807,7 +7848,9 @@ function showCareerDialog(kind) {
   if(careerRace&&!careerRace.done)return;
   const dialog=$('career-dialog');
   if(!dialog.open){careerReturnStatus=status;status='career-dialog';clearControls();showTouch(false);}
+  if(kind!=='garage')closeWorkshopPreview();
   $('career-message').textContent='';
+  dialog.dataset.view=kind;
   $('career-dialog-title').textContent=({garage:'Atelier',dealer:'Concession',equipment:'Armurerie fictive',creator:'Créateur'})[kind]||'Carrière';
   const body=$('career-content');body.replaceChildren();
   const profile=careerProfile();
@@ -7835,23 +7878,7 @@ function showCareerDialog(kind) {
     };
     body.append(form);
   }else if(kind==='garage'){
-    const c=careerCarDetails();
-    const repair=(100-careerCondition(c.id))*12;
-    if(repair)add('Remise en état',careerEuro.format(repair),()=>{
-      if(careerPay(repair,next=>{(next.condition||={})[c.id]=100;}))showCareerDialog('garage');
-    });
-    for(const [part,values] of Object.entries(partOptions)){
-      const active=careerParts(c)[part]||0;
-      for(let option=0;option<values.values.length;option++){
-        if(option===active)continue;
-        const price=careerCatalog.upgradePrices[part][option];
-        if(price===undefined)continue;
-        add(`${values.label} · ${values.values[option][0]}`,careerEuro.format(price),()=>careerBuyPart(c,part,option,price));
-      }
-    }
-    for(const [label,color] of [['Bleu nuit','#233c61'],['Rouge grenat','#811d27'],['Gris métallisé','#666c75'],['Vert forêt','#1b503c']]){
-      add(`Peinture · ${label}`,careerEuro.format(careerCatalog.paintPrice),()=>careerBuyPaint(c,color));
-    }
+    renderWorkshop(body,careerCarDetails());
   }else if(kind==='equipment'){
     add('Émetteur d’impulsions',hasImpulse()?'Équipé':careerEuro.format(350),()=>{
       if(careerCompleted()&&!hasImpulse()&&careerPay(350,next=>{(next.inventory||=[]).push('impulse');}))showCareerDialog('equipment');
@@ -7943,8 +7970,9 @@ function continueCareerFromResult() {
 function installCareer() {
   select(cars.indexOf(careerCarDetails()));
   updateCareerMenu();
-  $('career-dialog').addEventListener('close',()=>{if(status==='career-dialog'){status=careerReturnStatus;showTouch(status==='racing');}});
+  $('career-dialog').addEventListener('close',()=>{closeWorkshopPreview();if(status==='career-dialog'){status=careerReturnStatus;showTouch(status==='racing');}});
   $('career-open').onclick=()=>showCareerDialog('career');
+  $('career-pause').onclick=()=>showCareerDialog('career');
   $('creator-open').hidden=!careerCreatorMode;
   $('creator-open').onclick=()=>showCareerDialog('creator');
   $('career-close').onclick=()=>$('career-dialog').close();
@@ -7958,6 +7986,265 @@ function careerCountdown(dt) {
   if(!careerRace||careerRace.countdown<=0)return true;
   careerRace.countdown=Math.max(0,careerRace.countdown-dt);
   return false;
+}
+
+const workshop = careerCatalog.engineWorkshop;
+const workshopTabs = [
+  {id:'engine',name:'Moteur'},
+  {id:'running',name:'Trains roulants'},
+  {id:'body',name:'Carrosserie'},
+];
+const workshopRunningParts = ['tires','suspension','brakes','differential','steering'];
+const workshopPaints = [
+  ['Bleu nuit','#233c61'],['Rouge grenat','#811d27'],['Gris métallisé','#666c75'],['Vert forêt','#1b503c'],
+];
+let workshopTab = 'engine';
+let workshopStage = null;
+
+function workshopEngineParts(car) {
+  return careerProfile().engineParts?.[car.id] || {};
+}
+
+function workshopEngineOptions(car, key) {
+  const group = workshop.groups[key];
+  const options = [{id:'stock',name:group.stock,price:0,note:'Remet cette pièce dans sa configuration d’origine.'}, ...group.options];
+  if (key === 'engine') {
+    for (const swap of workshop.swaps[car.id] || []) {
+      const donor = cars.find(candidate => candidate.id === swap.id);
+      if (donor) options.push({...swap,donor,name:`Bloc ${donor.name.split(' E87')[0]}`,
+        note:`Moteur compatible avec le châssis E87. ${donor.hp} ch en configuration de série.`});
+    }
+  }
+  return options;
+}
+
+function workshopPressure(response, rpmFraction) {
+  return response.reduce((pressure,[low,high,share])=>{
+    const t=clamp((rpmFraction-low)/(high-low),0,1);
+    return pressure+share*t*t*(3-2*t);
+  },0);
+}
+
+function applyWorkshopEngine(cfg, car, parts = workshopEngineParts(car)) {
+  const selected = Object.fromEntries(Object.keys(workshop.groups).map(key =>
+    [key,workshopEngineOptions(car,key).find(option=>option.id===parts[key])]));
+  const {engine, pistons, rods, boost, exhaust} = selected;
+  const donor = engine?.donor;
+  if (donor) cfg.engine = structuredClone(careerDetailedConfig(donor).engine);
+  const stockTorque = Math.max(...cfg.engine.torqueCurve.map(([,torque])=>torque));
+  const headroom = 1 + workshop.boostHeadroom + (pistons?.headroom || 0) + (rods?.headroom || 0);
+  const gainAt = (option, rpm) => {
+    if (!option?.gain) return 0;
+    return option.gain*workshopPressure(option.response,rpm/cfg.engine.redlineRpm);
+  };
+  if (donor || engine?.torque || pistons?.torque || boost?.gain || exhaust?.gain) {
+    cfg.engine.torqueCurve = cfg.engine.torqueCurve.map(([rpm, torque])=>{
+      const base = torque*(engine?.torque || 1)*(pistons?.torque || 1);
+      const forced = Math.min(gainAt(boost,rpm)*base,Math.max(0,stockTorque*headroom-base));
+      return [rpm,base+forced+gainAt(exhaust,rpm)*base];
+    });
+    const maxTorque = Math.max(...cfg.engine.torqueCurve.map(([,torque])=>torque));
+    cfg.transmission.clutchCapacity = Math.max(cfg.transmission.clutchCapacity,maxTorque*workshop.clutchCapacityRatio);
+  }
+  cfg.engine.workshopSound = {cyl:(donor || car).cyl,boost:boost?.audio,boostResponse:boost?.response,exhaust:exhaust?.audio};
+  return cfg;
+}
+
+function workshopEngineStats(car, parts = workshopEngineParts(car)) {
+  if (!Object.values(parts).some(value=>value&&value!=='stock')) return {hp:car.hp,torque:car.torque};
+  const config = applyWorkshopEngine(structuredClone(careerDetailedConfig(car)),car,parts);
+  const curve = config.engine.torqueCurve;
+  let hp = 0, torque = 0;
+  for(let i=0;i<curve.length;i++){
+    const [rpm,force] = curve[i];
+    if(rpm>config.engine.redlineRpm)break;
+    torque=Math.max(torque,force);
+    hp=Math.max(hp,rpm*force*Math.PI/22064.9625);
+    if(!i)continue;
+    const [previousRpm,previousTorque] = curve[i-1];
+    const gradient=(force-previousTorque)/(rpm-previousRpm);
+    if(gradient>=0)continue;
+    const peakRpm=(gradient*previousRpm-previousTorque)/(2*gradient);
+    if(peakRpm>previousRpm&&peakRpm<rpm){
+      hp=Math.max(hp,peakRpm*(previousTorque+gradient*(peakRpm-previousRpm))*Math.PI/22064.9625);
+    }
+  }
+  return {hp:Math.round(hp),torque:Math.round(torque)};
+}
+
+function workshopPartPrice(profile, car, key, value, price) {
+  return profile.purchases?.[car.id]?.includes(`${key}:${value}`) ? 0 : price;
+}
+
+function buyWorkshopEnginePart(car, key, option) {
+  const price=workshopPartPrice(careerProfile(),car,`engine-${key}`,option.id,option.price);
+  if (!careerPay(price,next=>{
+    (next.engineParts[car.id]||={})[key]=option.id;
+    if(price){next.purchases||={};(next.purchases[car.id]||=[]).push(`engine-${key}:${option.id}`);}
+  })) return;
+  careerApplySelection(false);
+  showCareerDialog('garage');
+  careerMessage(`${option.name} installé sur la ${car.name}.`);
+}
+
+function installWorkshopAudio(audio) {
+  const {ctx,filter}=audio;
+  for(const [name,type] of [['harmonic','triangle'],['induction','sine']]){
+    const osc=ctx.createOscillator(),gain=ctx.createGain();
+    osc.type=type;gain.gain.value=0;
+    osc.connect(gain).connect(name==='harmonic'?filter:ctx.destination);
+    osc.start();
+    audio[name]={osc,gain};
+  }
+}
+
+function updateWorkshopAudio(audio, active) {
+  const {ctx,osc,filter,gain,harmonic,induction}=audio;
+  const engine = detailedVehicle.config.engine;
+  const setup=engine.workshopSound;
+  const rpm=active?player.rpm:engine.idleRpm;
+  const throttle=active?detailedInput.throttle:0;
+  const sport=workshop.sound[setup.exhaust], boost=workshop.sound[setup.boost];
+  const note=rpm*setup.cyl/120;
+  const time=ctx.currentTime;
+  osc.frequency.setTargetAtTime(note,time,.07);
+  filter.frequency.setTargetAtTime((130+rpm*.060)*(sport?.filter||1),time,.12);
+  gain.gain.setTargetAtTime(active?(.035+.030*throttle)*(sport?.volume||1):0,time,.09);
+  harmonic.osc.frequency.setTargetAtTime(note*.5,time,.065);
+  harmonic.gain.gain.setTargetAtTime(active&&sport?sport.harmonic*(.4+.6*throttle):0,time,.09);
+  if(boost){
+    const pressure=workshopPressure(setup.boostResponse,rpm/engine.redlineRpm);
+    induction.osc.frequency.setTargetAtTime(boost.base+rpm*boost.perRpm,time,.12);
+    induction.gain.gain.setTargetAtTime(active?boost.gain*pressure*throttle:0,time,.15);
+  }else induction.gain.gain.setTargetAtTime(0,time,.12);
+}
+
+function openWorkshopPreview(stage,car) {
+  ensurePaintPreviewScene();
+  if(!previewModel){
+    previewModel=carModel(car);
+    previewModel.root.rotation.y=-.83;
+    previewScene.add(previewModel.root);
+    attachImportedCar(previewModel,car);
+  }
+  workshopStage=stage;
+  stage.append(renderer.domElement);
+  previewSize='';
+  previewTimestamp=0;
+}
+
+function closeWorkshopPreview() {
+  if(!workshopStage)return;
+  workshopStage=null;
+  removeModel(previewModel);
+  previewModel=null;
+  document.body.prepend(renderer.domElement);
+  resize();
+}
+
+function showWorkshopAppearance(car, option) {
+  const model=previewModel;
+  const setup=configuration(car,{...readSetup(car),...option.chassis});
+  const paint=option.paint||careerProfile().paints[car.id];
+  model.workshopSetup=setup;
+  model.workshopPaint=paint;
+  model.bodyCoat.color.set(paint||car.color);
+  model.extraPaint?.color.copy(model.bodyCoat.color);
+  if(model.finish){
+    model.finish.paintChoice.value.set(paint||car.color);
+    model.finish.paintMix.value=Number(Boolean(paint)||model.finishTintFromCatalogue);
+  }
+  applyBodyParts(model,car,setup);
+}
+
+function workshopButton(name, action) {
+  const button = document.createElement('button');
+  button.type='button';
+  button.textContent=name;
+  button.onclick=action;
+  return button;
+}
+
+function renderWorkshop(body, car) {
+  const root = $('workshop-template').content.firstElementChild.cloneNode(true);
+  const tabs = root.querySelector('.workshop-tabs'), lists = root.querySelector('.workshop-items');
+  const preview = root.querySelector('.workshop-preview'), profile = careerProfile();
+  const parts=workshopEngineParts(car);
+  const current = workshopEngineStats(car,parts);
+  const statsText = stats => `${stats.hp} ch · ${stats.torque} N·m`;
+  const select = (card,option) => {
+    lists.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed','false');
+    card.setAttribute('aria-pressed','true');
+    preview.querySelector('h3').textContent=option.name;
+    preview.querySelector('.workshop-description').textContent=option.note || '';
+    preview.querySelector('.workshop-after').textContent=option.stats?statsText(option.stats()):'';
+    showWorkshopAppearance(car,option);
+    const install=preview.querySelector('.workshop-install');
+    install.textContent=option.active?'Installé':option.price?`Acheter et installer · ${careerEuro.format(option.price)}`:'Installer';
+    install.disabled=option.active || profile.cash<option.price;
+    install.onclick=option.install;
+    preview.querySelector('.workshop-balance').textContent=profile.cash<option.price?
+      `Il manque ${careerEuro.format(option.price-profile.cash)}.`:'';
+  };
+  let first;
+  const addGroup=(name, options)=>{
+    const section=document.createElement('section'), heading=document.createElement('h3');
+    heading.textContent=name;
+    section.append(heading);
+    for(const option of options){
+      const card=workshopButton(option.name,()=>select(card,option));
+      const price=document.createElement('small');
+      price.textContent=option.active?'Installé':option.price?careerEuro.format(option.price):'En stock';
+      card.append(price);
+      card.setAttribute('aria-pressed','false');
+      section.append(card);
+      first??={card,option};
+    }
+    lists.append(section);
+  };
+  for (const tab of workshopTabs) {
+    const button=workshopButton(tab.name,()=>{workshopTab=tab.id;showCareerDialog('garage');});
+    button.setAttribute('aria-pressed',String(tab.id===workshopTab));
+    tabs.append(button);
+  }
+  const header=root.querySelector('.workshop-car');
+  header.querySelector('h3').textContent=car.name;
+  header.querySelector('output').textContent=statsText(current);
+  const repair=(100-careerCondition(car.id))*12;
+  if (repair) {
+    const button=workshopButton(`Réparer · ${careerEuro.format(repair)}`,()=>{
+      if(careerPay(repair,next=>{(next.condition||={})[car.id]=100;}))showCareerDialog('garage');
+    });
+    header.append(button);
+  }
+  if (workshopTab==='engine') {
+    for (const [key,group] of Object.entries(workshop.groups)) {
+      addGroup(group.label, workshopEngineOptions(car,key).map(option=>({...option,
+        price:workshopPartPrice(profile,car,`engine-${key}`,option.id,option.price),
+        active:(parts[key]||'stock')===option.id,
+        stats:()=>workshopEngineStats(car,{...parts,[key]:option.id}),
+        install:()=>buyWorkshopEnginePart(car,key,option),
+      })));
+    }
+  } else {
+    const currentParts=careerParts(car);
+    for (const [key,part] of Object.entries(partOptions)) {
+      if (workshopRunningParts.includes(key) !== (workshopTab==='running')) continue;
+      addGroup(part.label,part.values.map(([name],value)=>({
+        name:`${part.label} · ${name}`, active:(currentParts[key]||0)===value,
+        price:workshopPartPrice(profile,car,key,value,careerCatalog.upgradePrices[key][value]),
+        chassis:{[key]:value},
+        install:()=>careerBuyPart(car,key,value,careerCatalog.upgradePrices[key][value]),
+      })));
+    }
+    if(workshopTab==='body')addGroup('Peinture',workshopPaints.map(([name,color])=>({
+      name,paint:color,active:profile.paints[car.id]===color,price:careerCatalog.paintPrice,install:()=>careerBuyPaint(car,color),
+    })));
+  }
+  root.querySelector('.workshop-back').onclick=()=>showCareerDialog('career');
+  body.append(root);
+  openWorkshopPreview(root.querySelector('.workshop-stage'),car);
+  if(first)select(first.card,first.option);
 }
 
 let bfcWalker = null, bfcInterior = null, bfcParked = null, bfcAvatar = null;
@@ -8818,7 +9105,7 @@ function gamepadMenuAction(hit,nav){
  if(hit(0)){
   const focus=document.activeElement;
   if(group.contains(focus)&&focus.matches('button,summary')&&focus.getClientRects().length)focus.click();
-  else if(dialog?.open)(dialog.id==='atlas'?$('atlas-close'):$('factory-paint')).click();
+  else if(dialog?.open)(dialog.id==='career-dialog'?$('career-close'):dialog.id==='atlas'?$('atlas-close'):$('factory-paint')).click();
   else if(status==='paused')pause();
   else if(status==='finished')$('retry').click();
   else $('play').click();
@@ -8958,7 +9245,7 @@ function makeCarFinish(base,details,c,model){
   side:THREE.FrontSide
  });
  mat.userData.ownedTextures=[...Object.values(masks),mat.map,mat.normalMap,mat.metalnessMap,mat.roughnessMap].filter(Boolean);
- const paint=careerProfile().paints[c.id]||garagePaint[c.face];
+ const paint=model.workshopPaint||careerProfile().paints[c.id]||garagePaint[c.face];
  const uniforms={
   finishSide:{value:masks.side},finishRoof:{value:masks.roof},finishRear:{value:masks.rear},finishFront:{value:masks.front},
   paintChoice:{value:new THREE.Color(paint||c.color)},paintMix:{value:Number(Boolean(paint))},
@@ -9090,7 +9377,7 @@ function makeRollingWheels(model,c,details){
 }
 let regionalCarModels;
 function attachRegionalCar(model,c){
- regionalCarModels??=import('./cars/models.js?v=0.5.3');
+ regionalCarModels??=import('./cars/models.js?v=0.5.5');
  regionalCarModels.then(({models})=>{
   const entry=models[c.id];
   if(!entry||model.disposed)return;
@@ -9132,8 +9419,10 @@ function mountImportedCar(model,c,asset,details){
   }
   if(model.disposed)return;
   makeRollingWheels(model,c,details);
+  if(model.rival)model.root.traverse(o=>{if(o.material){o.material.transparent=true;o.material.opacity=.69;}});
+  if(model.rival)body.traverse(o=>{if(o.material){o.material.transparent=true;o.material.opacity=.69;}});
   model.chassis.add(body);model.importedBody=body;
-  applyBodyParts(model,c);
+  applyBodyParts(model,c,model.workshopSetup);
 }
 
 
@@ -9158,9 +9447,9 @@ function start(){
  if(isBfcActive()){car.bodyCoat.color.set(careerProfile().paints[cars[selected].id]||cars[selected].color);if(!careerCleared(careerRaces[0]))beginCareerRace(careerRaces[0]);}
 }
 function audioStart(){
- try{if(!engineAudio){const ctx=new AudioContext(),osc=ctx.createOscillator(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();osc.type='sawtooth';filter.type='lowpass';gain.gain.value=0;osc.connect(filter).connect(gain).connect(ctx.destination);osc.start();engineAudio={ctx,osc,filter,gain}}engineAudio.ctx.resume().catch(()=>{})}catch{}
+ try{if(!engineAudio){const ctx=new AudioContext(),osc=ctx.createOscillator(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();osc.type='sawtooth';filter.type='lowpass';gain.gain.value=0;osc.connect(filter).connect(gain).connect(ctx.destination);osc.start();engineAudio={ctx,osc,filter,gain};installWorkshopAudio(engineAudio)}engineAudio.ctx.resume().catch(()=>{})}catch{}
 }
-function sound(){if(!engineAudio)return;const {ctx,osc,filter,gain}=engineAudio;const active=status==='racing';osc.frequency.setTargetAtTime(active?player.rpm*cars[selected].cyl/120:35,ctx.currentTime,.07);filter.frequency.setTargetAtTime(active?130+player.rpm*.060:100,ctx.currentTime,.12);gain.gain.setTargetAtTime(active?(.035+.030*Math.max(Number(down('ArrowUp','KeyW','KeyZ')),padInput.gas)):0,ctx.currentTime,.09)}
+function sound(){if(!engineAudio)return;const {ctx,osc,filter,gain}=engineAudio;const active=status==='racing';if(isBfcActive()&&detailedVehicle){updateWorkshopAudio(engineAudio,active);return}osc.frequency.setTargetAtTime(active?player.rpm*cars[selected].cyl/120:35,ctx.currentTime,.07);filter.frequency.setTargetAtTime(active?130+player.rpm*.060:100,ctx.currentTime,.12);gain.gain.setTargetAtTime(active?(.035+.030*Math.max(Number(down('ArrowUp','KeyW','KeyZ')),padInput.gas)):0,ctx.currentTime,.09)}
 function simulate(dt){
  if(isBfcActive()&&bfcWalker){stepBfcWalking(dt);return}
  if(detailedVehicle){simulateDetailedDrive(dt);return}
@@ -9335,7 +9624,7 @@ function simulate(dt){
 }
 function formatTime(t){const cent=Math.floor(t*100);return Math.floor(cent/6000)+':'+String(Math.floor(cent/100)%60).padStart(2,'0')+'.'+String(cent%100).padStart(2,'0')}
 function finish(title,detail){status='finished';$('result').textContent=title;$('detail').textContent=detail;$('resume').hidden=true;$('center').hidden=false;showTouch(false);clearControls()}
-function pause(){if(status==='racing'){status='paused';$('result').textContent='Pause';$('detail').textContent='';$('resume').hidden=false;$('center').hidden=false;showTouch(false);clearControls()}else if(status==='paused'){status='racing';$('center').hidden=true;showTouch(true)}}
+function pause(){if(status==='racing'){status='paused';$('career-pause').hidden=!isBfcActive()||Boolean(careerRace);$('result').textContent='Pause';$('detail').textContent='';$('resume').hidden=false;$('center').hidden=false;showTouch(false);clearControls()}else if(status==='paused'){status='racing';$('career-pause').hidden=true;$('center').hidden=true;showTouch(true)}}
 $('play').onclick=start;$('retry').onclick=()=>isBfcActive()&&careerRace?careerStartRace(careerRace.event):mode==='explore'&&worldState.run?launchOpenEvent(worldState.run.event):start();$('resume').onclick=pause;
 $('back').onclick=()=>{clearCareerRace();resetBfcWalking();resetPeer();for(const id of ['career-open','career-walk','career-door','career-property','career-pulse','bfc-credit'])$(id).hidden=true;if(detailedVehicle)closeDetailedDebug();status='menu';$('menu').hidden=false;$('art').hidden=false;$('center').hidden=$('hud').hidden=true;$('world-tools').hidden=true;showTouch(false);clearControls()};
 const map=$('map').getContext('2d');
@@ -9410,7 +9699,7 @@ let previous=performance.now(),accumulator=0;
 function frame(now){requestAnimationFrame(frame);const dt=Math.min(.125,(now-previous)/1000);previous=now;
  pollGamepad();
  if(status==='racing'){if(detailedVehicle)pollDetailedControls(now);accumulator+=dt;while(accumulator>=step&&status==='racing'){simulate(step);accumulator-=step}if(isBfcActive())updatePeer(now,dt);render(dt,accumulator/step);drawHUD();if(detailedVehicle)drawDetailedDebug(now,dt)}else accumulator=0;
- if(status==='menu'&&typeof renderPaintGarage==='function')renderPaintGarage(now,dt);
+ if((status==='menu'||workshopStage)&&typeof renderPaintGarage==='function')renderPaintGarage(now,dt);
  sound();
 }
 const MAP_HALF=6000, ROAD_BIN=135, SEA_LEVEL=0;
@@ -10074,11 +10363,7 @@ function setGaragePaint(color){
  $('factory-paint').setAttribute('aria-pressed',String(!color));
  $('paint-swatches').querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.value===color)));
 }
-function openPaintGarage(){
- try{if(!scene)init()}catch(error){
-  $('error').hidden=false;$('error').textContent='WebGL est indisponible pour l’aperçu 3D.';return;
- }
- $('paint-title').textContent='Atelier · '+cars[selected].name;
+function ensurePaintPreviewScene(){
  if(!previewScene){
   previewScene=new THREE.Scene();previewScene.background=new THREE.Color(0x10151c);previewScene.environment=scene.environment;
   previewCamera=new THREE.PerspectiveCamera(36,1,.1,50);
@@ -10088,6 +10373,13 @@ function openPaintGarage(){
   const stage=new THREE.Mesh(new THREE.CircleGeometry(3.9,64),material(0x252c35,.69));
   stage.rotation.x=-Math.PI/2;stage.position.y=-.021;previewScene.add(stage);
  }
+}
+function openPaintGarage(){
+ try{if(!scene)init()}catch(error){
+  $('error').hidden=false;$('error').textContent='WebGL est indisponible pour l’aperçu 3D.';return;
+ }
+ $('paint-title').textContent='Atelier · '+cars[selected].name;
+ ensurePaintPreviewScene();
  workshopSetup=readSetup(cars[selected]);formatSetup();
  previewModel=carModel(cars[selected]);previewScene.add(previewModel.root);
  attachImportedCar(previewModel,cars[selected]);
@@ -10097,9 +10389,10 @@ function openPaintGarage(){
  setGaragePaint(garagePaint[selected]);
 }
 function renderPaintGarage(now,dt){
- if(!paintDialog.open||now-previewTimestamp<30)return;
+ const stage=workshopStage||(paintDialog.open?$('paint-stage'):null);
+ if(!stage||now-previewTimestamp<35)return;
  previewTimestamp=now;
- const stage=$('paint-stage'),width=stage.clientWidth,height=stage.clientHeight;
+ const width=stage.clientWidth,height=stage.clientHeight;
  if(!width||!height)return;
  if(previewSize!==width+'x'+height){
   previewSize=width+'x'+height;renderer.setSize(width,height,false);

@@ -37,9 +37,49 @@ const e30 = {
   frontAmber: 'M225 187L239 185L241 192L226 193Z',
 };
 
+const e92 = {
+  url: new URL('./bmw-m3-e92.glb', import.meta.url),
+  wheels: [[-1.285, .342, .80, .337], [1.479, .342, .80, .337]],
+  tyreWidths: [.265, .245],
+  fittedWheels: true,
+  paintFamily: 0,
+  normalScale: .29,
+  clearcoat: .40,
+  rimColor: 0xb6bcc4,
+  side: 'M376 126Q349 99 300 85Q268 81 240 85L245 119Z M225 85Q176 91 161 108Q155 116 168 119L231 119Z',
+  frontGlass: 'M412 149Q412 109 384 73L367 74L323 96Q338 149 323 203L365 225L384 229Q412 210 412 149Z',
+  rearGlass: 'M111 82L89 78Q59 94 59 150Q59 207 89 221L110 215Q78 150 111 82Z',
+  rear: 'M216 135L230 135L252 138L262 153Q250 159 215 156Q206 151 216 135Z',
+  amber: 'M213 148L219 143L229 144L232 148L222 151Z',
+  reverse: 'M225 149L232 149L238 152L232 154L226 154Z',
+  front: 'M235 162a6 6 0 1 0 -12 0a6 6 0 1 0 12 0Z M246.5 162a4.5 4.5 0 1 0 -9 0a4.5 4.5 0 1 0 9 0Z',
+  frontAmber: 'M211 160L219 157L223 160L217 162L210 163Z',
+};
+
+const f90 = {
+  url: new URL('./bmw-m5-f90.glb', import.meta.url),
+  wheels: [[-1.374, .356, .811, .352], [1.605, .356, .811, .352]],
+  tyreWidths: [.285, .275],
+  fittedWheels: true,
+  paintFamily: 2,
+  normalScale: .27,
+  clearcoat: .44,
+  rimColor: 0x656b75,
+  side: 'M390 124Q371 104 340 90Q310 78 275 79L289 117Z M259 78Q192 78 144 98Q142 108 163 113L270 117Z',
+  frontGlass: 'M415 149Q412 101 396 66L369 74L338 85L338 216L366 226L396 234Q414 210 415 149Z',
+  rearGlass: 'M95 71L68 73Q28 91 28 149Q28 211 66 222L93 230L80 194L77 153L81 108Z',
+  rear: 'M205 128L216 125L234 127L237 140Q219 145 206 141Q199 138 205 128Z M241 128L253 129L265 131L258 137L243 137Z',
+  amber: 'M207 133L213 130L222 131L219 134L211 137Z',
+  reverse: 'M243 133L254 133L258 134L255 136L244 136Z',
+  front: 'M203 147L216 147L250 154L250 159L235 158L218 157L207 154L199 153Z',
+  frontAmber: 'M202 151L213 152L222 155L209 157Z',
+};
+
 export const models = {
   'bmw-116i': e87,
   'bmw-118i': { ...e87, tintFromCatalogue: true },
   'bmw-120i': { ...e87, tintFromCatalogue: true },
   'm3-e30': e30,
+  'm3-e92': e92,
+  'm5-f90': f90,
 };
