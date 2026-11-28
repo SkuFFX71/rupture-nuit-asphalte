@@ -102,10 +102,16 @@ export function buildTerrainMesh(height, config, tx, tz, lod) {
 
 const COLORS = [[.41,.424,.438], [.44,.454,.461], [.43,.44,.445], [.41,.421,.43], [.39,.402,.414], [.36,.38,.395], [.35,.37,.386], [.32,.34,.357], [.33,.30,.248], [.35,.335,.292]];
 
+export function roadWidth(meta) {
+  const width = ((meta >>> 8) & 255) * .1;
+  if ((meta & 255) > 7 || width < .5) return width;
+  return width + Math.min(width * .14, 1.1);
+}
+
 export function buildRoadMesh(roads, hAt, config, lod = 1) {
   const positions = [], colors = [], normals = [], uv = [], line = [], indices = [];
   for (let i = 0; i < roads.length; i += 5) {
-    const meta = roads[i + 4], klass = meta & 255, width = ((meta >>> 8) & 255) * .1;
+    const meta = roads[i + 4], klass = meta & 255, width = roadWidth(meta);
     if (klass > (lod === 4 ? 4 : lod === 2 ? 8 : 9)) continue;
     const [ax, az, bx, bz] = [roads[i], roads[i + 1], roads[i + 2], roads[i + 3]].map(p => p / config.scale);
     const surface = (meta >>> 16) & 255, flags = meta >>> 24;

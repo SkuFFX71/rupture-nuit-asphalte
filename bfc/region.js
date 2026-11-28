@@ -1,4 +1,4 @@
-import { MapGen, gridHeight, makeRoadIndex, roadOffsets } from './mapgen.js';
+import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.1';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
@@ -59,7 +59,7 @@ export class Region {
     this.scene = null;
     this.hasError = false;
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.1', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -233,7 +233,7 @@ export class Region {
       const factor = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
       const px = ax + dx * factor, pz = az + dz * factor;
       const distance = Math.hypot(x - px, z - pz);
-      const gap = distance - ((meta >>> 8) & 255) * .05;
+      const gap = distance - roadWidth(meta) * .5;
       if (gap >= best || distance > radius * 1.5) return;
       best = gap;
       match = { gap, point: {x: px, z: pz}, yaw: Math.atan2(dx, dz), surface: STATES[(meta >>> 16) & 255] || 'asphalt', kind };

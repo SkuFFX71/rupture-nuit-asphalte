@@ -1,4 +1,4 @@
-import { readTile, cityTourTerrain, buildTerrainMesh, gridHeight, MapGen } from './mapgen.js';
+import { readTile, cityTourTerrain, buildTerrainMesh, gridHeight, MapGen } from './mapgen.js?v=0.5.1';
 import { unpackBuildings, buildingMesh } from './building-mesh.js';
 
 async function bytesOf(url) {
