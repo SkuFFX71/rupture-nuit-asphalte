@@ -8704,6 +8704,94 @@ function receiveImpulse(){
   }
 }
 
+function importedRimFaces(part, details) {
+  const source = part.geometry, positions = source.getAttribute('position');
+  if (!details.fittedWheels || !source.index || !source.getAttribute('uv')) return [null, null, null, null];
+  const rims = [[], [], [], []];
+  const projectedArea = [0, 0, 0, 0];
+  const [rear, front] = details.wheels;
+  for (let i = 0; i < source.index.count; i += 3) {
+    const a = source.index.getX(i), b = source.index.getX(i + 1), c = source.index.getX(i + 2);
+    const x = (positions.getX(a) + positions.getX(b) + positions.getX(c)) / 3;
+    const y = (positions.getY(a) + positions.getY(b) + positions.getY(c)) / 3;
+    const z = (positions.getZ(a) + positions.getZ(b) + positions.getZ(c)) / 3;
+    const side = x < 0 ? -1 : 1;
+    const atFront = Math.abs(z - front[0]) < Math.abs(z - rear[0]);
+    const [axle, height, track, radius] = atFront ? front : rear;
+    if (Math.abs(x) < track + .02 || (y - height) ** 2 + (z - axle) ** 2 > (radius * .78) ** 2) continue;
+    const dy = positions.getY(b) - positions.getY(a), dz = positions.getZ(b) - positions.getZ(a);
+    const area = side * (dy * (positions.getZ(c) - positions.getZ(a)) - dz * (positions.getY(c) - positions.getY(a))) * .5;
+    if (area <= 0) continue;
+    const slot = (atFront ? 0 : 2) + Number(side > 0);
+    projectedArea[slot] += area;
+    rims[slot].push(a, b, c);
+  }
+
+  let finish;
+  return rims.map((triangles, slot) => {
+    const [z, y, x, radius] = slot < 2 ? front : rear;
+    if (projectedArea[slot] < Math.PI * (radius * .78) ** 2 * .48) return null;
+    const geometry = new THREE.BufferGeometry();
+    const vertexIndices = new Map(), vertices = [], index = [];
+    for (const original of triangles) {
+      if (!vertexIndices.has(original)) {
+        vertexIndices.set(original, vertices.length);
+        vertices.push(original);
+      }
+      index.push(vertexIndices.get(original));
+    }
+    for (const name of ['position', 'normal', 'uv', 'uv1', 'uv2']) {
+      const original = source.getAttribute(name);
+      if (!original) continue;
+      const values = new Float32Array(vertices.length * original.itemSize);
+      const accessors = ['getX', 'getY', 'getZ', 'getW'];
+      for (const [i, vertex] of vertices.entries()) {
+        for (let component = 0; component < original.itemSize; component++) {
+          values[i * original.itemSize + component] = original[accessors[component]](vertex);
+        }
+      }
+      geometry.setAttribute(name, new THREE.BufferAttribute(values, original.itemSize));
+    }
+    const side = slot % 2 ? 1 : -1;
+    geometry.setIndex(index);
+    geometry.translate(-side * x, -y, -z);
+    if (!finish) {
+      finish = part.material.clone();
+      finish.color.multiplyScalar(details.rimTone ?? 1);
+      finish.envMapIntensity = .9;
+    }
+    const mesh = new THREE.Mesh(geometry, finish);
+    mesh.name = 'Jante texturée';
+    return mesh;
+  });
+}
+
+function makeCarStudioReflections() {
+  const studio = new THREE.Scene();
+  studio.background = new THREE.Color(.24, .27, .32);
+  for (const [x, y, z, width, height, brightness] of [
+    [-3, 6, 3, 6, 3, 2.9],
+    [4, 4, -3, 4, 2, 1.7],
+    [0, 1, -6, 7, 1.5, .65],
+  ]) {
+    const panel = new THREE.Mesh(new THREE.PlaneGeometry(width, height),
+      new THREE.MeshBasicMaterial({color: new THREE.Color(brightness, brightness, brightness)}));
+    panel.position.set(x, y, z);
+    panel.lookAt(0, 1, 0);
+    studio.add(panel);
+  }
+  const generator = new THREE.PMREMGenerator(renderer);
+  try {
+    return generator.fromScene(studio, .038, .1, 30).texture;
+  } finally {
+    generator.dispose();
+    for (const panel of studio.children) {
+      panel.geometry.dispose();
+      panel.material.dispose();
+    }
+  }
+}
+
 const $=id=>document.getElementById(id);
 const transmission={
  manual6:[4.23,2.53,1.67,1.23,1,.83],
@@ -9239,12 +9327,13 @@ for(const c of cars){
 function makeCarFinish(base,details,c,model){
  const masks=makeCarMasks(details);
  const mat=new THREE.MeshPhysicalMaterial({
-  map:base.map||null,normalMap:base.normalMap||null,normalScale:new THREE.Vector2().setScalar(details.normalScale??.39),
-  metalnessMap:base.metalnessMap||null,roughnessMap:base.roughnessMap||null,metalness:1,roughness:1,
-  color:base.map?0xffffff:c.color,clearcoat:details.clearcoat??.72,clearcoatRoughness:.18,envMapIntensity:1.14,
+  map:base.map||null,normalMap:base.normalMap||null,normalScale:(base.normalScale?.clone()??new THREE.Vector2(1,1)).multiplyScalar(.35+(details.normalScale??.30)),
+  metalnessMap:base.metalnessMap,roughnessMap:base.roughnessMap,metalness:base.metalness,roughness:base.roughness,
+  aoMap:base.aoMap,aoMapIntensity:base.aoMapIntensity,emissive:base.emissive,emissiveMap:base.emissiveMap,emissiveIntensity:base.emissiveIntensity,
+  color:base.map?base.color:c.color,clearcoat:details.clearcoat??.39,clearcoatRoughness:.24,envMapIntensity:.9,
   side:THREE.FrontSide
  });
- mat.userData.ownedTextures=[...Object.values(masks),mat.map,mat.normalMap,mat.metalnessMap,mat.roughnessMap].filter(Boolean);
+ mat.userData.ownedTextures=[...Object.values(masks),mat.map,mat.normalMap,mat.metalnessMap,mat.roughnessMap,mat.aoMap,mat.emissiveMap].filter(Boolean);
  const paint=model.workshopPaint||careerProfile().paints[c.id]||garagePaint[c.face];
  const uniforms={
   finishSide:{value:masks.side},finishRoof:{value:masks.roof},finishRear:{value:masks.rear},finishFront:{value:masks.front},
@@ -9294,21 +9383,27 @@ function makeCarFinish(base,details,c,model){
    vec3 paint=paintChoice*clamp(shade,.38,1.48);
    diffuseColor.rgb=mix(diffuseColor.rgb,paint,paintMix*paintArea);
    vec3 darkGlass=vec3(.009,.017,.024)*(1.+brightness*.24);
-   diffuseColor.rgb=mix(diffuseColor.rgb,darkGlass,glass*.91);
+   diffuseColor.rgb=mix(diffuseColor.rgb,darkGlass,glass*.66);
    float turn=pos.x>0.?carLighting.z:carLighting.w;
    vec3 tail=vec3(.65,.006,.018)*rear.r*(.28+carLighting.x*1.46);
    vec3 backup=vec3(.64,.80,1.)*rear.b*carLighting.y*1.82;
    vec3 blinker=vec3(1.,.29,.012)*max(rear.g,front.g)*turn*2.55;
-   vec3 headlamp=vec3(.74,.86,1.)*front.r*.49;
+   vec3 headlamp=vec3(.79,.88,1.)*front.r*smoothstep(.24,.70,brightness)*.33;
    totalEmissiveRadiance+=tail*(1.-rear.b*carLighting.y)+backup+blinker+headlamp;
   `).replace('#include <roughnessmap_fragment>',`
    #include <roughnessmap_fragment>
-   roughnessFactor=mix(clamp(roughnessFactor,.22,.72),.19,glass);
+   roughnessFactor=mix(roughnessFactor,.25,glass*.8);
    roughnessFactor=mix(roughnessFactor,.29,paintMix*paintArea*.55);
   `).replace('#include <metalnessmap_fragment>',`
    #include <metalnessmap_fragment>
-   metalnessFactor=mix(metalnessFactor,.17,glass);
+   metalnessFactor=mix(metalnessFactor,.04,glass);
    metalnessFactor=mix(metalnessFactor,.53,paintMix*paintArea);
+  `).replace('#include <lights_physical_fragment>',`
+   #include <lights_physical_fragment>
+   #ifdef USE_CLEARCOAT
+   material.clearcoat*=mix(.24,1.,paintArea)*(1.-lamps*.64);
+   material.clearcoatRoughness=mix(material.clearcoatRoughness,.33,glass);
+   #endif
   `);
  };
  return mat;
@@ -9327,7 +9422,7 @@ function makeWheelWell(mesh, details){
  }
  geom.setIndex(keeps);
 }
-function makeRollingWheels(model,c,details){
+function makeRollingWheels(model,c,details,rimFaces){
  for(const {pivot} of model.wheels){
   pivot.traverse(o=>{if(o.geometry)o.geometry.dispose()});
   pivot.removeFromParent();
@@ -9346,17 +9441,20 @@ function makeRollingWheels(model,c,details){
   const width=details.tyreWidths?.[axleIndex]??(front?.224:.250), profile=radius*.127, rimRadius=radius*.715;
   const pivot=new THREE.Group(),spin=new THREE.Group();pivot.position.set(side*x,y,z);
   model.root.add(pivot);pivot.add(spin);
-  const barrel=(parent,material,r,w,offset)=>{
-   const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r,r,w,28),material);
+  const rim = rimFaces[(front?0:2)+Number(side>0)];
+  const barrel=(parent,material,r,w,offset,openEnded=false)=>{
+   const mesh=new THREE.Mesh(new THREE.CylinderGeometry(r,r,w,28,1,openEnded),material);
    mesh.rotation.z=Math.PI/2;mesh.position.x=side*offset;parent.add(mesh);return mesh;
   };
-  barrel(spin,tyre,radius-profile*.27,width*.89,0);
+  barrel(spin,tyre,radius-profile*.27,width*.89,0,Boolean(rim.length));
   for(const location of [-1,1]){
    const edge=new THREE.Mesh(new THREE.TorusGeometry(radius-profile,profile,8,36),tread);
    edge.rotation.y=Math.PI/2;edge.position.x=location*width*.35;spin.add(edge);
   }
-  barrel(spin,inner,rimRadius,width*.84,.014);
-  barrel(spin,rotor,rimRadius*.78,.022,width*.46);
+  barrel(spin,inner,rimRadius,width*(rim.length?.48:.84),rim.length?-width*.25:.014);
+  barrel(spin,rotor,rimRadius*.78,.022,width*(rim.length?.035:.46));
+  if(rim.length)spin.add(...rim);
+  else {
   const lip=new THREE.Mesh(new THREE.TorusGeometry(rimRadius,.014,8,40),alloy);
   lip.rotation.y=Math.PI/2;lip.position.x=side*width*.51;spin.add(lip);
   const shape=new THREE.BoxGeometry(.018,.122,.024), spokes=c.face===0?10:c.face===1?5:8;
@@ -9370,14 +9468,15 @@ function makeRollingWheels(model,c,details){
   spin.add(spokesMesh);
   barrel(spin,alloy,rimRadius*.32,.035,width*.55);
   barrel(spin,hubPaint,rimRadius*.137,.009,width*.65);
-  box(pivot,brakePaint,.039,.112,.060,side*width*.481,.025,rimRadius*.70);
+  }
+  box(pivot,brakePaint,.039,.112,.060,side*width*(rim.length?.035:.481),.025,rimRadius*.70);
   model.wheels.push({pivot,spin,front,radius,fitted:details.fittedWheels});
  }
  for(const lamp of model.chassis.children)lamp.visible=lamp===model.editedBody;
 }
 let regionalCarModels;
 function attachRegionalCar(model,c){
- regionalCarModels??=import('./cars/models.js?v=0.5.6');
+ regionalCarModels??=import('./cars/models.js?v=0.5.7');
  regionalCarModels.then(({models})=>{
   const entry=models[c.id];
   if(!entry||model.disposed)return;
@@ -9403,22 +9502,23 @@ function mountImportedCar(model,c,asset,details){
   normalized.updateMatrixWorld(true);
   const body=new THREE.Group();
   body.name='Meshy bodywork';
-  const parts=[];
+  const parts=[],rimFaces=[[],[],[],[]];
   original.traverse(part=>{if(part.isMesh)parts.push(part)});
   for(const part of parts){
    const base=part.material;
    if(model.disposed){
-    part.geometry.dispose();for(const t of new Set([base.map,base.normalMap,base.metalnessMap,base.roughnessMap]))t?.dispose();base.dispose();
+    part.geometry.dispose();for(const t of new Set([base.map,base.normalMap,base.metalnessMap,base.roughnessMap,base.aoMap,base.emissiveMap]))t?.dispose();base.dispose();
     continue;
    }
    part.geometry.applyMatrix4(part.matrixWorld);
    if(!part.geometry.hasAttribute('normal'))part.geometry.computeVertexNormals();
+   importedRimFaces(part,details).forEach((rim,i)=>{if(rim)rimFaces[i].push(rim);});
    makeWheelWell(part,details);
    body.add(new THREE.Mesh(part.geometry,makeCarFinish(base,details,c,model)));
    base.dispose();
   }
   if(model.disposed)return;
-  makeRollingWheels(model,c,details);
+  makeRollingWheels(model,c,details,rimFaces);
   if(model.rival)model.root.traverse(o=>{if(o.material){o.material.transparent=true;o.material.opacity=.69;}});
   if(model.rival)body.traverse(o=>{if(o.material){o.material.transparent=true;o.material.opacity=.69;}});
   model.chassis.add(body);model.importedBody=body;
@@ -10365,10 +10465,10 @@ function setGaragePaint(color){
 }
 function ensurePaintPreviewScene(){
  if(!previewScene){
-  previewScene=new THREE.Scene();previewScene.background=new THREE.Color(0x10151c);previewScene.environment=scene.environment;
+  previewScene=new THREE.Scene();previewScene.background=new THREE.Color(0x10151c);previewScene.environment=makeCarStudioReflections();
   previewCamera=new THREE.PerspectiveCamera(36,1,.1,50);
-  previewScene.add(new THREE.HemisphereLight(0xd3e6ff,0x352c27,1.65));
-  const soft=new THREE.DirectionalLight(0xffffff,1.55);soft.position.set(-4,9,3);previewScene.add(soft);
+  previewScene.add(new THREE.HemisphereLight(0xe7edff,0x62574e,1.05));
+  const soft=new THREE.DirectionalLight(0xffffff,1.18);soft.position.set(-4,9,3);previewScene.add(soft);
   const fill=new THREE.DirectionalLight(0xd3dcf4,.63);fill.position.set(3,6,-5);previewScene.add(fill);
   const stage=new THREE.Mesh(new THREE.CircleGeometry(3.9,64),material(0x252c35,.69));
   stage.rotation.x=-Math.PI/2;stage.position.y=-.021;previewScene.add(stage);
@@ -10403,7 +10503,9 @@ function renderPaintGarage(now,dt){
   previewCamera.lookAt(0,.64,0);
  }
  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)previewModel.root.rotation.y+=dt*.74;
- renderer.render(previewScene,previewCamera);
+ const exposure=renderer.toneMappingExposure;
+ renderer.toneMappingExposure=1.1;
+ try{renderer.render(previewScene,previewCamera);}finally{renderer.toneMappingExposure=exposure;}
 }
 paintDialog.addEventListener('close',()=>{
  removeModel(previewModel);previewModel=null;
