@@ -7300,7 +7300,9 @@ function renderDetailedDrive(alpha) {
   car.root.quaternion.slerpQuaternions(detailedFrom, detailedTo, alpha);
   car.wheels.forEach((model, i) => {
     const a = from.wheels[i], b = to.wheels[i], wheel = detailedVehicle.wheels[i];
-    model.pivot.position.set(wheel.mount.x, THREE.MathUtils.lerp(a.y, b.y, alpha), wheel.mount.z);
+    const wheelY = THREE.MathUtils.lerp(a.y, b.y, alpha);
+    if(model.fitted)model.pivot.position.y=wheelY;
+    else model.pivot.position.set(wheel.mount.x,wheelY,wheel.mount.z);
     model.pivot.rotation.y = THREE.MathUtils.lerp(a.steer, b.steer, alpha);
     model.spin.rotation.x = THREE.MathUtils.lerp(a.angle, b.angle, alpha);
   });
@@ -8709,7 +8711,7 @@ function applyBodyParts(model,c,setup=configuration(c)){
   part(carbon,W*1.69,.075,.24,0,.27,-z-.015);
   for(const side of [-1,1])for(let i=1;i<4;i++)part(carbon,.026,.081,.25,i*side*.145,.254,-z-.025);
  }
- if(parts.wing||c.id==='911-gt3'||c.id==='m3-e30'){
+ if(parts.wing||c.id==='911-gt3'||(c.id==='m3-e30'&&!model.importedBody)){
   const high=parts.wing===2||c.id==='911-gt3',height=high?1.14:.83;
   const aft=-z*.79;
   if(high)for(const side of [-1,1]){
@@ -9013,7 +9015,7 @@ function makeRollingWheels(model,c,details){
   pivot.traverse(o=>{if(o.geometry)o.geometry.dispose()});
   pivot.removeFromParent();
  }
- const rimColor=[0xb8c2cb,0x535c66,0x747e8c][c.face]??c.rim;
+ const rimColor=details.rimColor??[0xb8c2cb,0x535c66,0x747e8c][c.face]??c.rim;
  const tyre=new THREE.MeshStandardMaterial({color:0x15171b,roughness:.82});
  const tread=new THREE.MeshStandardMaterial({color:0x20242a,roughness:.73});
  const alloy=new THREE.MeshStandardMaterial({color:rimColor,metalness:.78,roughness:.29});
@@ -9052,13 +9054,13 @@ function makeRollingWheels(model,c,details){
   barrel(spin,alloy,rimRadius*.32,.035,width*.55);
   barrel(spin,hubPaint,rimRadius*.137,.009,width*.65);
   box(pivot,brakePaint,.039,.112,.060,side*width*.481,.025,rimRadius*.70);
-  model.wheels.push({pivot,spin,front,radius});
+  model.wheels.push({pivot,spin,front,radius,fitted:details.fittedWheels});
  }
  for(const lamp of model.chassis.children)lamp.visible=lamp===model.editedBody;
 }
 let regionalCarModels;
 function attachRegionalCar(model,c){
- regionalCarModels??=import('./cars/models.js?v=0.5.2');
+ regionalCarModels??=import('./cars/models.js?v=0.5.3');
  regionalCarModels.then(({models})=>{
   const entry=models[c.id];
   if(!entry||model.disposed)return;
