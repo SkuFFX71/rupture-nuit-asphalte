@@ -75,6 +75,25 @@ const f90 = {
   frontAmber: 'M202 151L213 152L222 155L209 157Z',
 };
 
+const golfR = {
+  url: new URL('./volkswagen-golf-r.glb', import.meta.url),
+  wheels: [[-1.368,.326,.782,.312],[1.230,.326,.782,.312]],
+  tyreWidths: [.235,.235],
+  fittedWheels: true,
+  paintFamily: 2,
+  normalScale: .29,
+  clearcoat: .43,
+  rimColor: 0x818d9d,
+  side: 'M385 130Q348 100 297 88L273 85L263 85L279 123L338 128L354 121Z M251 83Q197 81 154 88Q140 91 141 103L147 114L264 121Z',
+  frontGlass: 'M412 149Q412 103 398 75L379 77L321 88L321 209L382 225L400 226Q412 198 412 149Z',
+  rearGlass: 'M120 85L109 85Q89 99 89 149Q89 200 114 215L120 214Z',
+  rear: 'M210 131Q216 128 232 129L259 130Q264 131 256 135L237 138L217 143L209 146Q208 139 210 131Z',
+  amber: 'M210 134L216 132L226 132L230 135L222 137L211 138Z',
+  reverse: 'M238 133L250 133L254 134L247 136L238 137Z',
+  front: 'M209 155Q220 154 230 156L245 157L250 160L241 163L230 162L218 161L213 163L209 161Z',
+  frontAmber: 'M210 156L218 156L221 158L217 159L211 158Z',
+};
+
 export const models = {
   'bmw-116i': e87,
   'bmw-118i': { ...e87, tintFromCatalogue: true },
@@ -82,4 +101,5 @@ export const models = {
   'm3-e30': e30,
   'm3-e92': e92,
   'm5-f90': f90,
+  'golf-r20': golfR,
 };
