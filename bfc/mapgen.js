@@ -104,7 +104,7 @@ const COLORS = [[.41,.424,.438], [.44,.454,.461], [.43,.44,.445], [.41,.421,.43]
 
 export function roadWidth(meta) {
   const width = ((meta >>> 8) & 255) * .1;
-  if ((meta & 255) > 7 || width < .5) return width;
+  if ((meta & 255) > 7 || width < .5 || ((meta >>> 24) & 8)) return width;
   return width + Math.min(width * .14, 1.1);
 }
 
@@ -171,7 +171,7 @@ export function roadOffsets(tile, x, z, radius) {
 }
 
 export async function generate(base) {
-  const url = new URL('data/manifest.json', base);
+  const url = new URL('data/manifest.json?v=0.5.11', base);
   const reply = await fetch(url);
   if (!reply.ok) throw new Error(`Données régionales indisponibles (${reply.status}).`);
   return reply.json();

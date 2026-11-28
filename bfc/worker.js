@@ -1,4 +1,4 @@
-import { readTile, cityTourTerrain, buildTerrainMesh, gridHeight, MapGen } from './mapgen.js?v=0.5.1';
+import { readTile, cityTourTerrain, buildTerrainMesh, gridHeight, MapGen } from './mapgen.js?v=0.5.11';
 import { unpackBuildings, buildingMesh } from './building-mesh.js';
 
 async function bytesOf(url) {
@@ -13,15 +13,15 @@ async function bytesOf(url) {
 }
 
 self.onmessage = async ({ data: request }) => {
-  const { id, x, z, lod, config, buildingConfig, hasRoadside, forestSide, remote, outside, boundary } = request;
+  const { id, x, z, lod, config, buildingConfig, hasRoadside, forestSide, remote, outside, boundary, revised } = request;
   try {
     const remoteData = remote ? import('./neighbors.js').then(source=>source.buildNeighborTile(x,z,config)).catch(error=>{
       if(outside)throw error;
       return null;
     }) : null;
     const [bytes, footprintBytes, roadside, woods, extension] = await Promise.all([
-      outside ? null : bytesOf(new URL(`data/tiles/${x}_${z}.bin.gz${x === 9 && z === 1 ? self.location.search : ''}`, self.location.href)),
-      buildingConfig ? bytesOf(new URL(`data/buildings/${x}_${z}.bin.gz`, self.location.href)) : null,
+      outside ? null : bytesOf(new URL(`data/tiles/${x}_${z}.bin.gz${revised || x === 9 && z === 1 ? self.location.search : ''}`, self.location.href)),
+      buildingConfig ? bytesOf(new URL(`data/buildings/${x}_${z}.bin.gz${revised ? self.location.search : ''}`, self.location.href)) : null,
       hasRoadside ? fetch(new URL(`data/roadside/${x}_${z}.json`, self.location.href))
         .then(response=>response.ok?response.json():null).catch(()=>null) : null,
       forestSide ? bytesOf(new URL(`data/forest/${x}_${z}.bin.gz`, self.location.href)).catch(()=>null) : null,

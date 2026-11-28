@@ -1,4 +1,4 @@
-import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.1';
+import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.11';
 import { roadsideMeshes } from './roadside.js?v=0.5.10';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.10';
 import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.10';
@@ -69,7 +69,7 @@ export class Region {
     this.sceneryRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.10', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.11', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -120,7 +120,8 @@ export class Region {
       const buildingConfig = lod <= 2 && this.buildingsConfig?.tiles[tileId] ? {pad:this.buildingsConfig.pad,scale:this.buildingsConfig.scale} : null;
       const hasRoadside=lod<=2&&Boolean(this.roadsideConfig?.tiles[tileId]);
       const forestSide=this.forestConfig?.tiles[tileId]?this.forestConfig.side:0;
-      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary});
+      const revised=this.config.refinedTiles?.includes(tileId);
+      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary,revised});
     }).then(data => {
       if (this.targets && !this.targets.has(tileId) && !this.pins.has(tileId)) return null;
       const tile = {x, z, lod, originX: x * this.size, originZ: z * this.size, ...data};
