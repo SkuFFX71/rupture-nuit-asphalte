@@ -1,0 +1,212 @@
+const PATCH_METRES = 192;
+const TREE_SPACING = 18;
+const MAX_TREES = 7800;
+const FOOTPRINT_BIN = 64;
+
+export function forestGroundMaterial(THREE, base, mask, side, size) {
+  const texture = new THREE.DataTexture(mask, side, side, THREE.RedFormat);
+  texture.minFilter = texture.magFilter = THREE.NearestFilter;
+  texture.needsUpdate = true;
+  const material = base.clone();
+  material.userData.forestTexture = texture;
+  material.onBeforeCompile = shader => {
+    shader.uniforms.forestTexture = {value:texture};
+    shader.uniforms.forestTileSize = {value:size};
+    shader.vertexShader = 'varying vec2 forestUv; uniform float forestTileSize;\n' + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nforestUv=position.xz/forestTileSize;');
+    shader.fragmentShader = 'varying vec2 forestUv; uniform sampler2D forestTexture;\n' + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      float woodland = texture2D(forestTexture, clamp(forestUv,0.0,1.0)).r;
+      if(woodland > .0019)diffuseColor.rgb*=vec3(.49,.70,.57);
+    `);
+  };
+  return material;
+}
+
+function stableRandom(x, z, salt) {
+  let value = Math.imul(x + salt, 0x9e3779b1) ^ Math.imul(z - salt, 0x85ebca77);
+  value = Math.imul(value ^ (value >>> 16), 0x7feb352d);
+  value = Math.imul(value ^ (value >>> 15), 0x846ca68b);
+  return ((value ^ (value >>> 16)) >>> 0) / 4294967296;
+}
+
+function instanceBatch(THREE, scene, geometry, name) {
+  const material = new THREE.MeshStandardMaterial({roughness:.91,vertexColors:geometry.hasAttribute('color')});
+  const mesh = new THREE.InstancedMesh(geometry, material, MAX_TREES);
+  mesh.name = name;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.count = 0;
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  return mesh;
+}
+
+function crownGeometry(THREE, conifer, distant) {
+  if(distant)return conifer?new THREE.ConeGeometry(1,2,5):new THREE.IcosahedronGeometry(1,0);
+  const layers=conifer?[
+    [0,-.33,0,1,.52,1], [.04,.08,-.05,.83,.51,.85], [-.04,.51,.02,.59,.49,.58],
+  ]:[
+    [-.32,-.14,-.10,.72,.67,.68], [.34,-.12,.13,.69,.76,.77],
+    [-.03,.31,.02,.73,.69,.70], [.05,-.06,-.39,.68,.65,.54],
+  ];
+  const positions=[],normals=[],colors=[];
+  for(const [i,[x,y,z,sx,sy,sz]] of layers.entries()){
+    let geometry=conifer?new THREE.ConeGeometry(1,2,7):new THREE.IcosahedronGeometry(1,0);
+    if(geometry.index)geometry=geometry.toNonIndexed();
+    geometry.rotateY(i*1.18);
+    geometry.scale(sx,sy,sz);
+    geometry.translate(x,y,z);
+    const p=geometry.getAttribute('position'),n=geometry.getAttribute('normal');
+    for(let j=0;j<p.count;j++){
+      const px=p.getX(j),py=p.getY(j),pz=p.getZ(j);
+      const light=.78+.16*(py+1)+.07*Math.sin(px*11+pz*9+i);
+      positions.push(px,py,pz);
+      normals.push(n.getX(j),n.getY(j),n.getZ(j));
+      colors.push(light,light,light);
+    }
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  return geometry;
+}
+
+export class RegionForest {
+  constructor(THREE, scene, region) {
+    this.region = region;
+    this.cells = new Map();
+    this.footprints = new WeakMap();
+    this.pose = new THREE.Object3D();
+    this.color = new THREE.Color();
+    this.trunks = instanceBatch(THREE, scene, new THREE.CylinderGeometry(.48,1,1,6), 'Troncs des forêts');
+    this.leaves = [
+      instanceBatch(THREE, scene, crownGeometry(THREE,false,false), 'Feuillus des forêts'),
+      instanceBatch(THREE, scene, crownGeometry(THREE,true,false), 'Conifères des forêts'),
+      instanceBatch(THREE, scene, crownGeometry(THREE,false,true), 'Feuillus lointains'),
+      instanceBatch(THREE, scene, crownGeometry(THREE,true,true), 'Conifères lointains'),
+    ];
+  }
+
+  tile(x,z) {
+    const size=this.region.size;
+    return this.region.tiles.get(`${Math.floor(x/size)}_${Math.floor(z/size)}`);
+  }
+
+  kind(x,z) {
+    const tile=this.tile(x,z);
+    if(!tile?.forest)return 0;
+    const {side,cell}=this.region.forestConfig;
+    return tile.forest[Math.floor((z-tile.originZ)/cell)*side+Math.floor((x-tile.originX)/cell)];
+  }
+
+  buildingNear(x,z) {
+    const tiles = new Set([this.tile(x-6,z-6),this.tile(x+6,z-6),this.tile(x-6,z+6),this.tile(x+6,z+6)]);
+    const key=`${Math.floor(x/FOOTPRINT_BIN)}_${Math.floor(z/FOOTPRINT_BIN)}`;
+    for(const tile of tiles){
+      if(!tile?.buildings.length)continue;
+      let index=this.footprints.get(tile);
+      if(!index){
+        index=new Map();
+        for(const building of tile.buildings){
+          const dx=building.w*.5+2,dz=building.d*.5+2;
+          for(let j=Math.floor((building.z-dz)/FOOTPRINT_BIN);j<=Math.floor((building.z+dz)/FOOTPRINT_BIN);j++){
+            for(let i=Math.floor((building.x-dx)/FOOTPRINT_BIN);i<=Math.floor((building.x+dx)/FOOTPRINT_BIN);i++){
+              const id=`${i}_${j}`;
+              if(!index.has(id))index.set(id,[]);
+              index.get(id).push(building);
+            }
+          }
+        }
+        this.footprints.set(tile,index);
+      }
+      if(index.get(key)?.some(b=>Math.abs(b.x-x)<b.w*.5+2&&Math.abs(b.z-z)<b.d*.5+2))return true;
+    }
+    return false;
+  }
+
+  sample(x,z) {
+    const trees=[], left=x*PATCH_METRES, bottom=z*PATCH_METRES;
+    const right=left+PATCH_METRES,top=bottom+PATCH_METRES;
+    for(let j=Math.floor(bottom/TREE_SPACING);j<=Math.floor(top/TREE_SPACING);j++){
+      for(let i=Math.floor(left/TREE_SPACING);i<=Math.floor(right/TREE_SPACING);i++){
+        const px=(i+.1+.8*stableRandom(i,j,13))*TREE_SPACING;
+        const pz=(j+.1+.8*stableRandom(i,j,39))*TREE_SPACING;
+        if(px<left||px>=right||pz<bottom||pz>=top)continue;
+        const kind=this.kind(px,pz);
+        if(!kind||this.region.nearest(px,pz,17).gap<2.7||this.buildingNear(px,pz))continue;
+        const conifer=kind===3||(kind===1&&stableRandom(i,j,46)<.29);
+        const height=8+10*stableRandom(i,j,24);
+        trees.push({x:px,z:pz,y:this.region.height(px,pz)-.09,height,
+          rotation:stableRandom(i,j,75)*Math.PI*2,tone:stableRandom(i,j,97),conifer});
+      }
+    }
+    return trees;
+  }
+
+  update(x,z) {
+    const ix=Math.floor(x/PATCH_METRES), iz=Math.floor(z/PATCH_METRES);
+    const wanted=[];
+    for(let dz=-4;dz<=4;dz++){
+      for(let dx=-4;dx<=4;dx++){
+        const distance=dx*dx+dz*dz;
+        if(distance<=18)wanted.push([distance,ix+dx,iz+dz]);
+      }
+    }
+    wanted.sort((a,b)=>a[0]-b[0]);
+    const keys=new Set(wanted.map(([,a,b])=>`${a}_${b}`));
+    const centreChanged=ix!==this.centreX||iz!==this.centreZ;
+    this.centreX=ix;
+    this.centreZ=iz;
+    let changed=false, budget=4;
+    for(const key of this.cells.keys()){
+      if(!keys.has(key)){this.cells.delete(key);changed=true;}
+    }
+    for(const [,a,b] of wanted){
+      const key=`${a}_${b}`, bx=a*PATCH_METRES,bz=b*PATCH_METRES;
+      const ex=bx+PATCH_METRES+17,ez=bz+PATCH_METRES+17;
+      const sources=[this.tile(bx-17,bz-17),this.tile(ex,bz-17),this.tile(bx-17,ez),this.tile(ex,ez)];
+      const old=this.cells.get(key);
+      if(old?.sources.every((tile,i)=>tile===sources[i]))continue;
+      const hasForest=sources.some(tile=>tile?.forest);
+      if(hasForest&&!budget)continue;
+      if(hasForest)budget--;
+      const trees=hasForest?this.sample(a,b):[];
+      this.cells.set(key,{x:a,z:b,sources,trees});
+      if(trees.length||old?.trees.length)changed=true;
+    }
+    if(changed||(centreChanged&&this.trunks.count))this.draw(ix,iz);
+  }
+
+  draw(ix,iz) {
+    const {pose,color,trunks,leaves}=this;
+    let count=0;
+    const leafCount=[0,0,0,0];
+    for(const {x:cellX,z:cellZ,trees} of this.cells.values()){
+      const distant=(cellX-ix)**2+(cellZ-iz)**2>4;
+      for(const tree of trees){
+        if(count>=MAX_TREES)break;
+        const {x,y,z,height,rotation,tone,conifer}=tree;
+        pose.rotation.set(0,rotation,0);
+        pose.position.set(x,y+height*.37,z);
+        pose.scale.set(height*.027,height*.75,height*.027);
+        pose.updateMatrix();
+        trunks.setMatrixAt(count,pose.matrix);
+        trunks.setColorAt(count++,color.setHex(0x675035).multiplyScalar(.68+tone*.34));
+        const index=(distant?2:0)+Number(conifer),leaf=leaves[index];
+        pose.position.y=y+height*(conifer?.59:.65);
+        pose.scale.set(height*(conifer?.225:.39),height*(conifer?.42:.35),height*(conifer?.23:.36));
+        pose.updateMatrix();
+        const instance=leafCount[index]++;
+        leaf.setMatrixAt(instance,pose.matrix);
+        leaf.setColorAt(instance,color.setHex(conifer?0x315633:0x587539).multiplyScalar(.66+tone*.37));
+      }
+    }
+    trunks.count=count;
+    leaves.forEach((leaf,index)=>{leaf.count=leafCount[index];});
+    for(const mesh of [trunks,...leaves]){
+      mesh.instanceMatrix.needsUpdate=true;
+      if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+    }
+  }
+}

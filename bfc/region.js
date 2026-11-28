@@ -1,5 +1,6 @@
 import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.1';
 import { roadsideMeshes } from './roadside.js?v=0.5.8';
+import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.9';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
@@ -37,9 +38,13 @@ function roadMaterial(THREE, roadTexture) {
 export class Region {
   static async create(base) {
     const region = new Region(base, await MapGen.generate(base));
-    region.roadsideConfig = await fetch(new URL('data/roadside/manifest.json',base)).then(response=>response.ok?response.json():null).catch(()=>null);
-    region.buildingsConfig = await fetch(new URL('data/buildings/manifest.json', base)).then(response => response.ok ? response.json() : null).catch(() => null);
-    region.neighborConfig = await fetch(new URL('data/neighbor-regions.json', base)).then(response => response.ok ? response.json() : null).catch(() => null);
+    const files = ['roadside/manifest.json','buildings/manifest.json','neighbor-regions.json','forest/manifest.json'];
+    const [roadside,buildings,neighbors,forest] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
+      .then(response=>response.ok?response.json():null).catch(()=>null)));
+    region.roadsideConfig = roadside;
+    region.buildingsConfig = buildings;
+    region.neighborConfig = neighbors;
+    if(forest?.side*forest?.cell===region.size)region.forestConfig=forest;
     region.overviewTask = fetch(new URL('data/overview.bin', base)).then(response => {
       if (!response.ok) throw new Error('Aperçu régional indisponible.');
       return response.arrayBuffer();
@@ -61,7 +66,7 @@ export class Region {
     this.scene = null;
     this.hasError = false;
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.8', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.9', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -81,6 +86,7 @@ export class Region {
     this.THREE = THREE;
     this.scene = scene;
     this.terrainMaterial = new THREE.MeshStandardMaterial({map: terrainTexture, vertexColors: true, roughness: .99});
+    if(this.forestConfig)this.forestView = new RegionForest(THREE,scene,this);
     this.roadMaterial = roadMaterial(THREE, asphaltTexture);
     this.buildingMaterial = new THREE.MeshStandardMaterial({map:terrainTexture,vertexColors:true,roughness:.88,side:THREE.DoubleSide});
     this.buildingMaterial.onBeforeCompile = shader => {
@@ -110,7 +116,8 @@ export class Region {
       const {grid, scale, tileSize} = this.config;
       const buildingConfig = lod <= 2 && this.buildingsConfig?.tiles[tileId] ? {pad:this.buildingsConfig.pad,scale:this.buildingsConfig.scale} : null;
       const hasRoadside=lod<=2&&Boolean(this.roadsideConfig?.tiles[tileId]);
-      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,remote,outside,boundary});
+      const forestSide=this.forestConfig?.tiles[tileId]?this.forestConfig.side:0;
+      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary});
     }).then(data => {
       if (this.targets && !this.targets.has(tileId) && !this.pins.has(tileId)) return null;
       const tile = {x, z, lod, originX: x * this.size, originZ: z * this.size, ...data};
@@ -127,7 +134,9 @@ export class Region {
   draw(tile) {
     const scene = this.scene, THREE = this.THREE;
     tile.meshes = [];
-    for (const [layer, material] of [[tile.terrain,this.terrainMaterial],[tile.road,this.roadMaterial],[tile.buildingsMesh,this.buildingMaterial]]) {
+    const terrainMaterial = tile.forest && tile.terrain?.indices.length ?
+      forestGroundMaterial(THREE,this.terrainMaterial,tile.forest,this.forestConfig.side,this.size) : this.terrainMaterial;
+    for (const [layer, material] of [[tile.terrain,terrainMaterial],[tile.road,this.roadMaterial],[tile.buildingsMesh,this.buildingMaterial]]) {
       if (!layer?.indices.length) continue;
       const mesh = new THREE.Mesh(geometry(THREE, layer), material);
       mesh.position.set(tile.originX, 0, tile.originZ);
@@ -152,6 +161,10 @@ export class Region {
     for (const mesh of tile.meshes || []) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
+      if(mesh.material.userData.forestTexture){
+        mesh.material.userData.forestTexture.dispose();
+        mesh.material.dispose();
+      }
       if(mesh.material.userData.localRoadside){
         mesh.material.map?.dispose();
         mesh.material.dispose();
@@ -161,6 +174,7 @@ export class Region {
   }
 
   update(x, z, force = false) {
+    this.forestView?.update(x,z);
     const i = Math.floor(x / this.size), j = Math.floor(z / this.size);
     const within = (position, cell) => position - cell * this.size < 1600 ? -1 : (cell + 1) * this.size - position < 1600 ? 1 : 0;
     const edgeX = within(x, i), edgeZ = within(z, j);
