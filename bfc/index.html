@@ -7562,7 +7562,7 @@ function drawBfcHUD() {
   $('time').textContent = Math.round(bfcHeight(player.x,player.z)) + ' m · ' + current.name;
   $('objective').textContent = 'Exploration libre';
   $('world-action').hidden = true;
-  $('world-waypoint').textContent = '';
+  drawHomeWaypoint(player);
   if(careerRace&&!careerRace.done){
     const run=careerRace,gate=run.gates[run.gate];
     $('event').textContent=run.event.name;
@@ -8493,9 +8493,11 @@ function drawBfcWalkingHUD() {
   $('time').textContent=bfcInterior?'Intérieur':Math.round(bfcHeight(actor.x,actor.z))+' m';
   $('objective').textContent=careerEuro.format(careerProfile().cash)+(avatarIntegrity<100?` · Intégrité ${avatarIntegrity} %`:'');
   const door=buildingByDoor();
+  const destination=door&&(careerProfile().home?.id===door.id?'Mon repère':propertyLabels[classifyBfcProperty(door)]);
+  drawHomeWaypoint(actor);
   $('career-walk').textContent=bfcInterior?'Sortir':Math.hypot(actor.x-bfcParked.x,actor.z-bfcParked.z)<=4.3?'Monter':'À pied';
   $('career-walk').disabled=!bfcInterior&&Math.hypot(actor.x-bfcParked.x,actor.z-bfcParked.z)>4.3;
-  $('career-door').textContent=bfcInterior?'Sortir':door?'Entrer · '+propertyLabels[classifyBfcProperty(door)]:'Entrer';
+  $('career-door').textContent=bfcInterior?'Sortir':destination?'Entrer · '+destination:'Entrer';
   $('career-door').hidden=!bfcInterior&&!door;
   $('career-property').hidden=!bfcInterior;
   $('career-property').textContent=({4:'Atelier',6:'Entraînement',7:'Concession',9:'Table de jeu',10:'Équipement'})[bfcInterior?.type]||'Repère';
@@ -8841,6 +8843,12 @@ let addressLocation = null;
 
 function updateAddressHome() {
   $('atlas-home').hidden = !careerProfile().home;
+}
+
+function drawHomeWaypoint(actor) {
+  const home = careerProfile().home;
+  const distance = home ? Math.hypot(actor.x-home.x,actor.z-home.z) : Infinity;
+  $('world-waypoint').textContent = !bfcInterior && distance<220 ? `⌂ ${compassMark(actor,home)} Mon repère · ${Math.round(distance)} m` : '';
 }
 
 function openAddressSearch() {
