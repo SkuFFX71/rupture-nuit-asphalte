@@ -166,7 +166,7 @@
           const rawX = omega => magic(slipRatio(omega), cfg.longitudinal);
           const rawY = omega => {
             const slide = clamp((Math.abs(slipRatio(omega)) - cfg.combinedSlideStart) / (cfg.combinedSlideFull - cfg.combinedSlideStart), 0, 1);
-            return sideDemand * (1 - cfg.combinedSlideLoss * slide);
+            return sideDemand * (1 - Math.min(cfg.combinedSlideLoss, car.config.driftAssist ? .24 : .40) * slide);
           };
           const force = omega => {
             const x = rawX(omega);
