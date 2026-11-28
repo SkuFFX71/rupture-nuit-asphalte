@@ -1,9 +1,13 @@
 Rupture · Bourgogne–Franche-Comté
 
-Dans la version en ligne, ouvre la page, choisis une voiture et clique sur Prendre le volant.
+Dans la version en ligne, ouvre la page puis clique sur Prendre le départ. La première voiture est une BMW 116i. La première victoire rapporte 1 100 €. Quatre podiums en qualification ouvrent la Blacklist.
 
 Pour jouer hors ligne sous Windows, extrais l’archive puis lance Lancer.bat. Le lanceur utilise Python 3 pour servir les tuiles depuis ton PC et ouvrir le navigateur. Garde sa fenêtre ouverte pendant la partie.
 
-Le départ est près de Dijon. Ouvre la carte avec M, le bouton Affichage de la manette ou le bouton Carte régionale. Choisis un départ pour déplacer ta voiture près d’une autre ville. Les flèches servent à conduire et Espace actionne le frein à main. La BMW M3 E46 utilise la simulation Rapier. F3 ouvre sa télémétrie.
+M ouvre la carte et H ouvre la carrière. F permet de descendre à l’arrêt ou de remonter près de la voiture. À pied, approche-toi d’un bâtiment et utilise E pour entrer ou sortir. P ouvre les services ou les réglages du repère. Fais glisser la souris pour orienter la caméra à pied.
 
-Le réseau est importé à l’échelle métrique à partir d’OpenStreetMap. Les routes et les chemins sont chargés autour de la voiture. Les données comprennent les voies privées et les sentiers cartographiés. Consulte Sources.html pour les attributions et les licences.
+Les flèches servent à conduire. Espace actionne le frein à main et F3 ouvre la télémétrie. Les garages proposent des pneus drift, un kit grand-angle, des réglages mécaniques et de la peinture.
+
+Après la Blacklist, la partie à deux fonctionne par invitation et réponse WebRTC. Les deux joueurs gardent leur garage et leurs crédits enregistrés dans leur navigateur. La connexion dépend des réseaux des deux joueurs. L’armurerie du jeu propose un émetteur d’impulsions fictif utilisable avec G à pied dans cette partie.
+
+Les départs voisins téléchargent le terrain et les routes d’OpenFreeMap et Mapzen avec une connexion Internet. Les bâtiments de la carte principale sont intégrés à l’archive. Consulte Sources.html pour les attributions et les licences.

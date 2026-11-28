@@ -1,22 +1,57 @@
 import { readTile, cityTourTerrain, buildTerrainMesh, gridHeight, MapGen } from './mapgen.js';
+import { unpackBuildings, buildingMesh } from './building-mesh.js';
+
+async function bytesOf(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Tuile indisponible (${response.status}).`);
+  let bytes = await response.arrayBuffer();
+  const magic = new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 2));
+  if (magic[0] === 0x1f && magic[1] === 0x8b) {
+    bytes = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  }
+  return bytes;
+}
 
 self.onmessage = async ({ data: request }) => {
-  const { id, x, z, lod, config } = request;
+  const { id, x, z, lod, config, buildingConfig, remote, outside, boundary } = request;
   try {
-    const response = await fetch(new URL(`data/tiles/${x}_${z}.bin.gz`, self.location.href));
-    if (!response.ok) throw new Error(`Tuile ${x}, ${z} introuvable (${response.status}).`);
-    let bytes = await response.arrayBuffer();
-    const magic = new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 2));
-    if (magic[0] === 0x1f && magic[1] === 0x8b) {
-      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-      bytes = await new Response(stream).arrayBuffer();
+    const remoteData = remote ? import('./neighbors.js').then(source=>source.buildNeighborTile(x,z,config)).catch(error=>{
+      if(outside)throw error;
+      return null;
+    }) : null;
+    const [bytes, footprintBytes, extension] = await Promise.all([
+      outside ? null : bytesOf(new URL(`data/tiles/${x}_${z}.bin.gz`, self.location.href)),
+      buildingConfig ? bytesOf(new URL(`data/buildings/${x}_${z}.bin.gz`, self.location.href)) : null,
+      remoteData,
+    ]);
+    const base = bytes ? readTile(bytes,config) : extension;
+    const { elevation } = base;
+    let roads = base.roads;
+    if(bytes&&extension){
+      const extra = [];
+      const inside=(px,pz,ring)=>{
+        let result=false;
+        for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+          const [ax,az]=ring[i],[bx,bz]=ring[j];
+          if((az>pz)!==(bz>pz)&&px<(bx-ax)*(pz-az)/(bz-az)+ax)result=!result;
+        }
+        return result;
+      };
+      const more=extension.roads;
+      for(let i=0;i<more.length;i+=5){
+        const cx=(more[i]+more[i+2])/(2*config.scale),cz=(more[i+1]+more[i+3])/(2*config.scale);
+        if(!boundary?.some(ring=>inside(cx,cz,ring)))extra.push(...more.subarray(i,i+5));
+      }
+      roads=new Uint32Array(base.roads.length+extra.length);roads.set(base.roads);roads.set(extra,base.roads.length);
     }
-    const { elevation, roads } = readTile(bytes, config);
     const sample = cityTourTerrain(elevation, config);
     const terrain = buildTerrainMesh(sample, config, x, z, lod);
-    const road = MapGen.buildRoadMesh(roads, (a, b) => gridHeight(elevation, config, a, b), config, lod);
-    const buffers = [elevation, roads, ...Object.values(terrain), ...Object.values(road)].map(a => a.buffer);
-    self.postMessage({ id, elevation, roads, terrain, road }, buffers);
+    const height = (a,b) => gridHeight(elevation, config, a,b);
+    const road = MapGen.buildRoadMesh(roads, height, config, lod);
+    const buildings = footprintBytes ? unpackBuildings(footprintBytes, buildingConfig, x*config.tileSize,z*config.tileSize,height) : [];
+    const buildingsMesh = buildings.length ? buildingMesh(buildings,x*config.tileSize,z*config.tileSize) : null;
+    const buffers = [elevation,roads,...Object.values(terrain),...Object.values(road),...Object.values(buildingsMesh||{})].map(a=>a.buffer);
+    self.postMessage({ id, elevation, roads, terrain, road, buildings, buildingsMesh, remote:outside, extension:Boolean(extension) }, buffers);
   } catch (error) {
     self.postMessage({ id, error: error.message || String(error) });
   }

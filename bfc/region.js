@@ -10,6 +10,7 @@ function geometry(THREE, data) {
   result.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
   result.setAttribute('uv', new THREE.BufferAttribute(data.uv, 2));
   if (data.line) result.setAttribute('roadMark', new THREE.BufferAttribute(data.line, 1));
+  if (data.window) result.setAttribute('facadeWall', new THREE.BufferAttribute(data.window, 1));
   result.setIndex(new THREE.BufferAttribute(data.indices, 1));
   return result;
 }
@@ -35,6 +36,8 @@ function roadMaterial(THREE, roadTexture) {
 export class Region {
   static async create(base) {
     const region = new Region(base, await MapGen.generate(base));
+    region.buildingsConfig = await fetch(new URL('data/buildings/manifest.json', base)).then(response => response.ok ? response.json() : null).catch(() => null);
+    region.neighborConfig = await fetch(new URL('data/neighbor-regions.json', base)).then(response => response.ok ? response.json() : null).catch(() => null);
     region.overviewTask = fetch(new URL('data/overview.bin', base)).then(response => {
       if (!response.ok) throw new Error('Aperçu régional indisponible.');
       return response.arrayBuffer();
@@ -77,21 +80,34 @@ export class Region {
     this.scene = scene;
     this.terrainMaterial = new THREE.MeshStandardMaterial({map: terrainTexture, vertexColors: true, roughness: .99});
     this.roadMaterial = roadMaterial(THREE, asphaltTexture);
+    this.buildingMaterial = new THREE.MeshStandardMaterial({map:terrainTexture,vertexColors:true,roughness:.88,side:THREE.DoubleSide});
+    this.buildingMaterial.onBeforeCompile = shader => {
+      shader.vertexShader='attribute float facadeWall; varying float wall;\n'+shader.vertexShader;
+      shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nwall=facadeWall;');
+      shader.fragmentShader='varying float wall;\n'+shader.fragmentShader;
+      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        float frame = step(0.19, fract(vMapUv.x))*step(fract(vMapUv.x),0.79)*step(0.22,fract(vMapUv.y))*step(fract(vMapUv.y),.72);
+        diffuseColor.rgb *= 1.0-.64*frame*wall;`);
+    };
     for (const tile of this.tiles.values()) this.draw(tile);
   }
 
-  request(x, z, lod) {
+  request(x, z, lod, nearby=false) {
     const tileId = id(x, z);
-    if (!Object.hasOwn(this.config.tiles, tileId)) return Promise.resolve(null);
+    const outside = !Object.hasOwn(this.config.tiles, tileId);
+    const boundary=this.neighborConfig?.edges[tileId];
+    const remote = Boolean(this.neighborConfig?.tiles[tileId] && (outside || nearby&&(boundary||!this.config.tiles[tileId])));
+    if (outside&&!remote) return Promise.resolve(null);
     const old = this.tiles.get(tileId);
-    if (old?.lod === lod || (old && lod > old.lod)) return Promise.resolve(old);
+    if (old && old.lod <= lod && (!remote||old.extension)) return Promise.resolve(old);
     if (this.pending.has(tileId)) return this.pending.get(tileId).then(tile => tile && tile.lod > lod ? this.request(x, z, lod) : tile);
     if (this.hasError) return Promise.reject(new Error('Le chargeur des routes est indisponible.'));
     const requestId = ++this.sequence;
     const pending = new Promise((resolve, reject) => {
       this.requests.set(requestId, {resolve, reject});
       const {grid, scale, tileSize} = this.config;
-      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}});
+      const buildingConfig = lod <= 2 && this.buildingsConfig?.tiles[tileId] ? {pad:this.buildingsConfig.pad,scale:this.buildingsConfig.scale} : null;
+      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,remote,outside,boundary});
     }).then(data => {
       if (this.targets && !this.targets.has(tileId) && !this.pins.has(tileId)) return null;
       const tile = {x, z, lod, originX: x * this.size, originZ: z * this.size, ...data};
@@ -108,8 +124,8 @@ export class Region {
   draw(tile) {
     const scene = this.scene, THREE = this.THREE;
     tile.meshes = [];
-    for (const [layer, material] of [[tile.terrain, this.terrainMaterial], [tile.road, this.roadMaterial]]) {
-      if (!layer.indices.length) continue;
+    for (const [layer, material] of [[tile.terrain,this.terrainMaterial],[tile.road,this.roadMaterial],[tile.buildingsMesh,this.buildingMaterial]]) {
+      if (!layer?.indices.length) continue;
       const mesh = new THREE.Mesh(geometry(THREE, layer), material);
       mesh.position.set(tile.originX, 0, tile.originZ);
       mesh.matrixAutoUpdate = false;
@@ -117,7 +133,7 @@ export class Region {
       scene.add(mesh);
       tile.meshes.push(mesh);
     }
-    tile.terrain = tile.road = null;
+    tile.terrain = tile.road = tile.buildingsMesh = null;
   }
 
   remove(tile) {
@@ -142,7 +158,9 @@ export class Region {
     this.targets = new Set(priorities.map(([,dx,dz]) => id(i + dx, j + dz)));
     for (const [distance, dx, dz] of priorities) {
       const nearEdge = (dx === 0 || dx === edgeX) && (dz === 0 || dz === edgeZ);
-      this.request(i + dx, j + dz, nearEdge ? 1 : [1, 2, 4][distance]).catch(error => console.warn(error.message));
+      const tileId=id(i+dx,j+dz);
+      if(distance>0&&!nearEdge&&!Object.hasOwn(this.config.tiles,tileId))continue;
+      this.request(i + dx, j + dz, nearEdge ? 1 : [1, 2, 4][distance],nearEdge).catch(error => console.warn(error.message));
     }
     for (const [tileId, tile] of this.tiles) {
       if (this.targets.has(tileId) || this.pins.has(tileId)) continue;
@@ -156,14 +174,15 @@ export class Region {
     const neighbors = [[i - 1,j], [i + 1,j], [i,j - 1], [i,j + 1]];
     this.pins = new Set([[i,j], ...neighbors].map(([a,b]) => id(a,b)));
     try {
-      const data = await this.request(i, j, 1);
+      const data = await this.request(i, j, 1,true);
       if (!data) throw new Error('Ce secteur est hors de la région.');
-      await Promise.all(neighbors.map(([a,b]) => this.request(a,b,2)));
+      if(!data.remote)await Promise.all(neighbors.filter(([a,b])=>Object.hasOwn(this.config.tiles,id(a,b))).map(([a,b]) => this.request(a,b,2)));
     } finally { this.pins.clear(); }
   }
 
   hasTile(x, z) {
-    return Object.hasOwn(this.config.tiles, id(Math.floor(x / this.size), Math.floor(z / this.size)));
+    const key=id(Math.floor(x/this.size),Math.floor(z/this.size));
+    return Object.hasOwn(this.config.tiles,key) || this.tiles.has(key);
   }
 
   height(x, z) {
@@ -190,6 +209,19 @@ export class Region {
         }
       }
     }
+  }
+
+  nearbyBuildings(x,z,radius) {
+    const result=[];
+    const border=160;
+    for(let j=Math.floor((z-radius-border)/this.size);j<=Math.floor((z+radius+border)/this.size);j++){
+      for(let i=Math.floor((x-radius-border)/this.size);i<=Math.floor((x+radius+border)/this.size);i++){
+        for(const b of this.tiles.get(id(i,j))?.buildings||[]){
+          if(Math.abs(x-b.x)<=radius+b.w*.5&&Math.abs(z-b.z)<=radius+b.d*.5) result.push(b);
+        }
+      }
+    }
+    return result;
   }
 
   nearest(x, z, radius = 60, drivable = false) {
@@ -235,12 +267,22 @@ export class Region {
 
   atlas(canvas, player) {
     const ctx = canvas.getContext('2d'), {width, height} = canvas;
-    const [left, bottom, right, top] = this.config.bounds;
+    const seeNeighbors=Boolean(this.tiles.get(id(Math.floor(player.x/this.size),Math.floor(player.z/this.size)))?.remote);
+    if(seeNeighbors!==this.atlasNeighbors){this.overviewLayer=null;this.atlasNeighbors=seeNeighbors;}
+    const neighbors=seeNeighbors?this.neighborConfig.outlines:[];
+    const [left, bottom, right, top] = neighbors.reduce((a,b)=>[Math.min(a[0],b.bounds[0]),Math.min(a[1],b.bounds[1]),Math.max(a[2],b.bounds[2]),Math.max(a[3],b.bounds[3])],this.config.bounds);
     const scale = Math.min((width-30)/(right-left), (height-30)/(top-bottom));
     const x = n => width/2+(n-(left+right)/2)*scale, z = n => height/2-(n-(bottom+top)/2)*scale;
     if (!this.overviewLayer || (!this.overviewDrawn && this.overview)) {
       const photo = document.createElement('canvas');photo.width=width;photo.height=height;
       const map=photo.getContext('2d');map.fillStyle='#141e22';map.fillRect(0,0,width,height);
+      for(const region of neighbors){
+        map.fillStyle='#273831';map.strokeStyle='#637d6e';map.lineWidth=.85;
+        for(const outline of region.rings){
+          map.beginPath();outline.forEach(([px,pz],i)=>i?map.lineTo(x(px),z(pz)):map.moveTo(x(px),z(pz)));
+          map.closePath();map.fill();map.stroke();
+        }
+      }
       map.fillStyle='#304235';map.strokeStyle='#78937e';map.lineWidth=1;
       for (const outline of this.config.outline) {
         map.beginPath();outline.forEach(([px,pz],i) => i ? map.lineTo(x(px),z(pz)) : map.moveTo(x(px),z(pz)));
@@ -263,7 +305,13 @@ export class Region {
     }
     ctx.drawImage(this.overviewLayer,0,0);
     ctx.font='11px system-ui';
-    for (const city of this.config.cities) {
+    const cities=seeNeighbors?[this.config.cities[0],...this.neighborConfig.cities]:this.config.cities;
+    if(seeNeighbors){
+      ctx.beginPath();this.eachRoad(player.x,player.z,6500,(a,b,c,d,meta)=>{
+        if((meta&255)>3)return;ctx.moveTo(x(a),z(b));ctx.lineTo(x(c),z(d));
+      });ctx.lineWidth=.9;ctx.strokeStyle='#d7b778';ctx.stroke();
+    }
+    for (const city of cities) {
       ctx.fillStyle='#fff2ce';ctx.beginPath();ctx.arc(x(city.x),z(city.z),2.5,0,Math.PI*2);ctx.fill();
       ctx.strokeStyle='#202920';ctx.lineWidth=3;ctx.strokeText(city.name,x(city.x)+5,z(city.z)-4);
       ctx.fillText(city.name,x(city.x)+5,z(city.z)-4);
