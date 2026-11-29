@@ -297,12 +297,38 @@ body>canvas.bfc-geographic-view{transform:scaleX(-1)}
 #detail-form{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:8px 0}
 #detail-form[hidden]{display:none}
 #detail-commune{min-width:0;max-width:100%;background:#111915;color:#f6f5ea;border:1px solid #7a9386;border-radius:4px;padding:7px;font:inherit}
+#landmark-panel{margin:9px 0 12px;color:#ecefe9}
+#landmark-panel summary{cursor:pointer;font-weight:700;color:#f0d8a9}
+#landmark-form{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0}
+#landmark-query,#landmark-type{min-width:0;max-width:100%;background:#111915;color:#f6f5ea;border:1px solid #7a9386;border-radius:4px;padding:7px;font:inherit}
+#landmark-query{flex:1 1 185px}
+#landmark-results{display:grid;gap:5px;max-height:220px;overflow:auto}
+.landmark-result{display:flex;align-items:center;gap:6px}
+.landmark-result button{flex:1;min-width:0;text-align:left}
+.landmark-result small{display:block;color:#d1d9cd;margin-top:3px}
+.landmark-result a{color:#e0c6ff;padding:5px;white-space:nowrap}
+#landmark-status{font-size:12px;color:#c7d3c8;margin:3px 0 6px}
 </style>
 <form id="detail-form" hidden>
  <label for="detail-commune">Commune du secteur détaillé</label>
  <select id="detail-commune" required><option value="">Choisir une commune</option></select>
  <button id="detail-travel" type="submit">Rejoindre</button>
 </form>
+<details id="landmark-panel" hidden>
+ <summary>Commerces et églises</summary>
+ <form id="landmark-form" autocomplete="off">
+  <input id="landmark-query" aria-label="Nom du lieu ou commune" type="search" maxlength="120" placeholder="Nom du lieu ou commune">
+  <select id="landmark-type" aria-label="Type de lieu">
+   <option value="">Tous les types</option><option value="bakery">Boulangeries</option><option value="tobacco">Tabacs</option>
+   <option value="church">Églises et chapelles</option><option value="grocery">Commerces alimentaires</option><option value="shop">Magasins</option>
+   <option value="food">Bars et restaurants</option><option value="pharmacy">Pharmacies</option><option value="fuel">Stations-service</option>
+   <option value="marketplace">Marchés</option>
+  </select>
+  <button type="submit">Chercher</button>
+ </form>
+ <p id="landmark-status" role="status"></p>
+ <div id="landmark-results" aria-label="Repères trouvés"></div>
+</details>
 <section id="address-panel" hidden>
  <form id="address-form" autocomplete="off">
   <label for="address-query">Trouver ma rue ou ma maison</label>
@@ -7014,7 +7040,7 @@ function prepareBfcStart(resume) {
   button.disabled = true;
   message.hidden = false;
   message.textContent = 'Chargement du relief et des routes…';
-  bfcLoading = import('./region.js?v=0.5.18-region').then(({Region}) => Region.create(new URL('.', document.baseURI)))
+  bfcLoading = import('./region.js?v=0.5.19-landmarks').then(({Region}) => Region.create(new URL('.', document.baseURI)))
     .then(async region => {
       await careerRoster(region.base);
       const race = careerNext();
@@ -7157,6 +7183,49 @@ function drawBfcHUD() {
   }
 }
 
+function drawBfcAtlas(landmark) {
+  bfcRegion.atlas($('atlas-canvas'),bfcWalker&&!bfcInterior?bfcWalker:player,careerProfile().home,landmark);
+}
+
+function showBfcLandmarks() {
+  const panel=$('landmark-panel'),query=$('landmark-query'),type=$('landmark-type');
+  const list=$('landmark-results'),message=$('landmark-status');
+  panel.hidden=false;
+  function render() {
+    list.replaceChildren();
+    if(!bfcRegion.landmarks){message.textContent='Catalogue des repères indisponible.';return;}
+    const actor=bfcWalker&&!bfcInterior?bfcWalker:player;
+    const places=bfcRegion.landmarks.search(query.value,type.value,actor.x,actor.z);
+    message.textContent=places.length?'Sélectionne un lieu pour rejoindre la route la plus proche.':'Aucun repère trouvé pour cette recherche.';
+    drawBfcAtlas(places[0]);
+    for(const place of places){
+      const row=document.createElement('div');row.className='landmark-result';
+      const button=document.createElement('button');button.type='button';button.textContent=place.name;
+      const detail=document.createElement('small');
+      const distance=Math.hypot(place.x-actor.x,place.z-actor.z)/1000;
+      detail.textContent=[place.hasName?place.label:null,place.town,`${distance.toLocaleString('fr-FR',{maximumFractionDigits:1})} km`].filter(Boolean).join(' · ');
+      button.append(detail);row.append(button);
+      button.onfocus=button.onpointerenter=()=>drawBfcAtlas(place);
+      button.onclick=()=>jumpBfc(place);
+      if(place.photo){
+        const link=document.createElement('a');link.textContent='Photos';link.target='_blank';link.rel='noopener noreferrer';
+        link.href=`https://commons.wikimedia.org/wiki/${encodeURIComponent(place.photo.replaceAll(' ','_'))}`;
+        link.setAttribute('aria-label',`Photos de ${place.name} sur Wikimedia Commons`);row.append(link);
+      }
+      list.append(row);
+    }
+  }
+  const visit=bfcAtlasVisit;
+  const refresh=()=>{
+    message.textContent='Chargement des repères…';
+    bfcRegion.landmarksTask.then(()=>{if(atlas.open&&visit===bfcAtlasVisit&&panel.open)render();});
+  };
+  panel.ontoggle=()=>{if(panel.open)refresh();};
+  $('landmark-form').onsubmit=event=>{event.preventDefault();refresh();};
+  type.onchange=refresh;
+  if(panel.open)refresh();
+}
+
 function openBfcAtlas() {
   if(careerRace&&!careerRace.done)return;
   bfcAtlasVisit++;
@@ -7185,15 +7254,16 @@ function openBfcAtlas() {
     form.onsubmit=event=>{event.preventDefault();if(commune.value!=='')jumpBfc(bfcRegion.detailPlaces[Number(commune.value)]);};
   }
   openAddressSearch();
-  bfcRegion.atlas($('atlas-canvas'),bfcWalker&&!bfcInterior?bfcWalker:player,careerProfile().home);
+  drawBfcAtlas();
   atlas.showModal();
+  showBfcLandmarks();
 }
 
 async function jumpBfc(city) {
   if(bfcTraveling||addressBusy)return;
   bfcTraveling=true;
   const visit=bfcAtlasVisit;
-  const buttons = [...$('atlas-events').querySelectorAll('button')];
+  const buttons = [...atlas.querySelectorAll('#atlas-events button,#landmark-results button')];
   buttons.push($('detail-travel'));
   const line = $('rival-line');
   const old = line.textContent;
@@ -7940,6 +8010,18 @@ function makeBfcAvatar() {
   return group;
 }
 
+function makeBfcPlayerAvatar() {
+  const group=new THREE.Group(),fallback=makeBfcAvatar();
+  group.add(fallback);group.userData.fallback=fallback;
+  import('./player-avatar.js?v=1').then(({loadPlayerAvatar})=>loadPlayerAvatar(THREE,new GLTFLoader()))
+    .then(character=>{
+      group.userData.character=character;
+      group.add(character.model);
+      fallback.visible=false;
+    }).catch(error=>console.warn('Personnage 3D indisponible',error));
+  return group;
+}
+
 function toggleBfcWalking() {
   if(!isBfcActive()||careerRace&&!careerRace.done)return;
   if(bfcWalker){
@@ -7959,7 +8041,7 @@ function toggleBfcWalking() {
   if(!exit)return;
   bfcParked={x:player.x,z:player.z,y:level,heading:player.heading};
   bfcWalker={...exit,heading:player.heading,orbit:player.heading,step:0,speed:0};
-  bfcAvatar ||= makeBfcAvatar();
+  bfcAvatar ||= makeBfcPlayerAvatar();
   bfcScene.add(bfcAvatar);clearControls();
 }
 
@@ -7994,8 +8076,8 @@ function stepBfcWalking(dt) {
     point.heading+=delta*(1-Math.exp(-18*dt));
   }
   const jumpHeld=down('Space');
-  const jump=walkPad.jump||(jumpHeld&&!point.jumpHeld);
-  walkPad.jump=false;point.jumpHeld=jumpHeld;
+  const jump=point.jumpQueued||walkPad.jump||(jumpHeld&&!point.jumpHeld);
+  point.jumpQueued=false;walkPad.jump=false;point.jumpHeld=jumpHeld;
   point.jumpY=point.jumpY||0;point.jumpV=point.jumpV||0;
   if(jump&&!crouched&&point.jumpY<=0&&point.jumpV<=0)point.jumpV=4.2;
   if(point.jumpY>0||point.jumpV>0){
@@ -8013,11 +8095,15 @@ function renderBfcWalking(dt) {
   const y=ground+(p.jumpY||0),s=Math.sin(p.orbit),c=Math.cos(p.orbit);
   const crouch=p.crouched?.65:1;
   bfcAvatar.position.set(p.x,y,p.z);bfcAvatar.rotation.y=p.heading;
-  bfcAvatar.scale.y+=(crouch-bfcAvatar.scale.y)*(1-Math.exp(-15*dt));
-  const amplitude=p.crouched?.20:p.speed>2.5?.66:.36;
-  const swing=p.jumpY>0?.16:p.speed>.05?Math.sin(p.step)*amplitude:0;
-  bfcAvatar.userData.legs.forEach((leg,i)=>{leg.rotation.x=swing*(i?-1:1);});
-  bfcAvatar.userData.arms?.forEach((arm,i)=>{arm.rotation.x=-swing*(i?-1:1)*.9;});
+  const {character,fallback}=bfcAvatar.userData;
+  if(character)character.update(p,dt,!bfcInterior);
+  else{
+    fallback.scale.y+=(crouch-fallback.scale.y)*(1-Math.exp(-15*dt));
+    const amplitude=p.crouched?.20:p.speed>2.5?.66:.36;
+    const swing=p.jumpY>0?.16:p.speed>.05?Math.sin(p.step)*amplitude:0;
+    fallback.userData.legs.forEach((leg,i)=>{leg.rotation.x=swing*(i?-1:1);});
+    fallback.userData.arms.forEach((arm,i)=>{arm.rotation.x=-swing*(i?-1:1)*.9;});
+  }
   const far=bfcInterior?2.55:4.5,pitch=p.pitch??.33,reach=far*Math.cos(pitch),eye=p.crouched?.88:1.35;
   wanted.set(p.x-s*reach,y+eye+far*Math.sin(pitch),p.z-c*reach);
   if(bfcInterior){
@@ -8174,7 +8260,7 @@ function handleBfcWalkKey(code) {
   if(code==='KeyP'&&bfcInterior){openBfcProperty();return true;}
   if(bfcWalker){
     if(code==='ControlLeft'||code==='ControlRight'){bfcWalker.crouched=!bfcWalker.crouched;if(bfcWalker.crouched)bfcWalker.sprint=false;return true;}
-    if(code==='Space'){walkPad.jump=true;keys.add(code);return true;}
+    if(code==='Space'){bfcWalker.jumpQueued=true;keys.add(code);return true;}
     if(code==='KeyM'){openWorldAtlas();return true;}
     if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyZ','KeyS','KeyA','KeyQ','KeyD','ShiftLeft','ShiftRight'].includes(code)){keys.add(code);return true;}
     return true;
@@ -10316,6 +10402,7 @@ function drawAtlas(){
 function openWorldAtlas(){
  if(status!=='racing'||mode!=='explore')return;
  if(isBfcActive()){openBfcAtlas();return}
+ $('landmark-panel').hidden=true;
  status='atlas';clearControls();showTouch(false);
  $('atlas-title').textContent='Méridien · '+(2*MAP_HALF/1000)+' × '+(2*MAP_HALF/1000)+' km';
  const medalCount=Object.keys(worldProfile.medals).length;

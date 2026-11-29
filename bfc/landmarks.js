@@ -1,0 +1,160 @@
+export const LANDMARK_TYPES = {
+  bakery:['Boulangerie','#ffbf72'], tobacco:['Tabac','#ff8f87'], church:['Église ou chapelle','#d7baff'],
+  grocery:['Commerce alimentaire','#a3e8a0'], shop:['Magasin','#9dd8ff'], food:['Bar ou restaurant','#ffc4e5'],
+  fuel:['Station-service','#9be4f3'], pharmacy:['Pharmacie','#8decbd'], marketplace:['Marché','#f4dc91'],
+};
+
+const CELL = 512;
+const FACADE_RANGE = 70;
+const FACADE_LIMIT = 12;
+const gridKey = (x,z) => `${Math.floor(x/CELL)}_${Math.floor(z/CELL)}`;
+const fold = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/[^a-z0-9]+/g,' ').trim();
+const priority = {church:0,bakery:0,tobacco:0,grocery:1,fuel:1,pharmacy:1,marketplace:1};
+
+export class Landmarks {
+  constructor(places) {
+    this.cells = new Map();
+    this.places = places.map(([id,x,z,type,name,town,photo]) => {
+      const label = LANDMARK_TYPES[type][0];
+      const place = {id,x,z,type,name:name||label,town,photo,hasName:Boolean(name),label};
+      place.search = fold(`${name} ${label} ${town} ${type==='church'?'église chapelle cathédrale basilique':''}`);
+      const key=gridKey(x,z);
+      if(!this.cells.has(key))this.cells.set(key,[]);
+      this.cells.get(key).push(place);
+      return place;
+    });
+  }
+
+  nearby(x,z,radius) {
+    const result=[];
+    for(let i=Math.floor((x-radius)/CELL);i<=Math.floor((x+radius)/CELL);i++){
+      for(let j=Math.floor((z-radius)/CELL);j<=Math.floor((z+radius)/CELL);j++){
+        for(const place of this.cells.get(`${i}_${j}`)||[]){
+          if((place.x-x)**2+(place.z-z)**2<=radius**2)result.push(place);
+        }
+      }
+    }
+    return result;
+  }
+
+  search(query,type,x,z) {
+    const normalized=fold(query);
+    const words=normalized.split(' ').filter(Boolean);
+    const rank=place=>place.search.startsWith(normalized)?0:1;
+    const byDistance=place=>(place.x-x)**2+(place.z-z)**2;
+    const source=words.length||type?this.places:this.nearby(x,z,12000);
+    return source.filter(place=>(!type||place.type===type)&&words.every(word=>place.search.includes(word)))
+      .sort((a,b)=>(words.length?rank(a)-rank(b):0)||byDistance(a)-byDistance(b)).slice(0,14);
+  }
+
+  radar(ctx,player,x,z) {
+    const cells=new Set();
+    const distance=place=>(place.x-player.x)**2+(place.z-player.z)**2;
+    const ordered=this.nearby(player.x,player.z,620).sort((a,b)=>(priority[a.type]??2)-(priority[b.type]??2)||distance(a)-distance(b));
+    for(const place of ordered){
+      const px=x(place.x),pz=z(place.z);
+      if(px<3||px>177||pz<3||pz>117)continue;
+      const cell=`${Math.round(px/12)}_${Math.round(pz/12)}`;
+      if(cells.has(cell))continue;
+      cells.add(cell);
+      ctx.fillStyle=LANDMARK_TYPES[place.type][1];ctx.strokeStyle='#141e22';ctx.lineWidth=1.25;
+      ctx.beginPath();ctx.arc(px,pz,2.8,0,Math.PI*2);ctx.fill();ctx.stroke();
+      if(cells.size===14)break;
+    }
+  }
+}
+
+function facade(place,region) {
+  const road=region.nearest(place.x,place.z,52,true).point;
+  if(!road)return null;
+  let best=null;
+  for(const building of region.nearbyBuildings(place.x,place.z,18)){
+    if(building.customExterior||building.type===6||building.h<2.3)continue;
+    const {polygon,rings}=building;
+    const limit=rings[1]??polygon.length/2;
+    let inside=false, gap=Infinity, face=null;
+    for(let i=0,j=limit-1;i<limit;j=i++){
+      const ax=building.x+polygon[2*j],az=building.z+polygon[2*j+1];
+      const bx=building.x+polygon[2*i],bz=building.z+polygon[2*i+1];
+      const dx=bx-ax,dz=bz-az,length=Math.hypot(dx,dz);
+      if(length<.01)continue;
+      if((az>place.z)!==(bz>place.z)&&place.x<(place.z-az)*dx/dz+ax)inside=!inside;
+      const t=((place.x-ax)*dx+(place.z-az)*dz)/(length*length);
+      const nearest=Math.min(1,Math.max(0,t));
+      gap=Math.min(gap,Math.hypot(ax+dx*nearest-place.x,az+dz*nearest-place.z));
+      if(length<2.4)continue;
+      const width=Math.min(4.4,length*.76), margin=width/(2*length);
+      const along=Math.min(1-margin,Math.max(margin,t));
+      const x=ax+dx*along,z=az+dz*along;
+      let nx=dz/length,nz=-dx/length;
+      if(nx*(x-building.x)+nz*(z-building.z)<0){nx=-nx;nz=-nz;}
+      const toRoad=Math.hypot(road.x-x,road.z-z);
+      if(toRoad<1||(nx*(road.x-x)+nz*(road.z-z))/toRoad<.24)continue;
+      const score=Math.hypot(x-place.x,z-place.z)+toRoad*.24;
+      if(!face||score<face.score)face={building,x,z,nx,nz,width,score};
+    }
+    if(face&&(inside||gap<=2.5)){
+      face.score+=(inside?0:12)+gap*.35;
+      if(!best||face.score<best.score)best=face;
+    }
+  }
+  return best;
+}
+
+export class LandmarkSigns {
+  constructor(THREE,scene,region) {
+    Object.assign(this,{THREE,scene,region,active:new Map()});
+    this.geometry=new THREE.PlaneGeometry(1,1);
+  }
+
+  update(x,z) {
+    if(!this.region.landmarks)return;
+    const key=`${Math.floor(x/20)}_${Math.floor(z/20)}_${this.region.buildingRevision}`;
+    if(key===this.key)return;
+    this.key=key;
+    const distance=place=>(place.x-x)**2+(place.z-z)**2;
+    const nearby=this.region.landmarks.nearby(x,z,FACADE_RANGE)
+      .filter(place=>place.hasName&&place.type!=='church'&&place.type!=='marketplace')
+      .sort((a,b)=>distance(a)-distance(b));
+    const keep=new Set();
+    for(const place of nearby){
+      const base=facade(place,this.region);
+      if(!base)continue;
+      keep.add(place.id);
+      const old=this.active.get(place.id);
+      if(old&&old.userData.building===base.building)continue;
+      if(old)this.remove(place.id,old);
+      this.add(place,base);
+      if(keep.size===FACADE_LIMIT)break;
+    }
+    for(const [id,mesh] of this.active)if(!keep.has(id))this.remove(id,mesh);
+  }
+
+  remove(id,mesh) {
+    mesh.removeFromParent();
+    mesh.material.map.dispose();
+    mesh.material.dispose();
+    this.active.delete(id);
+  }
+
+  add(place,face) {
+    const {THREE,region}=this,{building,x,z,nx,nz,width}=face;
+    const canvas=document.createElement('canvas');canvas.width=512;canvas.height=112;
+    const ctx=canvas.getContext('2d');
+    // The geographic scene is mirrored by the display canvas.
+    ctx.translate(canvas.width,0);ctx.scale(-1,1);
+    const color=LANDMARK_TYPES[place.type][1];
+    ctx.fillStyle='#222624';ctx.fillRect(0,0,512,112);
+    ctx.fillStyle=color;ctx.fillRect(0,0,512,7);
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.font='bold 49px system-ui';ctx.fillText(place.name,256,55,474);
+    ctx.font='18px system-ui';ctx.fillStyle='#f2e9da';ctx.fillText(place.label.toUpperCase(),256,91,470);
+    const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;
+    const mesh=new THREE.Mesh(this.geometry,new THREE.MeshStandardMaterial({map:texture,roughness:.75}));
+    mesh.name=`Enseigne · ${place.name}`;mesh.userData.building=building;
+    const y=Math.min(region.height(x,z)+2.85,building.y+building.h-.5);
+    mesh.position.set(x+nx*.065,y,z+nz*.065);mesh.rotation.y=Math.atan2(nx,nz);
+    mesh.scale.set(width,Math.min(.65,width*.22),1);
+    this.scene.add(mesh);this.active.set(place.id,mesh);
+  }
+}

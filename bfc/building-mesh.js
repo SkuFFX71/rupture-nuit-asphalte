@@ -4,6 +4,8 @@ const WALLS = [[.57,.48,.38],[.63,.63,.57],[.53,.57,.58],[.47,.52,.53],[.50,.54,
   [.64,.56,.45],[.58,.61,.54],[.43,.50,.55],[.56,.48,.38],[.60,.48,.45]];
 const HOUSING=[[.57,.48,.38],[.66,.59,.46],[.50,.48,.43],[.55,.42,.31],[.62,.55,.49],[.49,.33,.25]];
 const ROOFS=[[.33,.17,.11],[.23,.23,.22],[.37,.22,.16],[.26,.15,.10],[.31,.22,.17]];
+// IGN LiDAR HD footprint and spire peak. The belfry section follows the Commons reference photographs.
+const SAINT_MARTIN={id:'159850797056',x:3146.35,z:-39954.1,yaw:-.15,peak:15.35};
 
 function inferredRoofRise(building) {
   const {polygon,type,h,rings}=building;
@@ -61,6 +63,11 @@ export function unpackBuildings(raw, cfg, x0, z0, height, profiles) {
       building.h=base+peak-building.y;
       building.roofBase=base;
       building.roofProfile=profile;
+      if(id===SAINT_MARTIN.id){
+        const {x,z,peak}=SAINT_MARTIN;
+        building.belfry={...SAINT_MARTIN,ground:height(x-x0,z-z0)};
+        building.h=Math.max(building.h,building.belfry.ground+peak-building.y);
+      }
     }
     building.roofRise=profile?0:roof||inferredRoofRise(building);
     buildings.push(building);
@@ -121,20 +128,48 @@ export function buildingMesh(buildings, x0, z0, simplified=false) {
     const wallColor=paint.map(channel=>channel*tone);
     if(b.roofProfile){
       const [,coordinates,faces,walls]=b.roofProfile, top=[];
+      const tower=b.belfry;
+      const tx=tower?tower.x-x0:0,tz=tower?tower.z-z0:0;
+      const stone=tower?[.68,.66,.58]:wallColor;
+      const tiles=tower?[.25,.19,.15]:roofColor;
+      if(tower)wallStyle=1;
       for(let i=0;i<coordinates.length;i+=3){
-        top.push([x+coordinates[i]*.001,b.roofBase+coordinates[i+2]*.01,z+coordinates[i+1]*.001]);
+        const px=x+coordinates[i]*.001,pz=z+coordinates[i+1]*.001;
+        let y=b.roofBase+coordinates[i+2]*.01;
+        if(tower&&Math.hypot(px-tx,pz-tz)<3.8)y=Math.min(y,tower.ground+9.25);
+        top.push([px,y,pz]);
       }
       for(let i=0;i<faces.length;i+=3){
         const a=top[faces[i]],c=top[faces[i+1]],d=top[faces[i+2]];
-        triangle(a,c,d,roofColor,true);
+        triangle(a,c,d,tiles,true);
       }
       for(let i=0;i<walls.length;i+=2){
         const e=top[walls[i]],c=top[walls[i+1]],a=point(e[0],e[2],b.y),d=point(c[0],c[2],b.y);
         const dx=c[0]-e[0],dz=c[2]-e[2],length=Math.hypot(dx,dz);
         const ue=((e[0]-x)*dx+(e[2]-z)*dz)/(length*3.5),uc=ue+length/3.5;
         const vc=(c[1]-b.y)/3.1,ve=(e[1]-b.y)/3.1;
-        triangle(a,c,e,wallColor,false,[ue,0],[uc,vc],[ue,ve]);
-        triangle(a,d,c,wallColor,false,[ue,0],[uc,0],[uc,vc]);
+        triangle(a,c,e,stone,false,[ue,0],[uc,vc],[ue,ve]);
+        triangle(a,d,c,stone,false,[ue,0],[uc,0],[uc,vc]);
+      }
+      if(tower){
+        const cos=Math.cos(tower.yaw),sin=Math.sin(tower.yaw);
+        const ring=(half,y)=>[[-half,-half],[half,-half],[half,half],[-half,half]].map(([lx,lz])=>
+          [tx+lx*cos-lz*sin,tower.ground+y,tz+lx*sin+lz*cos]);
+        function mantle(lower,upper,color,roof=false){
+          for(let i=0;i<4;i++){
+            const j=(i+1)%4;
+            triangle(lower[i],upper[i],upper[j],color,roof,[0,0],[0,1],[1,1]);
+            triangle(lower[i],upper[j],lower[j],color,roof,[0,0],[1,1],[1,0]);
+          }
+        }
+        wallStyle=0;
+        mantle(ring(1.55,7.9),ring(1.55,10.95),[.11,.095,.075]);
+        if(!simplified){
+          for(let y=9.05;y<=10.88;y+=.25)mantle(ring(1.59,y),ring(1.60,y+.10),[.25,.21,.16]);
+        }
+        mantle(ring(1.80,10.98),ring(1.18,11.85),tiles,true);
+        const crown=ring(1.18,11.85),peak=[tx,tower.ground+tower.peak,tz];
+        for(let i=0;i<4;i++)triangle(crown[i],peak,crown[(i+1)%4],tiles,true);
       }
       continue;
     }

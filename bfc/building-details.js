@@ -225,7 +225,7 @@ export class RegionBuildingDetails {
     if(this.ix===ix&&this.iz===iz&&this.revision===revision)return;
     this.ix=ix;this.iz=iz;this.revision=revision;
     for(const mesh of Object.values(this.batches))mesh.count=0;
-    const nearby=this.region.nearbyBuildings(x,z,DETAIL_DISTANCE).filter(b=>!b.customExterior&&b.w>=2.8&&b.d>=2.8&&b.h>=2.4);
+    const nearby=this.region.nearbyBuildings(x,z,DETAIL_DISTANCE).filter(b=>!b.customExterior&&!b.belfry&&b.w>=2.8&&b.d>=2.8&&b.h>=2.4);
     const distance=b=>Math.hypot(Math.max(0,Math.abs(x-b.x)-b.w*.5),Math.max(0,Math.abs(z-b.z)-b.d*.5));
     const chosen=nearby.map(b=>({b,distance:distance(b)})).filter(entry=>entry.distance<DETAIL_DISTANCE)
       .sort((a,b)=>a.distance-b.distance).slice(0,CANDIDATE_LIMIT);

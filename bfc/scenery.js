@@ -1,4 +1,4 @@
-import { buildingMesh } from './building-mesh.js?v=0.5.18-region';
+import { buildingMesh } from './building-mesh.js?v=0.5.19-landmarks';
 import { TRUNK_RADIUS, TRUNK_HEIGHT, TRUNK_CENTER, TRUNK_TOP_RADIUS, TRUNK_SIDES } from './forest.js?v=0.5.10';
 import { deckCollider } from './bridge-decks.js?v=0.5.15-bridge';
 

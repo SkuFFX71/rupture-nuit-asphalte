@@ -1,13 +1,14 @@
 import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.18-region';
-import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=0.5.18-region';
+import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=0.5.19-landmarks';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.10';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
-import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.18-region';
+import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.19-landmarks';
 import { renderedHeight, zebraMesh } from './roadkit-layout.js?v=0.5.15-rc1';
 import { RoadKitModels } from './roadkit-models.js?v=0.5.17-boullerand';
 import { bridgeOffset } from './bridge-decks.js?v=0.5.15-bridge';
 import { RegionHedges } from './hedges.js?v=0.5.18-region';
+import { Landmarks, LandmarkSigns, LANDMARK_TYPES } from './landmarks.js?v=1';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
@@ -136,6 +137,13 @@ export class Region {
       if (!response.ok) throw new Error('Aperçu régional indisponible.');
       return response.arrayBuffer();
     }).then(bytes => {region.overview = new DataView(bytes);}).catch(error => console.warn(error));
+    region.landmarksTask=fetch(new URL('data/landmarks.json.gz?v=1',base)).then(response=>{
+      if(!response.ok)throw Error('Catalogue des repères indisponible.');
+      return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
+    }).then(data=>{
+      if(data.version!==1)throw Error('Format de catalogue inconnu.');
+      return region.landmarks=new Landmarks(data.places);
+    }).catch(error=>{console.warn(error.message);return null;});
     return region;
   }
 
@@ -158,7 +166,7 @@ export class Region {
     this.hedgeRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.18-region', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.19-landmarks', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -194,6 +202,7 @@ export class Region {
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:THREE.DoubleSide});
     this.buildingMaterial=regionalBuildingMaterial(THREE);
     this.buildingView=new RegionBuildingDetails(THREE,scene,this);
+    this.landmarkSigns=new LandmarkSigns(THREE,scene,this);
     for (const tile of this.tiles.values()) this.draw(tile);
   }
 
@@ -392,6 +401,7 @@ export class Region {
     this.forestView?.update(x,z);
     this.cropView?.update(x,z);
     this.buildingView?.update(x,z);
+    this.landmarkSigns?.update(x,z);
     this.hedgeView?.update(x,z);
     const buildingFocus=id(Math.floor(x/120),Math.floor(z/120));
     if(force||buildingFocus!==this.buildingFocus){
@@ -599,9 +609,10 @@ export class Region {
       ctx.stroke();
     }
     ctx.restore();
+    this.landmarks?.radar(ctx,player,x,y);
   }
 
-  atlas(canvas, player, home) {
+  atlas(canvas, player, home, landmark) {
     const ctx = canvas.getContext('2d'), {width, height} = canvas;
     const seeNeighbors=Boolean(this.tiles.get(id(Math.floor(player.x/this.size),Math.floor(player.z/this.size)))?.remote);
     if(seeNeighbors!==this.atlasNeighbors){this.overviewLayer=null;this.atlasNeighbors=seeNeighbors;}
@@ -663,6 +674,16 @@ export class Region {
       ctx.fillStyle='#ffc577';ctx.fillRect(x(home.x)-3,z(home.z)-3,7,7);
       ctx.strokeStyle='#202920';ctx.lineWidth=3;ctx.strokeText('Mon repère',x(home.x)+6,z(home.z)+15);
       ctx.fillText('Mon repère',x(home.x)+6,z(home.z)+15);
+    }
+    if(landmark){
+      const px=x(landmark.x),pz=z(landmark.z);
+      ctx.fillStyle=LANDMARK_TYPES[landmark.type][1];ctx.strokeStyle='#141e22';ctx.lineWidth=3;
+      ctx.beginPath();ctx.arc(px,pz,5,0,Math.PI*2);ctx.stroke();ctx.fill();
+      ctx.textAlign=px>width/2?'right':'left';
+      const labelX=px+(px>width/2?-9:9);
+      ctx.strokeText(landmark.name,labelX,pz+16,width/2-20);
+      ctx.fillText(landmark.name,labelX,pz+16,width/2-20);
+      ctx.textAlign='start';
     }
     ctx.fillStyle='#57e8e5';ctx.beginPath();ctx.arc(x(player.x),z(player.z),5,0,Math.PI*2);ctx.fill();
     ctx.fillStyle='#b9cac3';ctx.fillText('N ↑',width-38,24);
