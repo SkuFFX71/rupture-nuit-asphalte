@@ -37,22 +37,44 @@ assert(car.wheels.every(w=>Number.isFinite(w.slip)&&Number.isFinite(w.slipAngle)
 console.log('Reset and powered steering smoke test passed.');
 car.dispose();
 
-function stopFrom100(surface) {
-  const braking=new P.Vehicle(R,cfg,{height:()=>0,surface:()=>surface});
+function brakingRun(config, surface, kmh, steer=0) {
+  const braking=new P.Vehicle(R,config,{height:()=>0,surface:()=>surface});
   for(let tick=0;tick<120;tick++)braking.step(input);
-  const speed=100/3.6;
+  const speed=kmh/3.6, gear=kmh<=100?3:4;
   braking.body.setLinvel(P.v(0,0,speed),true);
   for(const wheel of braking.wheels)wheel.omega=speed/wheel.radius;
-  const origin=braking.body.translation().z;
-  for(let tick=0;tick<120*8&&braking.body.linvel().z>.25;tick++)braking.step({...input,brake:1});
-  const distance=braking.body.translation().z-origin;
-  assert(Math.abs(braking.body.linvel().z)<.25,'The service brake must stop the car');
+  braking.transmission.gear=gear;
+  braking.engine.omega=braking.wheels[2].omega*config.transmission.forwardRatios[gear-1]*config.transmission.finalDrive;
+  const origin=braking.body.translation();
+  let distance=0, maxSideslip=0, position=origin;
+  const brakingInput={...input,brake:1,steer};
+  for(let tick=0;tick<120*10;tick++){
+    braking.step(brakingInput);
+    const after=braking.body.translation();
+    distance+=Math.hypot(after.x-position.x,after.z-position.z);
+    position=after;
+    const velocity=braking.body.linvel(), horizontalSpeed=Math.hypot(velocity.x,velocity.z);
+    if(horizontalSpeed<.25)break;
+    if(horizontalSpeed>5){
+      const heading=P.rotate(braking.body.rotation(),P.v(0,0,1));
+      const angle=Math.atan2(velocity.x*heading.z-velocity.z*heading.x,velocity.x*heading.x+velocity.z*heading.z);
+      maxSideslip=Math.max(maxSideslip,Math.abs(angle));
+    }
+  }
+  const velocity=braking.body.linvel();
+  assert(Math.hypot(velocity.x,velocity.z)<.25,'The service brake must stop the car');
   assert.equal(braking.damage.front,0);
   braking.dispose();
-  return distance;
+  return {distance, lateral:position.x-origin.x, maxSideslip};
 }
 
-const dry=stopFrom100('asphalt'),wet=stopFrom100('wet');
-assert(dry>=34&&dry<39,`Dry stopping distance was ${dry.toFixed(2)} m`);
-assert(wet>dry+8&&wet<56,`Wet stopping distance was ${wet.toFixed(2)} m`);
-console.log(`100–0 km/h: ${dry.toFixed(1)} m dry and ${wet.toFixed(1)} m wet.`);
+const dry=brakingRun(cfg,'asphalt',100), wet=brakingRun(cfg,'wet',100), grass=brakingRun(cfg,'grass',100);
+const fast=brakingRun(cfg,'asphalt',160), turning=brakingRun(cfg,'asphalt',100,.15);
+console.log(`100–0 km/h: ${dry.distance.toFixed(1)} m dry, ${wet.distance.toFixed(1)} m wet, ${grass.distance.toFixed(1)} m grass.`);
+console.log(`160–0 km/h: ${fast.distance.toFixed(1)} m dry. Braking while steering: ${(turning.maxSideslip*180/Math.PI).toFixed(1)}° maximum sideslip.`);
+assert(dry.distance>=29&&dry.distance<35,`Dry stopping distance was ${dry.distance.toFixed(2)} m`);
+assert(fast.distance>=70&&fast.distance<90,`160 km/h stopping distance was ${fast.distance.toFixed(2)} m`);
+assert(wet.distance>dry.distance+8&&wet.distance<55,`Wet stopping distance was ${wet.distance.toFixed(2)} m`);
+assert(grass.distance>wet.distance+5,`Grass stopping distance was ${grass.distance.toFixed(2)} m`);
+assert(Math.abs(dry.lateral)<.1&&Math.abs(fast.lateral)<.1,'Straight braking must hold a line');
+assert(Math.abs(turning.lateral)>.5&&turning.maxSideslip<.2,'The car must follow steering under braking without spinning');

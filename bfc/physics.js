@@ -142,6 +142,8 @@
     },
     step(car, input, dt) {
       const body = car.body, cfg = car.config.tires, inertia = car.config.wheel.inertia;
+      const brakes = car.config.brakes;
+      const brakingGripBlend = clamp((input.brake || 0) / (brakes?.fullGripPedal ?? 1), 0, 1);
       const orientation = body.rotation();
       const center = body.worldCom(), velocity = body.linvel(), angular = body.angvel();
       for (const wheel of car.wheels) {
@@ -175,11 +177,15 @@
             const slide = clamp((Math.abs(slipRatio(omega)) - cfg.combinedSlideStart) / (cfg.combinedSlideFull - cfg.combinedSlideStart), 0, 1);
             return sideDemand * (1 - Math.min(cfg.combinedSlideLoss, car.config.driftAssist ? .24 : .40) * slide);
           };
+          const service = wheel.serviceBrake || 0;
+          const serviceGrip = service > 0 && (wheel.front || !input.handbrake)
+            ? 1 + ((brakes?.brakingGrip?.[kind] ?? 1) - 1) * brakingGripBlend
+            : 1;
           const force = omega => {
             const x = rawX(omega);
-            return maxX * x / Math.max(1, Math.hypot(x, rawY(omega)));
+            const gripScale = x * longitudinal < 0 ? serviceGrip : 1;
+            return maxX * gripScale * x / Math.max(1, Math.hypot(x, rawY(omega)));
           };
-          const brakes=car.config.brakes, service=wheel.serviceBrake||0;
           let brake=wheel.brake;
           if((input.abs??brakes?.abs)&&service>0&&Math.abs(longitudinal)>brakes.absMinSpeed&&
             (wheel.front||!input.handbrake)){
@@ -318,11 +324,12 @@
     },
     step(car, input, dt) {
       const cfg = car.config.brakes, pedal = clamp(input.brake || 0, 0, 1);
+      const serviceTorque = cfg.maxTorque * pedal * (1 + ((cfg.serviceBoost ?? 1) - 1) * pedal);
       for (const wheel of car.wheels) {
         wheel.absPressure=1;
         const fade = 1 - cfg.maximumFade * clamp((wheel.brakeTemperature - cfg.fadeFrom) / (cfg.fadeTo - cfg.fadeFrom), 0, 1);
         const bias = wheel.front ? cfg.frontBias : 1 - cfg.frontBias;
-        const service = pedal * cfg.maxTorque * bias * .5 * fade;
+        const service = serviceTorque * bias * .5 * fade;
         wheel.serviceBrake=service;
         wheel.brake = service + (!wheel.front && input.handbrake ? cfg.handbrakeTorquePerRearWheel : 0);
       }
