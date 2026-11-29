@@ -1,14 +1,17 @@
-import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.17-boullerand';
+import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.18-region';
+import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=0.5.18-region';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.10';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
-import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.15-bridge';
+import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.18-region';
 import { renderedHeight, zebraMesh } from './roadkit-layout.js?v=0.5.15-rc1';
 import { RoadKitModels } from './roadkit-models.js?v=0.5.17-boullerand';
 import { bridgeOffset } from './bridge-decks.js?v=0.5.15-bridge';
+import { RegionHedges } from './hedges.js?v=0.5.18-region';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
+const BUILDING_RANGE=2600;
 
 function geometry(THREE, data) {
   const result = new THREE.BufferGeometry();
@@ -114,9 +117,9 @@ function roadMaterial(THREE, roadTexture) {
 export class Region {
   static async create(base) {
     const region = new Region(base, await MapGen.generate(base));
-    const files = ['roadside/manifest.json','buildings/manifest.json?v=0.5.17-boullerand','neighbor-regions.json','forest/manifest.json',
-      'roofs/manifest.json?v=0.5.13','communes-detail.json?v=0.5.12','roadkit/manifest.json?v=0.5.15-bridge','traffic/manifest.json?v=1','bridges/manifest.json?v=1','parcels/manifest.json?v=1'];
-    const [roadside,buildings,neighbors,forest,roofs,communes,roadKit,traffic,bridges,parcels] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
+    const files = ['roadside/manifest.json','buildings/manifest.json?v=0.5.17-boullerand','neighbor-regions.json','forest/manifest.json?v=0.5.18-region',
+      'roofs/manifest.json?v=0.5.13','communes-detail.json?v=0.5.12','roadkit/manifest.json?v=0.5.15-bridge','traffic/manifest.json?v=1','bridges/manifest.json?v=1','parcels/manifest.json?v=1','hedges/manifest.json'];
+    const [roadside,buildings,neighbors,forest,roofs,communes,roadKit,traffic,bridges,parcels,hedges] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
       .then(response=>response.ok?response.json():null).catch(()=>null)));
     region.roadsideConfig = roadside;
     region.buildingsConfig = buildings;
@@ -126,6 +129,7 @@ export class Region {
     region.roadKitConfig=roadKit;
     region.trafficConfig=traffic;
     region.bridgeConfig=bridges;
+    region.hedgeConfig=hedges;
     if(parcels?.version===1)region.parcelConfig=parcels;
     if(forest?.side*forest?.cell===region.size)region.forestConfig=forest;
     region.overviewTask = fetch(new URL('data/overview.bin', base)).then(response => {
@@ -137,6 +141,7 @@ export class Region {
 
   constructor(base, manifest) {
     this.config = manifest;
+    this.osmWaterTiles = new Set(manifest.osmWaterTiles||[]);
     this.size = manifest.tileSize;
     this.base = base;
     this.tiles = new Map();
@@ -149,9 +154,11 @@ export class Region {
     this.scene = null;
     this.hasError = false;
     this.sceneryRevision = 0;
+    this.buildingRevision = 0;
+    this.hedgeRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.17-boullerand', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.18-region', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -174,6 +181,7 @@ export class Region {
     this.terrainMaterial = new THREE.MeshStandardMaterial({map: terrainTexture, vertexColors: true, roughness: .99});
     if(this.forestConfig)this.forestView = new RegionForest(THREE,scene,this);
     if(this.parcelConfig)this.cropView = new RegionCrops(THREE,scene,this);
+    if(this.hedgeConfig)this.hedgeView=new RegionHedges(THREE,scene,this);
     this.roadMaterial = roadMaterial(THREE, asphaltTexture);
     this.bridgeMaterial=new THREE.MeshStandardMaterial({color:0xa5a29a,roughness:.88,side:THREE.DoubleSide});
     if((this.roadKitConfig||this.trafficConfig)&&roadKitLoader){
@@ -184,15 +192,8 @@ export class Region {
     }
     this.waterMaterial = new THREE.MeshStandardMaterial({color:0x406c76,roughness:.34,metalness:.17,
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:THREE.DoubleSide});
-    this.buildingMaterial = new THREE.MeshStandardMaterial({map:terrainTexture,vertexColors:true,roughness:.88,side:THREE.DoubleSide});
-    this.buildingMaterial.onBeforeCompile = shader => {
-      shader.vertexShader='attribute float facadeWall; varying float wall;\n'+shader.vertexShader;
-      shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nwall=facadeWall;');
-      shader.fragmentShader='varying float wall;\n'+shader.fragmentShader;
-      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-        float frame = step(0.19, fract(vMapUv.x))*step(fract(vMapUv.x),0.79)*step(0.22,fract(vMapUv.y))*step(fract(vMapUv.y),.72);
-        diffuseColor.rgb *= 1.0-.64*frame*wall;`);
-    };
+    this.buildingMaterial=regionalBuildingMaterial(THREE);
+    this.buildingView=new RegionBuildingDetails(THREE,scene,this);
     for (const tile of this.tiles.values()) this.draw(tile);
   }
 
@@ -213,9 +214,11 @@ export class Region {
       const buildingConfig = lod <= 2 && this.buildingsConfig?.tiles[tileId] ? {pad:this.buildingsConfig.pad,scale:this.buildingsConfig.scale,
         models:this.buildingsConfig.models?.[tileId]} : null;
       const hasRoadside=lod<=2&&Boolean(this.roadsideConfig?.tiles[tileId]);
+      const hasHedges=lod<=2&&Boolean(this.hedgeConfig?.tiles[tileId]);
       const forestSide=this.forestConfig?.tiles[tileId]?this.forestConfig.side:0;
       const revised=this.config.refinedTiles?.includes(tileId);
       const hasWater=Boolean(this.config.waterTiles?.[tileId]);
+      const osmWater=this.osmWaterTiles.has(tileId);
       const hasRoofs=Boolean(buildingConfig&&this.roofConfig?.tiles[tileId]);
       const hasRoadKit=Boolean(this.roadKitConfig?.sizes[tileId]);
       const hasTraffic=lod<=2&&Boolean(this.trafficConfig?.tiles[tileId]);
@@ -223,11 +226,15 @@ export class Region {
       const ground=this.config.localGround?.[tileId];
       const parcels=this.parcelConfig?.tiles[tileId];
       const parcelTile=parcels&&{...parcels,cell:this.parcelConfig.cell};
-      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary,revised,hasWater,hasRoofs,hasRoadKit,hasTraffic,hasBridges,parcelTile,localGround:Boolean(ground),localRelief:ground?.relief});
+      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,hasHedges,forestSide,remote,outside,boundary,revised,hasWater,osmWater,hasRoofs,hasRoadKit,hasTraffic,hasBridges,parcelTile,localGround:Boolean(ground?.asset),localRelief:ground?.relief});
     }).then(data => {
       if (this.targets && !this.targets.has(tileId) && !this.pins.has(tileId)) return null;
       const tile = {x, z, lod, originX: x * this.size, originZ: z * this.size, ...data};
       tile.roadIndex = makeRoadIndex(data.roads, this.config);
+      if(tile.buildings.length){
+        tile.buildingIndex=indexBuildings(tile.buildings);
+        this.buildingRevision++;
+      }
       if(tile.bridges){
         tile.deckIndex=new Map(tile.bridges.spans.map(span=>{
           span.originX=tile.originX;
@@ -251,12 +258,12 @@ export class Region {
       forestGroundMaterial(THREE,this.terrainMaterial,tile.forest,this.forestConfig.side,this.size) : this.terrainMaterial;
     if(tile.parcels&&tile.terrain?.indices.length)terrainMaterial=parcelGroundMaterial(THREE,terrainMaterial,tile.parcels,this.parcelConfig);
     const ground=this.config.localGround?.[id(tile.x,tile.z)];
-    if(ground&&tile.lod<=2&&tile.terrain?.indices.length)terrainMaterial=localGroundMaterial(THREE,terrainMaterial,this.terrainMaterial,this.base,ground);
+    if(ground?.asset&&tile.lod<=2&&tile.terrain?.indices.length)terrainMaterial=localGroundMaterial(THREE,terrainMaterial,this.terrainMaterial,this.base,ground);
     for (const [layer, material] of [[tile.terrain,terrainMaterial],[tile.water,this.waterMaterial],[tile.road,this.roadMaterial],
-      [tile.bridges?.asphalt,this.roadMaterial],[tile.buildingsMesh,this.buildingMaterial]]) {
+      [tile.bridges?.asphalt,this.roadMaterial]]) {
       if (!layer?.indices.length) continue;
       const mesh = new THREE.Mesh(geometry(THREE, layer), material);
-      if(layer===tile.water)mesh.name='Surfaces en eau IGN';
+      if(layer===tile.water)mesh.name=this.osmWaterTiles.has(id(tile.x,tile.z))?'Surfaces en eau OpenStreetMap':'Surfaces en eau IGN';
       if(layer===tile.bridges?.asphalt)mesh.name='Chaussées sur ouvrage';
       mesh.position.set(tile.originX, 0, tile.originZ);
       mesh.matrixAutoUpdate = false;
@@ -264,6 +271,19 @@ export class Region {
       scene.add(mesh);
       tile.meshes.push(mesh);
     }
+    tile.buildingViews=[];
+    for(const part of tile.buildingParts){
+      if(!part.geometry.indices.length)continue;
+      const mesh=new THREE.Mesh(geometry(THREE,part.geometry),this.buildingMaterial);
+      mesh.name='Volumes bâtis régionaux';
+      mesh.position.set(tile.originX,0,tile.originZ);
+      mesh.matrixAutoUpdate=false;
+      mesh.updateMatrix();
+      scene.add(mesh);
+      tile.meshes.push(mesh);
+      tile.buildingViews.push({x:part.x,z:part.z,mesh});
+    }
+    if(this.focusPosition)this.cullBuildings(tile,...this.focusPosition);
     tile.detailedRoots=[];
     for(const detail of tile.buildingDetails || []){
       const fallback=new THREE.Mesh(geometry(THREE,detail.geometry),this.buildingMaterial);
@@ -331,15 +351,23 @@ export class Region {
       }
       this.addRoadKitModels(tile);
     }
+    if(tile.hedges.length){
+      tile.hedgeIndex=indexRoadside(tile.hedges,tile.originX,tile.originZ);
+      this.hedgeRevision++;
+      this.sceneryRevision++;
+    }
+    tile.hedges=null;
     if(tile.roadsideIndex||tile.buildings.length||tile.bridges)this.sceneryRevision++;
-    tile.terrain = tile.road = tile.buildingsMesh = tile.water = null;
+    tile.terrain = tile.road = tile.buildingParts = tile.water = null;
     if(tile.bridges)tile.bridges.asphalt=tile.bridges.frame=tile.bridges.faces=null;
   }
 
   remove(tile) {
     this.roadKitView?.remove(tile);
     for(const root of tile.detailedRoots || [])disposeBuildingModel(root);
-    if(tile.roadsideIndex||tile.buildings.length)this.sceneryRevision++;
+    if(tile.buildingIndex)this.buildingRevision++;
+    if(tile.hedgeIndex)this.hedgeRevision++;
+    if(tile.roadsideIndex||tile.hedgeIndex||tile.buildings.length)this.sceneryRevision++;
     for (const mesh of tile.meshes || []) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
@@ -363,6 +391,13 @@ export class Region {
     this.roadKitView?.update(x,z);
     this.forestView?.update(x,z);
     this.cropView?.update(x,z);
+    this.buildingView?.update(x,z);
+    this.hedgeView?.update(x,z);
+    const buildingFocus=id(Math.floor(x/120),Math.floor(z/120));
+    if(force||buildingFocus!==this.buildingFocus){
+      this.buildingFocus=buildingFocus;
+      for(const tile of this.tiles.values())this.cullBuildings(tile,x,z);
+    }
     const i = Math.floor(x / this.size), j = Math.floor(z / this.size);
     const within = (position, cell) => position - cell * this.size < 1600 ? -1 : (cell + 1) * this.size - position < 1600 ? 1 : 0;
     const edgeX = within(x, i), edgeZ = within(z, j);
@@ -385,6 +420,12 @@ export class Region {
       if (this.targets.has(tileId) || this.pins.has(tileId)) continue;
       this.remove(tile);
       this.tiles.delete(tileId);
+    }
+  }
+
+  cullBuildings(tile,x,z) {
+    for(const part of tile.buildingViews||[]){
+      part.mesh.visible=(part.x-x)**2+(part.z-z)**2<=BUILDING_RANGE**2;
     }
   }
 
@@ -449,20 +490,26 @@ export class Region {
     const border=160;
     for(let j=Math.floor((z-radius-border)/this.size);j<=Math.floor((z+radius+border)/this.size);j++){
       for(let i=Math.floor((x-radius-border)/this.size);i<=Math.floor((x+radius+border)/this.size);i++){
-        for(const b of this.tiles.get(id(i,j))?.buildings||[]){
-          if(Math.abs(x-b.x)<=radius+b.w*.5&&Math.abs(z-b.z)<=radius+b.d*.5) result.push(b);
-        }
+        queryBuildings(this.tiles.get(id(i,j))?.buildingIndex,x,z,radius,result);
       }
     }
     return result;
   }
 
   nearbyRoadside(x,z,radius) {
+    return this.nearbyIndexedRoadside('roadsideIndex',x,z,radius).concat(this.nearbyHedges(x,z,radius));
+  }
+
+  nearbyHedges(x,z,radius) {
+    return this.nearbyIndexedRoadside('hedgeIndex',x,z,radius);
+  }
+
+  nearbyIndexedRoadside(layer,x,z,radius) {
     const result=[];
     const margin=radius+8;
     for(let j=Math.floor((z-margin)/this.size);j<=Math.floor((z+margin)/this.size);j++){
       for(let i=Math.floor((x-margin)/this.size);i<=Math.floor((x+margin)/this.size);i++){
-        const index=this.tiles.get(id(i,j))?.roadsideIndex;
+        const index=this.tiles.get(id(i,j))?.[layer];
         if(index)queryRoadside(index,x,z,radius,result);
       }
     }

@@ -2,6 +2,24 @@ import earcut from './vendor/earcut.js';
 
 const WALLS = [[.57,.48,.38],[.63,.63,.57],[.53,.57,.58],[.47,.52,.53],[.50,.54,.55],
   [.64,.56,.45],[.58,.61,.54],[.43,.50,.55],[.56,.48,.38],[.60,.48,.45]];
+const HOUSING=[[.57,.48,.38],[.66,.59,.46],[.50,.48,.43],[.55,.42,.31],[.62,.55,.49],[.49,.33,.25]];
+const ROOFS=[[.33,.17,.11],[.23,.23,.22],[.37,.22,.16],[.26,.15,.10],[.31,.22,.17]];
+
+function inferredRoofRise(building) {
+  const {polygon,type,h,rings}=building;
+  if(type>1||rings.length!==1||polygon.length!==8||h<3||h>15)return 0;
+  const lengths=[];
+  for(let i=0;i<8;i+=2){
+    const j=(i+2)%8,k=(i+4)%8;
+    const x=polygon[j]-polygon[i],z=polygon[j+1]-polygon[i+1];
+    const u=polygon[k]-polygon[j],v=polygon[k+1]-polygon[j+1];
+    const length=Math.hypot(x,z),next=Math.hypot(u,v);
+    if(length<3||Math.abs(x*u+z*v)>.23*length*next)return 0;
+    lengths.push(length);
+  }
+  const short=Math.min(...lengths);
+  return short>18||Math.max(...lengths)>50?0:Math.min(3,h*.32,short*.28);
+}
 
 export function unpackBuildings(raw, cfg, x0, z0, height, profiles) {
   const buildings = [], view = new DataView(raw);
@@ -44,6 +62,7 @@ export function unpackBuildings(raw, cfg, x0, z0, height, profiles) {
       building.roofBase=base;
       building.roofProfile=profile;
     }
+    building.roofRise=profile?0:roof||inferredRoofRise(building);
     buildings.push(building);
   }
   return buildings;
@@ -51,7 +70,7 @@ export function unpackBuildings(raw, cfg, x0, z0, height, profiles) {
 
 function rectangleRoof(building) {
   const v = building.polygon;
-  if (v.length !== 8 || building.roof < .5 || building.rings.length > 1) return null;
+  if (v.length !== 8 || (building.roofRise??building.roof??0) < .5 || building.rings.length > 1) return null;
   const p = [[v[0],v[1]],[v[2],v[3]],[v[4],v[5]],[v[6],v[7]]];
   const a = Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]);
   const b = Math.hypot(p[1][0]-p[2][0],p[1][1]-p[2][1]);
@@ -61,8 +80,9 @@ function rectangleRoof(building) {
   return {p,left,right};
 }
 
-export function buildingMesh(buildings, x0, z0) {
+export function buildingMesh(buildings, x0, z0, simplified=false) {
   const positions = [], colors = [], normals = [], uv = [], indices = [], window = [];
+  let rx=0,rz=0,ux=1,uz=0,wallStyle=1;
   const point = (x,z,y) => [x,y,z];
   const triangle = (a,b,c,color, roof, uvA=[0,0], uvB=[0,0], uvC=[0,0]) => {
     const u = b.map((v,i)=>v-a[i]), v = c.map((v,i)=>v-a[i]);
@@ -71,15 +91,33 @@ export function buildingMesh(buildings, x0, z0) {
     const h = Math.hypot(nx,ny,nz)||1;
     const off = positions.length/3;
     for (const [p,tex] of [[a,uvA],[b,uvB],[c,uvC]]) {
-      positions.push(...p);colors.push(...color);normals.push(nx/h,ny/h,nz/h);uv.push(...tex);window.push(roof?0:1);
+      positions.push(...p);colors.push(...color);normals.push(nx/h,ny/h,nz/h);
+      if(roof){
+        const x=p[0]-rx,z=p[2]-rz;
+        uv.push((x*ux+z*uz)/2.45,(z*ux-x*uz)/2.40);
+      }else uv.push(...tex);
+      window.push(roof?0:wallStyle);
     }
     indices.push(off,off+1,off+2);
   };
   for (const b of buildings) {
     const {polygon,rings} = b;
     const x=b.x-x0, z=b.z-z0;
-    const paint = WALLS[b.type] || WALLS[0], tone = .87 + (Number(b.id.slice(-4))%90)/380;
-    const roofColor = (b.type <= 1 ? [.33,.17,.11] : [.33,.32,.29]).map(c=>c*tone);
+    rx=x;rz=z;
+    const end=rings[1]??polygon.length/2;
+    let length=0;
+    for(let i=0;i<end;i++){
+      const j=(i+1)%end;
+      const px=polygon[2*j]-polygon[2*i],pz=polygon[2*j+1]-polygon[2*i+1];
+      const edge=Math.hypot(px,pz);
+      if(edge>length){length=edge;ux=px/edge;uz=pz/edge;}
+    }
+    const code=Number(b.id.slice(-7))||0;
+    const palette=Math.floor(code/37)%HOUSING.length;
+    const paint=b.type===0?HOUSING[palette]:WALLS[b.type]||WALLS[0];
+    const tone=.89+(code%90)/380;
+    wallStyle=b.type===0&&palette===5?2:1;
+    const roofColor=(b.type<=1?ROOFS[Math.floor(code/19)%ROOFS.length]:[.33,.32,.29]).map(c=>c*tone);
     const wallColor=paint.map(channel=>channel*tone);
     if(b.roofProfile){
       const [,coordinates,faces,walls]=b.roofProfile, top=[];
@@ -101,7 +139,7 @@ export function buildingMesh(buildings, x0, z0) {
       continue;
     }
     const top=b.y+b.h;
-    const gabled=rectangleRoof(b),wallTop=top-(gabled?b.roof:0);
+    const gabled=simplified?null:rectangleRoof(b),wallTop=top-(gabled?(b.roofRise??b.roof):0);
     for (let r=0;r<rings.length;r++) {
       const start=rings[r], end=rings[r+1]||polygon.length/2;
       for (let i=start;i<end;i++) {
@@ -125,4 +163,15 @@ export function buildingMesh(buildings, x0, z0) {
     }
   }
   return {positions:new Float32Array(positions),colors:new Float32Array(colors),normals:new Float32Array(normals),uv:new Float32Array(uv),window:new Float32Array(window),indices:new Uint32Array(indices)};
+}
+
+export function buildingChunks(buildings, x0, z0, lod) {
+  const cells=new Map(),size=lod===1?512:768;
+  for(const b of buildings){
+    const x=Math.floor((b.x-x0)/size),z=Math.floor((b.z-z0)/size);
+    const key=`${x}_${z}`;
+    if(!cells.has(key))cells.set(key,{x:x0+(x+.5)*size,z:z0+(z+.5)*size,buildings:[]});
+    cells.get(key).buildings.push(b);
+  }
+  return [...cells.values()].map(cell=>({x:cell.x,z:cell.z,geometry:buildingMesh(cell.buildings,x0,z0,lod>1)}));
 }

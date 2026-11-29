@@ -1,0 +1,239 @@
+const DETAIL_DISTANCE = 150;
+const CANDIDATE_LIMIT = 180;
+const INDEX_CELL = 128;
+const CAPACITY = { frame: 3200, glass: 3200, sill: 2500, door: 220, shutter: 1800, gutter: 650 };
+
+export function indexBuildings(buildings) {
+  const cells = new Map();
+  for (const b of buildings) {
+    const left = Math.floor((b.x-b.w*.5)/INDEX_CELL), right = Math.floor((b.x+b.w*.5)/INDEX_CELL);
+    const south = Math.floor((b.z-b.d*.5)/INDEX_CELL), north = Math.floor((b.z+b.d*.5)/INDEX_CELL);
+    for(let z=south;z<=north;z++)for(let x=left;x<=right;x++){
+      const key=`${x}_${z}`;
+      if(!cells.has(key))cells.set(key,[]);
+      cells.get(key).push(b);
+    }
+  }
+  return cells;
+}
+
+export function queryBuildings(cells, x, z, radius, result) {
+  if(!cells)return;
+  const found=new Set();
+  for(let j=Math.floor((z-radius)/INDEX_CELL);j<=Math.floor((z+radius)/INDEX_CELL);j++){
+    for(let i=Math.floor((x-radius)/INDEX_CELL);i<=Math.floor((x+radius)/INDEX_CELL);i++){
+      for(const b of cells.get(`${i}_${j}`)||[]){
+        if(Math.abs(x-b.x)<=radius+b.w*.5&&Math.abs(z-b.z)<=radius+b.d*.5)found.add(b);
+      }
+    }
+  }
+  for(const building of found)result.push(building);
+}
+
+function seed(ix, iy) {
+  const n=Math.imul(ix+83,0x85ebca6b)^Math.imul(iy+217,0xc2b2ae35);
+  return ((n^(n>>>16))>>>0)/4294967296;
+}
+
+function surfaceMaps(THREE, roof) {
+  const n=128, area=n*n;
+  const color=new Uint8Array(area*4), rough=new Uint8Array(area*4), normal=new Uint8Array(area*4);
+  const ridge=new Float32Array(area);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const index=j*n+i;
+    const grain=(seed(i,j)-.5)*.10;
+    const row=j*8/n,column=i*9/n+Math.floor(row)%2*.5;
+    const u=column-Math.floor(column),v=row%1;
+    const seam=Math.min(u,1-u,v,1-v);
+    const shape=roof?Math.sin(u*Math.PI)*.65+Math.min(1,seam*17)*.35:.89+grain*.55;
+    ridge[index]=roof?(shape-.47)*.16:grain*.42;
+    const tone=roof?.66+.25*shape+(seed(Math.floor(column)%9,Math.floor(row))-.5)*.12+grain:.94+grain;
+    color.set([tone*255,tone*255,tone*249,255],index*4);
+    const amount=roof?(.78+(1-shape)*.16)*255:(.9+grain)*255;
+    rough.set([amount,amount,amount,255],index*4);
+  }
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const x=ridge[j*n+(i+n-1)%n]-ridge[j*n+(i+1)%n];
+    const z=ridge[((j+n-1)%n)*n+i]-ridge[((j+1)%n)*n+i];
+    const length=Math.hypot(x,z,1);
+    normal.set([127.5+127.5*x/length,127.5+127.5*z/length,127.5+127.5/length,255],(j*n+i)*4);
+  }
+  const map=(bytes,colorSpace)=>{
+    const image=new THREE.DataTexture(bytes,n,n,THREE.RGBAFormat);
+    image.wrapS=image.wrapT=THREE.RepeatWrapping;
+    image.minFilter=THREE.LinearMipmapLinearFilter;
+    image.magFilter=THREE.LinearFilter;
+    image.generateMipmaps=true;
+    image.colorSpace=colorSpace;
+    image.anisotropy=4;
+    image.needsUpdate=true;
+    return image;
+  };
+  return { color:map(color,THREE.SRGBColorSpace),rough:map(rough,THREE.NoColorSpace),normal:map(normal,THREE.NoColorSpace) };
+}
+
+export function regionalBuildingMaterial(THREE) {
+  const walls=surfaceMaps(THREE,false),roof=surfaceMaps(THREE,true);
+  const material=new THREE.MeshStandardMaterial({map:walls.color,normalMap:walls.normal,roughnessMap:walls.rough,
+    roughness:1,vertexColors:true,side:THREE.DoubleSide});
+  material.normalScale.set(.55,.55);
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.roofColorMap={value:roof.color};
+    shader.uniforms.roofNormalMap={value:roof.normal};
+    shader.uniforms.roofRoughMap={value:roof.rough};
+    shader.vertexShader='attribute float facadeWall; varying float wall;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nwall=facadeWall;');
+    shader.fragmentShader='varying float wall; uniform sampler2D roofColorMap,roofNormalMap,roofRoughMap;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+      vec4 cladding=wall>.5?texture2D(map,vMapUv):texture2D(roofColorMap,vMapUv);
+      diffuseColor*=cladding;
+      if(wall>1.5){
+        vec2 brick=vMapUv*vec2(15.0,43.0);
+        brick.x+=.5*mod(floor(brick.y),2.0);
+        vec2 joint=min(fract(brick),1.0-fract(brick));
+        float masonry=1.0-smoothstep(.025,.105,min(joint.x,joint.y));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.38,.33,.26),masonry*.63);
+      }
+      float u=fract(vMapUv.x),v=fract(vMapUv.y);
+      float opening=step(.24,u)*step(u,.73)*step(.23,v)*step(v,.67);
+      float distant=smoothstep(${DETAIL_DISTANCE-16}.0,${DETAIL_DISTANCE+8}.0,length(vViewPosition));
+      diffuseColor.rgb*=1.0-.48*opening*step(.5,wall)*distant;
+    `);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',
+      THREE.ShaderChunk.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )',
+        '(wall>.5?texture2D(roughnessMap,vRoughnessMapUv):texture2D(roofRoughMap,vRoughnessMapUv))'));
+    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',
+      THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )',
+        '(wall>.5?texture2D(normalMap,vNormalMapUv):texture2D(roofNormalMap,vNormalMapUv))'));
+  };
+  return material;
+}
+
+function batch(THREE, scene, geometry, key, color, roughness, metalness=0) {
+  const material=new THREE.MeshStandardMaterial({color,roughness,metalness});
+  const mesh=new THREE.InstancedMesh(geometry,material,CAPACITY[key]);
+  mesh.name=`Façades régionales · ${key}`;
+  mesh.count=0;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(mesh);
+  return mesh;
+}
+
+export class RegionBuildingDetails {
+  constructor(THREE, scene, region) {
+    this.region=region;
+    this.pose=new THREE.Object3D();
+    this.batches={};
+    const geometry=new THREE.BoxGeometry(1,1,1);
+    const paints={frame:[0xc6bda5,.68],glass:[0x293d44,.26,.25],sill:[0xb8b2a2,.83],
+      door:[0x514139,.76],shutter:[0x556551,.77],gutter:[0x797c79,.52,.35]};
+    for(const [kind,tint] of Object.entries(paints))this.batches[kind]=batch(THREE,scene,geometry,kind,...tint);
+  }
+
+  put(kind, x, y, z, width, height, depth, yaw) {
+    const mesh=this.batches[kind],p=this.pose;
+    if(mesh.count>=CAPACITY[kind])return;
+    p.position.set(x,y,z);
+    p.rotation.y=yaw;
+    p.scale.set(width,height,depth);
+    p.updateMatrix();
+    mesh.setMatrixAt(mesh.count++,p.matrix);
+  }
+
+  style(building) {
+    const {polygon,x,z}=building;
+    const end=building.rings[1]??polygon.length/2;
+    if(end<3)return;
+    const type=building.type,residential=type<=1;
+    const buildSeed=Number(building.id.slice(-5));
+    const road=this.region.nearest(x,z,60,true).point;
+    let area=0;
+    const edges=[];
+    for(let i=0;i<end;i++){
+      const j=(i+1)%end;
+      const ax=polygon[2*i],az=polygon[2*i+1],bx=polygon[2*j],bz=polygon[2*j+1];
+      area+=ax*bz-bx*az;
+      const length=Math.hypot(bx-ax,bz-az);
+      if(length>=2.65)edges.push({ax,az,bx,bz,length});
+    }
+    const side=area>0?1:-1;
+    const sufficient=edges.filter(e=>e.length>=3.25);
+    const roofSample=(dx,dz)=>{
+      const coords=building.roofProfile?.[1];
+      if(!coords)return building.y+building.h-building.roofRise;
+      let best=Infinity,top=building.y+building.h;
+      for(let j=0;j<coords.length;j+=3){
+        const d=(dx-coords[j]*.001)**2+(dz-coords[j+1]*.001)**2;
+        if(d<best){best=d;top=building.roofBase+coords[j+2]*.01;}
+      }
+      return top;
+    };
+    let front=null,score=-Infinity;
+    for(const edge of sufficient){
+      const {ax,az,bx,bz,length}=edge;
+      const dx=(bx-ax)/length,dz=(bz-az)/length;
+      const toward=road?side*(dz*(road.x-x)-dx*(road.z-z)):length;
+      if(toward>score){front=edge;score=toward;}
+    }
+    for(const edge of edges){
+      const {ax,az,bx,bz,length}=edge;
+      const dx=(bx-ax)/length,dz=(bz-az)/length,nx=dz*side,nz=-dx*side;
+      const yaw=Math.atan2(-dz,dx);
+      const midX=x+(ax+bx)*.5,midZ=z+(az+bz)*.5;
+      const eave=roofSample(midX-x,midZ-z);
+      const foot=this.region.height(midX,midZ);
+      if(eave-foot<2.1)continue;
+      if(residential&&length>4.3&&Math.abs(roofSample(ax,az)-roofSample(bx,bz))<.26){
+        this.put('gutter',midX+nx*.072,eave-.023,midZ+nz*.072,length,.082,.095,yaw);
+      }
+      const rows=residential?Math.min(7,Math.max(1,Math.floor((eave-foot-.33)/2.72))):1;
+      const count=Math.max(1,Math.min(14,Math.floor(length/(residential?2.95:4.8))));
+      if(type===8&&edge!==front)continue;
+      for(let i=0;i<count;i++){
+        const at=(i+1)/(count+1), px=x+ax+(bx-ax)*at,pz=z+az+(bz-az)*at;
+        const ground=this.region.height(px,pz), peak=roofSample(px-x,pz-z);
+        const mainDoor=edge===front&&i===Math.floor(count/2)&&length>=3.25;
+        if(mainDoor&&peak-ground>=2.23){
+          const width=residential?1.02:Math.min(3.3,length/(count+1)*1.26);
+          this.put('door',px+nx*.057,ground+1.06,pz+nz*.057,width,2.12,.10,yaw);
+          this.put('sill',px+nx*.072,ground+.06,pz+nz*.072,width+.14,.115,.18,yaw);
+        }
+        if(type===8)continue;
+        for(let j=mainDoor?1:0;j<rows;j++){
+          const width=residential?.88+(buildSeed%4)*.095:Math.min(2.2,length/(count+1)*.58);
+          const windowHeight=residential?1.08:.70;
+          const y=ground+1.62+j*2.72;
+          if(y+windowHeight*.5+.13>=peak)continue;
+          this.put('frame',px+nx*.038,y,pz+nz*.038,width+.10,windowHeight+.10,.082,yaw);
+          this.put('glass',px+nx*.083,y,pz+nz*.083,width-.04,windowHeight-.04,.035,yaw);
+          if(residential){
+            this.put('sill',px+nx*.13,y-windowHeight*.5-.07,pz+nz*.13,width+.19,.095,.25,yaw);
+            if(buildSeed%3===0&&length/(count+1)>1.8){
+              for(const sign of [-1,1]){
+                const along=sign*(width*.5+.23);
+                this.put('shutter',px+dx*along+nx*.05,y,pz+dz*along+nz*.05,.37,windowHeight+.09,.083,yaw);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  update(x,z) {
+    const ix=Math.floor(x/18),iz=Math.floor(z/18),revision=this.region.buildingRevision;
+    if(this.ix===ix&&this.iz===iz&&this.revision===revision)return;
+    this.ix=ix;this.iz=iz;this.revision=revision;
+    for(const mesh of Object.values(this.batches))mesh.count=0;
+    const nearby=this.region.nearbyBuildings(x,z,DETAIL_DISTANCE).filter(b=>!b.customExterior&&b.w>=2.8&&b.d>=2.8&&b.h>=2.4);
+    const distance=b=>Math.hypot(Math.max(0,Math.abs(x-b.x)-b.w*.5),Math.max(0,Math.abs(z-b.z)-b.d*.5));
+    const chosen=nearby.map(b=>({b,distance:distance(b)})).filter(entry=>entry.distance<DETAIL_DISTANCE)
+      .sort((a,b)=>a.distance-b.distance).slice(0,CANDIDATE_LIMIT);
+    for(const item of chosen)this.style(item.b);
+    for(const mesh of Object.values(this.batches)){
+      if(!mesh.count)continue;
+      mesh.instanceMatrix.needsUpdate=true;
+      mesh.computeBoundingSphere();
+    }
+  }
+}
