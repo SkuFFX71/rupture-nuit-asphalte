@@ -82,10 +82,21 @@ self.onmessage = async ({ data: request }) => {
     const road = MapGen.buildRoadMesh(roads, height, config, lod, terrain, motorway, profilesByRoad);
     const profiles = roofBytes ? JSON.parse(new TextDecoder().decode(roofBytes)) : null;
     const buildings = footprintBytes ? unpackBuildings(footprintBytes, buildingConfig, x*config.tileSize,z*config.tileSize,height,profiles) : [];
-    const buildingsMesh = buildings.length ? buildingMesh(buildings,x*config.tileSize,z*config.tileSize) : null;
+    const detailed = new Set();
+    const buildingDetails = [];
+    for(const spec of buildingConfig?.models || []){
+      const parts=buildings.filter(building=>spec.parts.includes(building.id));
+      const anchor=parts.find(building=>building.id===spec.anchor);
+      if(!anchor)continue;
+      for(const part of parts)detailed.add(part.id);
+      buildingDetails.push({asset:spec.asset,x:anchor.x,y:anchor.roofBase??anchor.y,z:anchor.z,
+        geometry:buildingMesh(parts,x*config.tileSize,z*config.tileSize)});
+    }
+    const buildingsMesh = buildings.length ? buildingMesh(buildings.filter(building=>!detailed.has(building.id)),x*config.tileSize,z*config.tileSize) : null;
     const forest = woods?.byteLength===forestSide**2 ? new Uint8Array(woods) : null;
     const water = waterBytes ? buildWaterMesh(JSON.parse(new TextDecoder().decode(waterBytes)),config.scale,height) : null;
     const buffers = [elevation,roads,...Object.values(terrain),...Object.values(road),...Object.values(buildingsMesh||{}),...Object.values(water||{})].map(a=>a.buffer);
+    for(const detail of buildingDetails)buffers.push(...Object.values(detail.geometry).map(a=>a.buffer));
     if(bridges)buffers.push(...Object.values(bridges.asphalt).map(a=>a.buffer),bridges.frame.buffer,bridges.faces.buffer,
       ...bridges.spans.map(span=>span.points.buffer));
     if(forest)buffers.push(forest.buffer);
@@ -93,7 +104,7 @@ self.onmessage = async ({ data: request }) => {
     if(parcels)buffers.push(parcels.mask.buffer);
     const roadKit=kit&&{props:kit.props,signs:kit.signs,joints:kit.joints,zebras:kit.zebras,rails:kit.rails,lanes:kit.lanes.length};
     const traffic=trafficBytes ? JSON.parse(new TextDecoder().decode(trafficBytes)) : null;
-    self.postMessage({ id, elevation, roads, terrain, road, buildings, buildingsMesh, roadside, forest, water, roadKit, traffic, bridges, parcels, remote:outside, extension:Boolean(extension) }, buffers);
+    self.postMessage({ id, elevation, roads, terrain, road, buildings, buildingsMesh, buildingDetails, roadside, forest, water, roadKit, traffic, bridges, parcels, remote:outside, extension:Boolean(extension) }, buffers);
   } catch (error) {
     self.postMessage({ id, error: error.message || String(error) });
   }
