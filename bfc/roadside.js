@@ -9,6 +9,23 @@ const PANEL_COLORS = {
 const ARROWS = {straight:'↑',left:'←',right:'→'};
 
 function paintPanel(ctx, x, y, style, arrow, ref, names, exit) {
+  if(style==='town_in'||style==='town_out'){
+    ctx.fillStyle='#f4f3e8';
+    ctx.fillRect(x,y,512,128);
+    ctx.strokeStyle=style==='town_in'?'#b3232d':'#242724';
+    ctx.lineWidth=style==='town_in'?10:4;
+    ctx.strokeRect(x+8,y+8,496,112);
+    ctx.fillStyle='#252525';
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    ctx.font='700 47px system-ui';
+    ctx.fillText(names[0].toLocaleUpperCase('fr'),x+256,y+64,466);
+    if(style==='town_out'){
+      ctx.strokeStyle='#bf2632';ctx.lineWidth=9;
+      ctx.beginPath();ctx.moveTo(x+22,y+109);ctx.lineTo(x+490,y+19);ctx.stroke();
+    }
+    return;
+  }
   const [background, text] = PANEL_COLORS[style] || PANEL_COLORS.white;
   ctx.fillStyle=background;
   ctx.fillRect(x,y,512,128);
@@ -19,7 +36,7 @@ function paintPanel(ctx, x, y, style, arrow, ref, names, exit) {
   ctx.textAlign='center';
   ctx.textBaseline='middle';
   ctx.font='700 56px system-ui';
-  ctx.fillText(ARROWS[arrow] || ARROWS.straight,x+446,y+64);
+  if(arrow!=='none')ctx.fillText(ARROWS[arrow] || ARROWS.straight,x+446,y+64);
   ctx.textAlign='left';
   let top=13;
   if(ref||exit){
@@ -40,7 +57,7 @@ function paintPanel(ctx, x, y, style, arrow, ref, names, exit) {
   const line=(113-top)/names.length;
   ctx.font=`700 ${Math.min(39,line*.85)}px system-ui`;
   for(const [i,name] of names.entries()){
-    ctx.fillText(name.toLocaleUpperCase('fr'),x+21,y+top+line*(i+.5),384);
+    ctx.fillText(name.toLocaleUpperCase('fr'),x+21,y+top+line*(i+.5),arrow==='none'?470:384);
   }
 }
 
@@ -104,9 +121,12 @@ export function roadsideMeshes(THREE, data, height, lod=1, roadAt=null, joints=[
   };
   for(const [x,z,yaw,style,arrow,ref,names,source,exit] of data.signs){
     if(!names.length)continue;
+    const town=style==='town_in'||style==='town_out';
+    const span=town?Math.min(3.2,Math.max(1.9,1+names[0].length*.09)):
+      Math.min(3.75,Math.max(2.3,...names.map(name=>1.4+name.length*.08)));
     if(source==='junction'&&roadAt?.(x,z).gap<.65)continue;
-    const span=Math.min(3.75,Math.max(2.3,...names.map(name=>1.4+name.length*.08)));
-    const panelHeight=.68+.19*names.length+(ref ? .12 : 0);
+    if(source==='traffic'&&roadAt?.(x,z).gap<span*.5+.22)continue;
+    const panelHeight=town?.65:.68+.19*names.length+(ref ? .12 : 0);
     const key=`${Math.round(x)}_${Math.round(z)}_${Math.round(yaw*3)}`;
     const base=height(x,z)+1.14;
     const bottom=stacks.get(key)??base;
@@ -123,7 +143,7 @@ export function roadsideMeshes(THREE, data, height, lod=1, roadAt=null, joints=[
       }
     }
     addBlock(x+Math.sin(yaw)*.025,bottom+panelHeight*.5,z+Math.cos(yaw)*.025,span,panelHeight,.034,0x7f8a87,yaw);
-    panels.push([x,z,bottom,yaw,style,arrow,ref,names,span,panelHeight,exit]);
+    panels.push([x,z,bottom,yaw,style,source==='traffic'&&!ARROWS[arrow]?'none':arrow,ref,names,span,panelHeight,exit]);
   }
   for(const [x,z,yaw,width] of joints){
     const span=Math.max(0,width-.25);

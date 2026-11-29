@@ -1,6 +1,6 @@
 # RoadKit France
 
-Le catalogue associe 79 familles à trois niveaux de détail. Les modèles ont été créés dans Blender 5.2.3 à partir de profils, tôles, tubes et pièces paramétriques. Le fichier `roadkit.blend` contient les sources et les images originales de matériaux. Le GLB est une bibliothèque partagée, avec des matériaux métalliques et diélectriques, des UV et des cartes de normales pour les surfaces concernées.
+Le catalogue associe 93 familles à trois niveaux de détail. Les modèles ont été créés dans Blender 5.2.3 à partir de profils, tôles, tubes et pièces paramétriques. Le fichier `roadkit.blend` contient les sources et les images originales de matériaux. Le GLB est une bibliothèque partagée, avec des matériaux métalliques et diélectriques, des UV et des cartes de normales pour les surfaces concernées.
 
 Le jeu utilise les voies séparées d’origine. Le calage avec OpenStreetMap apporte les voies par sens lorsqu’elles sont renseignées et les bretelles. Le shader place les lignes longitudinales avec des distances métriques et réserve la place disponible aux accotements. Les zébras et les joints de pont ajoutés sont des éléments de rendu. Les altitudes et le profil vertical des ponts restent ceux de la carte existante.
 
@@ -15,6 +15,7 @@ Depuis la racine du dépôt avec Blender, Node et Python. Le traitement des donn
 ```text
 blender -b -t 4 --python-exit-code 1 -P tools/roadkit/build_models.py -- bfc/roadkit
 python tools/roadkit/build_data.py bfc/data <dossier-des-extraits-Geofabrik>
+python tools/roadkit/build_traffic.py bfc/data <dossier-des-extraits-Geofabrik>
 node tools/roadkit/integrate.mjs
 python tools/roadkit/verify.py
 node tools/test-bfc-physics.mjs
@@ -34,5 +35,11 @@ Le module galvanisé `gs4-meshy.glb` provient d’une génération Meshy 6 Lite,
 ```text
 blender -b --python-exit-code 1 -P tools/roadkit/prepare_meshy_rail.py -- tools/roadkit/gs4-meshy-source.glb bfc/roadkit/gs4-meshy.glb
 ```
+
+### Signalisation de circulation
+
+Les nœuds OpenStreetMap sont raccordés aux approches des routes du jeu. Le poteau est conservé à sa position cartographiée lorsqu’elle est suffisamment en retrait. Les nœuds placés au milieu d’une voie sont représentés sur un accotement dégagé. Le manifeste `bfc/data/traffic/manifest.json` recense les types identifiés, les modèles installés et les repères ambigus ou non pris en charge.
+
+Les feux d’un même groupe alternent par axe de circulation, avec 25 secondes de vert, 3 secondes de jaune et 2 secondes de rouge pour libérer le carrefour. Le regroupement et les durées sont des réglages du jeu. Le test dans Edge à Dijon a contrôlé huit têtes sur un cycle complet, une seule lampe allumée par tête, aucun vert simultané sur les deux axes et le changement d’état à l’arrêt. Voir les [trois phases en jeu](../../docs/roadkit/dijon-cycle-feux.jpg).
 
 Les captures du pilote A6, les vues de l’échangeur A36/A39, les trois planches et les résultats des contrôles sont regroupés dans le [rapport de validation](../../docs/roadkit/README.md).

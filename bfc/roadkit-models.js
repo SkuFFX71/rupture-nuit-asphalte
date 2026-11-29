@@ -1,9 +1,14 @@
+import { signalAspect } from './traffic-signals.js';
+
 const COLLISION={bollard:[.185,.72,.185],lamp:[.24,7.58,.24],camera:[.24,4.58,.24],
   call_box:[.25,1.39,.21],toll_booth:[1.36,2.12,2.44],j11:[.174,.72,.174],j12:[.174,.72,.174],
   j14a:[.42,1.03,.42],j14b:[.42,1.03,.42],traffic_light:[.10,2.7,.10],stop:[.10,2.2,.10],yield:[.10,2.2,.10],
   fence:[2.48,1.91,.071],screen_concrete:[2.98,2.92,.15],screen_wood:[2.98,2.92,.15],screen_glass:[2.98,2.92,.15]};
 
 const cellSize=320;
+const lensIndex=new Map([['rouge',0],['orange',1],['vert',2]]);
+const lensOn=[0xfc2215,0xffac10,0x23da66];
+const lensOff=[0x2d1112,0x2d1c0c,0x0b291a];
 // Local bounds of the galvanized beam and the two posts in gs4-meshy.glb.
 const railBoxes=[
   [-.0525,.6105,0,.275,.409,4.004],
@@ -43,13 +48,15 @@ function compact(THREE,model) {
 }
 
 export class RoadKitModels {
-  constructor(THREE,scene,base,loader,onReady) {
+  constructor(THREE,scene,base,loader,onReady,hasTraffic=false) {
     this.THREE=THREE;
     this.scene=scene;
     this.tiles=new Map();
     this.compacted=new Map();
     this.raw=null;
-    const main=loader.loadAsync(new URL('roadkit/roadkit.glb?v=0.5.15-rc1',base).href);
+    this.hasTraffic=hasTraffic;
+    this.lensMaterial=new THREE.MeshBasicMaterial({toneMapped:false});
+    const main=loader.loadAsync(new URL('roadkit/roadkit.glb?v=0.5.15-traffic',base).href);
     const rail=Promise.all([
       loader.loadAsync(new URL('roadkit/gs4-meshy.glb',base).href),
       fetch(new URL('roadkit/gs4-meshy.json',base)).then(response=>{
@@ -78,17 +85,20 @@ export class RoadKitModels {
   }
 
   add(tile,height,roadAt) {
-    if(!this.raw||!tile.roadKit)return [];
+    if(!this.raw||(!tile.roadKit&&!tile.traffic))return [];
     if(this.tiles.has(tile))return this.tiles.get(tile).blocks;
     const cells=new Map(), blocks=[], gates=[];
-    const place=(name,x,y,z,yaw,sx=1,sz=1,pitch=0)=>{
-      const ix=Math.floor(x/cellSize),iz=Math.floor(z/cellSize),key=`${ix}:${iz}`;
-      if(!cells.has(key))cells.set(key,{x:tile.originX+(ix+.5)*cellSize,z:tile.originZ+(iz+.5)*cellSize,groups:new Map(),level:-1,meshes:[]});
+    const place=(name,x,y,z,yaw,sx=1,sz=1,pitch=0,control=false,signal=null)=>{
+      const ix=Math.floor(x/cellSize),iz=Math.floor(z/cellSize),key=`${ix}:${iz}:${control}`;
+      if(!cells.has(key))cells.set(key,{x:tile.originX+(ix+.5)*cellSize,z:tile.originZ+(iz+.5)*cellSize,control,groups:new Map(),level:-1,meshes:[],lenses:[]});
       const cell=cells.get(key);
       if(!cell.groups.has(name))cell.groups.set(name,[]);
-      cell.groups.get(name).push([x+tile.originX,y,z+tile.originZ,yaw,sx,sz,pitch]);
+      cell.groups.get(name).push([x+tile.originX,y,z+tile.originZ,yaw,sx,sz,pitch,signal]);
     };
-    for(const [x,z,yaw,kind,,length] of tile.roadKit.props){
+    const signs=tile.traffic?.signs||[];
+    const mappedSigns=new Set(signs.map(([, , ,kind,id])=>`${id}:${kind}`));
+    for(const [x,z,yaw,kind,id,length] of tile.roadKit?.props||[]){
+      if((this.hasTraffic&&kind==='traffic_light')||mappedSigns.has(`${id}:${kind}`))continue;
       const name=kind==='toll'?'toll_booth':kind;
       const model=this.raw.getObjectByName(`${name}__lod0`);
       if(!model)continue;
@@ -105,6 +115,18 @@ export class RoadKitModels {
       const shape=COLLISION[name];
       if(!shape)continue;
       blocks.push([x,y+shape[1]*.5,z,shape[0]*sx,shape[1],shape[2],0,yaw,0]);
+    }
+    for(const [x,z,yaw,kind,,stack] of signs){
+      if(!this.raw.getObjectByName(`${kind}__lod0`)||roadAt(x,z).gap<.60)continue;
+      const ground=height(x,z),shift=stack*.67;
+      place(kind,x,ground+shift,z,yaw,1,1,0,true);
+      if(stack===0)blocks.push([x,ground+1.1,z,.10,2.2,.10,0,yaw,0]);
+    }
+    for(const [x,z,yaw,junction,phase,count] of tile.traffic?.lights||[]){
+      if(roadAt(x,z).gap<.60)continue;
+      const y=height(x,z);
+      place('traffic_light',x,y,z,yaw,1,1,0,true,[junction,phase,count]);
+      blocks.push([x,y+1.35,z,.10,2.7,.10,0,yaw,0]);
     }
     if(this.meshRail?.tile===`${tile.x}_${tile.z}`){
       const rotation=new this.THREE.Euler(),center=new this.THREE.Vector3();
@@ -127,20 +149,25 @@ export class RoadKitModels {
     return blocks;
   }
 
-  update(x,z) {
+  update(x,z,seconds=Math.floor(performance.now()/1000)) {
     if(!this.raw)return;
     const {THREE,scene}=this;
-    const pose=new THREE.Object3D();
+    const pose=new THREE.Object3D(),colour=new THREE.Color();
     for(const {cells} of this.tiles.values())for(const cell of cells.values()){
       const range=Math.hypot(x-cell.x,z-cell.z);
-      const level=range<490?0:range<1050?1:range<2050?2:-1;
-      if(cell.level===level)continue;
+      const level=cell.control ? (range<420?0:range<680?1:range<950?2:-1) :
+        (range<490?0:range<1050?1:range<2050?2:-1);
+      if(cell.level===level){
+        this.updateLights(cell,seconds,colour);
+        continue;
+      }
       for(const mesh of cell.meshes){mesh.removeFromParent();mesh.dispose();}
-      cell.level=level;cell.meshes=[];
+      cell.level=level;cell.meshes=[];cell.lenses=[];cell.signalTime=null;
       if(level<0)continue;
       for(const [model,placements] of cell.groups){
         for(const {geometry,material} of this.model(model,level)){
-          const batch=new THREE.InstancedMesh(geometry,material,placements.length);
+          const lens=cell.control&&model==='traffic_light'?lensIndex.get(material.name):undefined;
+          const batch=new THREE.InstancedMesh(geometry,lens===undefined?material:this.lensMaterial,placements.length);
           batch.name=`RoadKit ${model} · LOD ${level}`;
           for(const [i,[px,py,pz,yaw,sx,sz,pitch]] of placements.entries()){
             pose.position.set(px,py,pz);
@@ -150,8 +177,10 @@ export class RoadKitModels {
             batch.setMatrixAt(i,pose.matrix);
           }
           batch.computeBoundingSphere();scene.add(batch);cell.meshes.push(batch);
+          if(lens!==undefined)cell.lenses.push({batch,lens,placements});
         }
       }
+      this.updateLights(cell,seconds,colour);
     }
     for(const {gates} of this.tiles.values())for(const gate of gates){
       const range=Math.hypot(x-gate.x,z-gate.z);
@@ -168,6 +197,18 @@ export class RoadKitModels {
       }
       const target=range<32?1.47:0;
       gate.hinge.rotation.z+=(target-gate.hinge.rotation.z)*.30;
+    }
+  }
+
+  updateLights(cell,seconds,colour) {
+    if(!cell.lenses.length||cell.signalTime===seconds)return;
+    cell.signalTime=seconds;
+    for(const {batch,lens,placements} of cell.lenses){
+      for(const [i,placement] of placements.entries()){
+        const active=signalAspect(seconds,...placement[7])===lens;
+        batch.setColorAt(i,colour.setHex((active?lensOn:lensOff)[lens]));
+      }
+      batch.instanceColor.needsUpdate=true;
     }
   }
 

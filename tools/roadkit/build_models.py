@@ -204,8 +204,22 @@ def directional(name):
 def regulatory(name):
     y=2.08
     post(0,y+.17,-.075)
-    if name.startswith('speed_') or name in ('no_entry','roundabout'):
-        sides=(36,20,10)[LOD]
+    sides=(36,20,10)[LOD]
+    if name in ('zone_30','zone_end_30'):
+        end=name=='zone_end_30'
+        face(name,rect(0,y,.73,1.02),rect(0,y,.69,.98),'blanc','noir')
+        label('FIN DE ZONE' if end else 'ZONE',0,y+.32,.029,.105,'noir')
+        extrusion('Cercle',ring(0,y-.086,.262,sides),.024,.027,'noir' if end else 'rouge')
+        extrusion('Disque',ring(0,y-.086,.203,sides),.027,.029,'blanc')
+        label('30',0,y-.086,.032,.236,'noir')
+        if end:
+            tube('Fin de zone',(-.19,y-.27,.036),(.19,y+.098,.036),.027,'noir',4)
+    elif name.startswith('end_speed_') or name=='restrictions_end':
+        face(name,ring(0,y,.41,sides),ring(0,y,.382,sides),'blanc','noir')
+        if name.startswith('end_speed_'):
+            label(name.removeprefix('end_speed_'),0,y,.028,.32,'noir')
+        tube('Fin de prescription',(-.24,y-.24,.035),(.24,y+.24,.035),.036,'noir',4)
+    elif name.startswith('speed_') or name in ('no_entry','roundabout'):
         shade='rouge' if name=='no_entry' else 'bleu' if name=='roundabout' else 'blanc'
         face(name,ring(0,y,.41,sides),ring(0,y,.339,sides),shade,'rouge' if name!='roundabout' else 'blanc')
         if name.startswith('speed_'):
@@ -465,7 +479,7 @@ def main():
     MAT.update({name:material(name,*values) for name,values in PALETTE.items()})
     families={
         directional:'d20 d21 d30 d40 d60 sign_twin service_board town_in town_out',
-        regulatory:'stop yield no_entry priority bend_left bend_right roundabout motorway motorway_end shield_a shield_n shield_d shield_e exit work_warning speed_30 speed_50 speed_70 speed_80 speed_90 speed_110 speed_130',
+        regulatory:'stop yield no_entry priority bend_left bend_right roundabout motorway motorway_end shield_a shield_n shield_d shield_e exit work_warning zone_30 zone_end_30 restrictions_end speed_20 speed_30 speed_40 speed_50 speed_70 speed_80 speed_90 speed_110 speed_130 end_speed_20 end_speed_30 end_speed_40 end_speed_50 end_speed_70 end_speed_80 end_speed_90 end_speed_110 end_speed_130',
         gantry:'sign_gantry sign_cantilever toll_gantry vms',
         steel_rail:'gs4 gs2 grc w_double w_end w_transition wood_steel',
         concrete:'concrete_gba concrete_dba concrete_link',

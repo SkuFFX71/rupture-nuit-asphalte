@@ -14,13 +14,13 @@ async function bytesOf(url) {
 }
 
 self.onmessage = async ({ data: request }) => {
-  const { id, x, z, lod, config, buildingConfig, hasRoadside, forestSide, remote, outside, boundary, revised, hasWater, hasRoofs, hasRoadKit } = request;
+  const { id, x, z, lod, config, buildingConfig, hasRoadside, forestSide, remote, outside, boundary, revised, hasWater, hasRoofs, hasRoadKit, hasTraffic } = request;
   try {
     const remoteData = remote ? import('./neighbors.js').then(source=>source.buildNeighborTile(x,z,config)).catch(error=>{
       if(outside)throw error;
       return null;
     }) : null;
-    const [bytes, footprintBytes, roadside, woods, extension, waterBytes, roofBytes, kitBytes] = await Promise.all([
+    const [bytes, footprintBytes, roadside, woods, extension, waterBytes, roofBytes, kitBytes, trafficBytes] = await Promise.all([
       outside ? null : bytesOf(new URL(`data/tiles/${x}_${z}.bin.gz${revised || x === 9 && z === 1 ? self.location.search : ''}`, self.location.href)),
       buildingConfig ? bytesOf(new URL(`data/buildings/${x}_${z}.bin.gz${revised ? self.location.search : ''}`, self.location.href)) : null,
       hasRoadside ? fetch(new URL(`data/roadside/${x}_${z}.json`, self.location.href))
@@ -30,6 +30,7 @@ self.onmessage = async ({ data: request }) => {
       hasWater ? bytesOf(new URL(`data/water/${x}_${z}.json.gz${self.location.search}`, self.location.href)) : null,
       hasRoofs ? bytesOf(new URL(`data/roofs/${x}_${z}.json.gz${self.location.search}`, self.location.href)).catch(()=>null) : null,
       hasRoadKit ? bytesOf(new URL(`data/roadkit/${x}_${z}.json.gz${self.location.search}`, self.location.href)).catch(()=>null) : null,
+      hasTraffic ? bytesOf(new URL(`data/traffic/${x}_${z}.json.gz${self.location.search}`, self.location.href)).catch(()=>null) : null,
     ]);
     const base = bytes ? readTile(bytes,config) : extension;
     const { elevation } = base;
@@ -65,7 +66,8 @@ self.onmessage = async ({ data: request }) => {
     const buffers = [elevation,roads,...Object.values(terrain),...Object.values(road),...Object.values(buildingsMesh||{}),...Object.values(water||{})].map(a=>a.buffer);
     if(forest)buffers.push(forest.buffer);
     const roadKit=kit&&{props:kit.props,signs:kit.signs,joints:kit.joints,zebras:kit.zebras,rails:kit.rails,lanes:kit.lanes.length};
-    self.postMessage({ id, elevation, roads, terrain, road, buildings, buildingsMesh, roadside, forest, water, roadKit, remote:outside, extension:Boolean(extension) }, buffers);
+    const traffic=trafficBytes ? JSON.parse(new TextDecoder().decode(trafficBytes)) : null;
+    self.postMessage({ id, elevation, roads, terrain, road, buildings, buildingsMesh, roadside, forest, water, roadKit, traffic, remote:outside, extension:Boolean(extension) }, buffers);
   } catch (error) {
     self.postMessage({ id, error: error.message || String(error) });
   }

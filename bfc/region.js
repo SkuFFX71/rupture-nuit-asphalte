@@ -1,9 +1,9 @@
 import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.15-rc1';
-import { roadsideMeshes } from './roadside.js?v=0.5.15-rc1';
+import { roadsideMeshes } from './roadside.js?v=0.5.15-traffic';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.10';
 import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.13';
 import { renderedHeight, zebraMesh } from './roadkit-layout.js?v=0.5.15-rc1';
-import { RoadKitModels } from './roadkit-models.js?v=0.5.15-rc1-gs4';
+import { RoadKitModels } from './roadkit-models.js?v=0.5.15-traffic';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
@@ -67,8 +67,8 @@ export class Region {
   static async create(base) {
     const region = new Region(base, await MapGen.generate(base));
     const files = ['roadside/manifest.json','buildings/manifest.json?v=0.5.12','neighbor-regions.json','forest/manifest.json',
-      'roofs/manifest.json?v=0.5.13','communes-detail.json?v=0.5.12','roadkit/manifest.json?v=0.5.15-rc1'];
-    const [roadside,buildings,neighbors,forest,roofs,communes,roadKit] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
+      'roofs/manifest.json?v=0.5.13','communes-detail.json?v=0.5.12','roadkit/manifest.json?v=0.5.15-rc1','traffic/manifest.json?v=1'];
+    const [roadside,buildings,neighbors,forest,roofs,communes,roadKit,traffic] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
       .then(response=>response.ok?response.json():null).catch(()=>null)));
     region.roadsideConfig = roadside;
     region.buildingsConfig = buildings;
@@ -76,6 +76,7 @@ export class Region {
     region.neighborConfig = neighbors;
     region.detailPlaces = communes || [];
     region.roadKitConfig=roadKit;
+    region.trafficConfig=traffic;
     if(forest?.side*forest?.cell===region.size)region.forestConfig=forest;
     region.overviewTask = fetch(new URL('data/overview.bin', base)).then(response => {
       if (!response.ok) throw new Error('Aperçu régional indisponible.');
@@ -100,7 +101,7 @@ export class Region {
     this.sceneryRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.15-rc1', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.15-traffic', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -122,11 +123,11 @@ export class Region {
     this.terrainMaterial = new THREE.MeshStandardMaterial({map: terrainTexture, vertexColors: true, roughness: .99});
     if(this.forestConfig)this.forestView = new RegionForest(THREE,scene,this);
     this.roadMaterial = roadMaterial(THREE, asphaltTexture);
-    if(this.roadKitConfig&&roadKitLoader){
+    if((this.roadKitConfig||this.trafficConfig)&&roadKitLoader){
       this.roadKitView=new RoadKitModels(THREE,scene,this.base,roadKitLoader,()=>{
         for(const tile of this.tiles.values())this.addRoadKitModels(tile);
         if(this.focusPosition)this.roadKitView.update(...this.focusPosition);
-      });
+      },Boolean(this.trafficConfig));
     }
     this.waterMaterial = new THREE.MeshStandardMaterial({color:0x406c76,roughness:.34,metalness:.17,
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:THREE.DoubleSide});
@@ -163,7 +164,8 @@ export class Region {
       const hasWater=Boolean(this.config.waterTiles?.[tileId]);
       const hasRoofs=Boolean(buildingConfig&&this.roofConfig?.tiles[tileId]);
       const hasRoadKit=Boolean(this.roadKitConfig?.sizes[tileId]);
-      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary,revised,hasWater,hasRoofs,hasRoadKit});
+      const hasTraffic=lod<=2&&Boolean(this.trafficConfig?.tiles[tileId]);
+      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary,revised,hasWater,hasRoofs,hasRoadKit,hasTraffic});
     }).then(data => {
       if (this.targets && !this.targets.has(tileId) && !this.pins.has(tileId)) return null;
       const tile = {x, z, lod, originX: x * this.size, originZ: z * this.size, ...data};
@@ -192,7 +194,7 @@ export class Region {
       scene.add(mesh);
       tile.meshes.push(mesh);
     }
-    if(tile.roadside||(tile.roadKit&&tile.lod<=2)){
+    if(tile.roadside||tile.traffic||(tile.roadKit&&tile.lod<=2)){
       const ground=(x,z)=>gridHeight(tile.elevation,this.config,x,z);
       const at=(x,z)=>this.nearest(x+tile.originX,z+tile.originZ,36,true);
       const height=renderedHeight(tile.terrain,this.config,tile.lod,ground);
@@ -201,7 +203,8 @@ export class Region {
         const road=at(x,z);
         return road.point?{...road,point:{x:road.point.x-tile.originX,z:road.point.z-tile.originZ}}:road;
       };
-      const data={rails:[...(tile.roadside?.rails||[]),...(tile.roadKit?.rails||[])],signs:[...(tile.roadside?.signs||[]),...(tile.roadKit?.signs||[])]};
+      const data={rails:[...(tile.roadside?.rails||[]),...(tile.roadKit?.rails||[])],
+        signs:[...(tile.roadside?.signs||[]),...(tile.roadKit?.signs||[]),...(tile.traffic?.panels||[])]};
       const {meshes,blocks}=roadsideMeshes(THREE,data,height,tile.lod,roadAt,tile.roadKit?.joints);
       const zebras=zebraMesh(THREE,tile.roadKit?.zebras,height);
       if(zebras)meshes.push(zebras);

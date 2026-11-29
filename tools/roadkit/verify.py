@@ -76,3 +76,26 @@ for tile,sizes in config['sizes'].items():
 assert {'A6','A36','A39','N70','N80'}==refs
 assert totals['signs']>=60 and totals['rails']>1000 and totals['zebras']>0
 print(len(meta['variants']),'models;',len(roots),'LOD entries;',maxima,'max triangles; placements',dict(totals),flush=True)
+
+traffic_dir=ROOT/'data/traffic'
+traffic=json.loads((traffic_dir/'manifest.json').read_text(encoding='utf8'))
+groups={}
+heads=0
+signs=0
+for tile,sizes in traffic['tiles'].items():
+    assert tile in full['tiles'],tile
+    content=json.loads(gzip.decompress((traffic_dir/f'{tile}.json.gz').read_bytes()))
+    assert sizes==[len(content[key]) for key in ('lights','signs','panels')],tile
+    heads+=sizes[0]
+    signs+=sum(sizes[1:])
+    for x,z,yaw,junction,phase,count,source in content['lights']:
+        assert 0<=x<=full['tileSize'] and 0<=z<=full['tileSize'] and math.isfinite(yaw),tile
+        assert source>0 and 0<=phase<count and count>=2 and groups.setdefault(junction,count)==count,tile
+    for x,z,yaw,variant,source,stack in content['signs']:
+        assert variant in meta['variants'] and source>0 and stack>=0,tile
+    for x,z,yaw,style,arrow,ref,names,source,exit,identifier in content['panels']:
+        assert source=='traffic' and style in ('white','town_in','town_out') and names and identifier>0,tile
+
+assert heads==traffic['coverage']['lightHeads'] and len(groups)==traffic['coverage']['signalGroups']
+assert signs==sum(traffic['coverage']['placedSigns'].values())
+print(heads,'active traffic heads;',len(groups),'signal groups;',signs,'regulatory and named sign placements',flush=True)
