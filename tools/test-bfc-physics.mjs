@@ -36,3 +36,23 @@ for(let i=0;i<120;i++)car.step({...input,throttle:.6,steer:.2});
 assert(car.wheels.every(w=>Number.isFinite(w.slip)&&Number.isFinite(w.slipAngle)));
 console.log('Reset and powered steering smoke test passed.');
 car.dispose();
+
+function stopFrom100(surface) {
+  const braking=new P.Vehicle(R,cfg,{height:()=>0,surface:()=>surface});
+  for(let tick=0;tick<120;tick++)braking.step(input);
+  const speed=100/3.6;
+  braking.body.setLinvel(P.v(0,0,speed),true);
+  for(const wheel of braking.wheels)wheel.omega=speed/wheel.radius;
+  const origin=braking.body.translation().z;
+  for(let tick=0;tick<120*8&&braking.body.linvel().z>.25;tick++)braking.step({...input,brake:1});
+  const distance=braking.body.translation().z-origin;
+  assert(Math.abs(braking.body.linvel().z)<.25,'The service brake must stop the car');
+  assert.equal(braking.damage.front,0);
+  braking.dispose();
+  return distance;
+}
+
+const dry=stopFrom100('asphalt'),wet=stopFrom100('wet');
+assert(dry>=34&&dry<39,`Dry stopping distance was ${dry.toFixed(2)} m`);
+assert(wet>dry+8&&wet<56,`Wet stopping distance was ${wet.toFixed(2)} m`);
+console.log(`100–0 km/h: ${dry.toFixed(1)} m dry and ${wet.toFixed(1)} m wet.`);

@@ -179,7 +179,18 @@
             const x = rawX(omega);
             return maxX * x / Math.max(1, Math.hypot(x, rawY(omega)));
           };
-          wheel.omega = wheelOmega(wheel.omega, wheel.drive, wheel.brake, inertia, dt, wheel.radius, longitudinal / wheel.radius, force);
+          const brakes=car.config.brakes, service=wheel.serviceBrake||0;
+          let brake=wheel.brake;
+          if((input.abs??brakes?.abs)&&service>0&&Math.abs(longitudinal)>brakes.absMinSpeed&&
+            (wheel.front||!input.handbrake)){
+            const sign=Math.sign(longitudinal);
+            const target=(longitudinal-sign*brakes.absSlip*floor)/wheel.radius;
+            // Limit the caliper torque to the slip the contact patch can sustain this step.
+            const available=sign*((wheel.omega-target)*inertia/dt+wheel.drive-wheel.radius*force(target));
+            brake=Math.min(service,Math.max(0,available));
+            wheel.absPressure=brake/service;
+          }
+          wheel.omega = wheelOmega(wheel.omega, wheel.drive, brake, inertia, dt, wheel.radius, longitudinal / wheel.radius, force);
           wheel.slip = slipRatio(wheel.omega);
           const lateralDemand = rawY(wheel.omega);
           const demand = Math.hypot(rawX(wheel.omega), lateralDemand);
@@ -193,6 +204,11 @@
           wheel.wear = Math.min(1, wheel.wear + dt * heat / cfg.wearEnergy);
         }
         wheel.temperature += (cfg.ambientTemperature - wheel.temperature) * cfg.cooling * dt;
+        if(car.config.brakes){
+          const tune=car.config.brakes;
+          const heat=wheel.serviceBrake*wheel.absPressure*Math.abs(wheel.omega);
+          wheel.brakeTemperature+=dt*(heat/tune.heatCapacity-tune.cooling*(wheel.brakeTemperature-tune.ambientTemperature));
+        }
         wheel.angle += wheel.omega * dt;
       }
     }
@@ -302,19 +318,13 @@
     },
     step(car, input, dt) {
       const cfg = car.config.brakes, pedal = clamp(input.brake || 0, 0, 1);
-      const velocity = car.body.linvel(), forward = rotate(car.body.rotation(), v(0, 0, 1));
-      const along = dot(velocity, forward);
-      const abs = input.abs ?? cfg.abs;
       for (const wheel of car.wheels) {
-        const locking = -Math.sign(along) * wheel.slip > cfg.absSlip;
-        if (abs && pedal > 0 && wheel.hit && Math.abs(along) > cfg.absMinSpeed) {
-          wheel.absPressure = clamp(wheel.absPressure + dt * (locking ? -cfg.absReleaseRate : cfg.absApplyRate), cfg.absMinimumPressure, 1);
-        } else wheel.absPressure = 1;
+        wheel.absPressure=1;
         const fade = 1 - cfg.maximumFade * clamp((wheel.brakeTemperature - cfg.fadeFrom) / (cfg.fadeTo - cfg.fadeFrom), 0, 1);
         const bias = wheel.front ? cfg.frontBias : 1 - cfg.frontBias;
-        const service = pedal * cfg.maxTorque * bias * .5 * fade * wheel.absPressure;
+        const service = pedal * cfg.maxTorque * bias * .5 * fade;
+        wheel.serviceBrake=service;
         wheel.brake = service + (!wheel.front && input.handbrake ? cfg.handbrakeTorquePerRearWheel : 0);
-        wheel.brakeTemperature += dt * (service * Math.abs(wheel.omega) / cfg.heatCapacity - cfg.cooling * (wheel.brakeTemperature - cfg.ambientTemperature));
       }
     }
   };
