@@ -6501,7 +6501,7 @@ const detailedRapier = (() => {const exports = {};"use strict";Object.defineProp
 //# sourceMappingURL=rapier.cjs.map
 
 return exports;})();
-</script><script src="physics.js?v=0.5.15-bridge"></script><script src="damage-visual.js?v=0.5.14"></script><script>
+</script><script src="physics.js?v=0.5.16-brake2"></script><script src="damage-visual.js?v=0.5.14"></script><script>
 
 const detailedCarConfig = {
   "id": "m3-e46",
@@ -6594,14 +6594,14 @@ const detailedCarConfig = {
   },
   "brakes": {
     "maxTorque": 5700,
+    "serviceBoost": 1.35,
+    "fullGripPedal": 0.75,
+    "brakingGrip": { "asphalt": 1.20, "wet": 1.15, "dirt": 1.08, "grass": 1.04 },
     "frontBias": 0.66,
     "handbrakeTorquePerRearWheel": 3050,
     "abs": true,
-    "absSlip": 0.135,
+    "absSlip": 0.19,
     "absMinSpeed": 2.6,
-    "absReleaseRate": 18,
-    "absApplyRate": 6.5,
-    "absMinimumPressure": 0.12,
     "ambientTemperature": 20,
     "heatCapacity": 4200,
     "cooling": 0.032,
@@ -6632,7 +6632,7 @@ const detailedCarConfig = {
   },
   "input": {
     "keyboardThrottleRise": 3.3,
-    "keyboardBrakeRise": 7.5,
+    "keyboardBrakeRise": 17,
     "keyboardSteerRise": 2.4,
     "keyboardCounterSteerRate": 6.8,
     "releaseRate": 8,
@@ -6862,8 +6862,8 @@ function prepareDetailedInput(dt, starting) {
     return detailedKeyboard[name];
   }
   const steering = slide('steer', steer, steer * detailedKeyboard.steer < 0 ? cfg.keyboardCounterSteerRate : cfg.keyboardSteerRise);
-  const pedal = Math.max(slide('throttle', Number(gas), cfg.keyboardThrottleRise), detailedWheel?.throttle ?? padInput.gas);
-  const stopping = Math.max(slide('brake', Number(brake), cfg.keyboardBrakeRise), detailedWheel?.brake ?? padInput.brake);
+  const pedal = Math.max(slide('throttle', Number(gas), cfg.keyboardThrottleRise), detailedWheel?.throttle||0, padInput.gas);
+  const stopping = Math.max(slide('brake', Number(brake), cfg.keyboardBrakeRise), detailedWheel?.brake||0, padInput.brake);
   const speed = Math.abs(player.v);
   const wantReverse = stopping > .26 && pedal < .09 && (speed < cfg.reverseMaximumSpeed || detailedHold >= cfg.reverseHoldSeconds);
   detailedHold = wantReverse && !starting ? detailedHold + dt : 0;

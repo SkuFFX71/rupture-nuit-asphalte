@@ -142,6 +142,8 @@
     },
     step(car, input, dt) {
       const body = car.body, cfg = car.config.tires, inertia = car.config.wheel.inertia;
+      const brakes = car.config.brakes;
+      const brakingGripBlend = clamp((input.brake || 0) / (brakes?.fullGripPedal ?? 1), 0, 1);
       const orientation = body.rotation();
       const center = body.worldCom(), velocity = body.linvel(), angular = body.angvel();
       for (const wheel of car.wheels) {
@@ -175,11 +177,26 @@
             const slide = clamp((Math.abs(slipRatio(omega)) - cfg.combinedSlideStart) / (cfg.combinedSlideFull - cfg.combinedSlideStart), 0, 1);
             return sideDemand * (1 - Math.min(cfg.combinedSlideLoss, car.config.driftAssist ? .24 : .40) * slide);
           };
+          const service = wheel.serviceBrake || 0;
+          const serviceGrip = service > 0 && (wheel.front || !input.handbrake)
+            ? 1 + ((brakes?.brakingGrip?.[kind] ?? 1) - 1) * brakingGripBlend
+            : 1;
           const force = omega => {
             const x = rawX(omega);
-            return maxX * x / Math.max(1, Math.hypot(x, rawY(omega)));
+            const gripScale = x * longitudinal < 0 ? serviceGrip : 1;
+            return maxX * gripScale * x / Math.max(1, Math.hypot(x, rawY(omega)));
           };
-          wheel.omega = wheelOmega(wheel.omega, wheel.drive, wheel.brake, inertia, dt, wheel.radius, longitudinal / wheel.radius, force);
+          let brake=wheel.brake;
+          if((input.abs??brakes?.abs)&&service>0&&Math.abs(longitudinal)>brakes.absMinSpeed&&
+            (wheel.front||!input.handbrake)){
+            const sign=Math.sign(longitudinal);
+            const target=(longitudinal-sign*brakes.absSlip*floor)/wheel.radius;
+            // Limit the caliper torque to the slip the contact patch can sustain this step.
+            const available=sign*((wheel.omega-target)*inertia/dt+wheel.drive-wheel.radius*force(target));
+            brake=Math.min(service,Math.max(0,available));
+            wheel.absPressure=brake/service;
+          }
+          wheel.omega = wheelOmega(wheel.omega, wheel.drive, brake, inertia, dt, wheel.radius, longitudinal / wheel.radius, force);
           wheel.slip = slipRatio(wheel.omega);
           const lateralDemand = rawY(wheel.omega);
           const demand = Math.hypot(rawX(wheel.omega), lateralDemand);
@@ -193,6 +210,11 @@
           wheel.wear = Math.min(1, wheel.wear + dt * heat / cfg.wearEnergy);
         }
         wheel.temperature += (cfg.ambientTemperature - wheel.temperature) * cfg.cooling * dt;
+        if(car.config.brakes){
+          const tune=car.config.brakes;
+          const heat=wheel.serviceBrake*wheel.absPressure*Math.abs(wheel.omega);
+          wheel.brakeTemperature+=dt*(heat/tune.heatCapacity-tune.cooling*(wheel.brakeTemperature-tune.ambientTemperature));
+        }
         wheel.angle += wheel.omega * dt;
       }
     }
@@ -302,19 +324,14 @@
     },
     step(car, input, dt) {
       const cfg = car.config.brakes, pedal = clamp(input.brake || 0, 0, 1);
-      const velocity = car.body.linvel(), forward = rotate(car.body.rotation(), v(0, 0, 1));
-      const along = dot(velocity, forward);
-      const abs = input.abs ?? cfg.abs;
+      const serviceTorque = cfg.maxTorque * pedal * (1 + ((cfg.serviceBoost ?? 1) - 1) * pedal);
       for (const wheel of car.wheels) {
-        const locking = -Math.sign(along) * wheel.slip > cfg.absSlip;
-        if (abs && pedal > 0 && wheel.hit && Math.abs(along) > cfg.absMinSpeed) {
-          wheel.absPressure = clamp(wheel.absPressure + dt * (locking ? -cfg.absReleaseRate : cfg.absApplyRate), cfg.absMinimumPressure, 1);
-        } else wheel.absPressure = 1;
+        wheel.absPressure=1;
         const fade = 1 - cfg.maximumFade * clamp((wheel.brakeTemperature - cfg.fadeFrom) / (cfg.fadeTo - cfg.fadeFrom), 0, 1);
         const bias = wheel.front ? cfg.frontBias : 1 - cfg.frontBias;
-        const service = pedal * cfg.maxTorque * bias * .5 * fade * wheel.absPressure;
+        const service = serviceTorque * bias * .5 * fade;
+        wheel.serviceBrake=service;
         wheel.brake = service + (!wheel.front && input.handbrake ? cfg.handbrakeTorquePerRearWheel : 0);
-        wheel.brakeTemperature += dt * (service * Math.abs(wheel.omega) / cfg.heatCapacity - cfg.cooling * (wheel.brakeTemperature - cfg.ambientTemperature));
       }
     }
   };
