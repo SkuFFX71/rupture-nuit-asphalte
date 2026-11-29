@@ -20,8 +20,11 @@ Le comparatif A6 près de Chalon-sur-Saône reprend le même point de vue et la 
 - 653 tronçons enrichis dans la tuile pilote A6 et zéro intrusion des nouvelles glissières au contrôle des milieux de segment. Vérification des profils métalliques et béton par rayons dans Rapier, de la réapparition avec R et avec Y, et de la sortie et du retour dans la voiture par la croix de direction.
 - Chargement de la tuile de l’échangeur A36/A39 et vérification des deux références et des destinations. Le rapport JSON donne les libellés et les [mesures brutes](mesures.json).
 - Le banc Rapier du dépôt passe le choc contre un mur, la réinitialisation et la direction sous accélération. Le pilotage automatisé de **La ligne du Doubs** à Besançon a franchi les 32 portes et terminé premier en 1 min 23,8 s.
+- À L’Abergement-Sainte-Colombe, le test de conduite sur 914 m du tracé IGN n’a relevé aucun contact avec le décor. L’écart maximal entre les axes du jeu et du tracé IGN était de 14 cm.
 
 Les mesures de rendu utilisent Microsoft Edge avec SwiftShader et une vue figée de 1 150 × 740 pixels. En extérieur de jour sur l’A6, le rendu passe de 77 à 112 appels et de 1,58 à 1,98 million de triangles. Le temps CPU correspond à l’appel de rendu. La cadence logicielle mesure ce banc fixe et ne permet aucune conclusion sur les performances d’une ROG Ally X.
+
+Un essai supplémentaire avec accélération matérielle sur Intel UHD Graphics 630 en Direct3D 11 donne une médiane d’environ 55 i/s avant et 56 i/s après, sur 35 intervalles d’images à l’arrêt sur le pilote A6. La durée de cet essai permet de vérifier le fonctionnement sur cet ordinateur. Les performances en conduite prolongée et sur ROG Ally X restent à mesurer.
 
 ### Couverture
 
