@@ -7006,7 +7006,7 @@ function prepareBfcStart(resume) {
   button.disabled = true;
   message.hidden = false;
   message.textContent = 'Chargement du relief et des routes autour de Dijon…';
-  bfcLoading = import('./region.js?v=0.5.14').then(({Region}) => Region.create(new URL('.', document.baseURI)))
+  bfcLoading = import('./region.js?v=0.5.15-rc1').then(({Region}) => Region.create(new URL('.', document.baseURI)))
     .then(async region => {
       await careerRoster(region.base);
       const race = careerNext();
@@ -7040,7 +7040,7 @@ function startBfcDrive() {
     const sun = new THREE.DirectionalLight(0xffe1c2, 1.65);
     sun.position.set(-150, 230, 94);
     set.add(sun);
-    bfcRegion.attach(THREE, set, terrainDetail(), roadTexture);
+    bfcRegion.attach(THREE, set, terrainDetail(), roadTexture, new GLTFLoader());
     bfcScene = set;
     installBfcOrbit();
     prepareBfcHubs();

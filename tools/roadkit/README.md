@@ -1,0 +1,32 @@
+# RoadKit France
+
+Le catalogue associe 79 familles à trois niveaux de détail. Les modèles ont été créés dans Blender 5.2.3 à partir de profils, tôles, tubes et pièces paramétriques. Le fichier `roadkit.blend` contient les sources et les images originales de matériaux. Le GLB est une bibliothèque partagée, avec des matériaux métalliques et diélectriques, des UV et des cartes de normales pour les surfaces concernées.
+
+Le jeu utilise les voies séparées d’origine. Le calage avec OpenStreetMap apporte les voies par sens lorsqu’elles sont renseignées et les bretelles. Le shader place les lignes longitudinales avec des distances métriques et réserve la place disponible aux accotements. Les zébras et les joints de pont ajoutés sont des éléments de rendu. Les altitudes et le profil vertical des ponts restent ceux de la carte existante.
+
+Les directions, numéros de sortie et implantations cartographiées proviennent d’OpenStreetMap. Les glissières déjà relevées utilisent les nouveaux profils. Les glissières complémentaires sont déduites des deux chaussées et des emprises de pont signalées, avec contrôle du dégagement et exclusion des rails déjà cartographiés. Ce sont des propositions de placement pour le jeu. Les équipements dont l’implantation est inconnue restent disponibles dans le catalogue. La barrière animée est limitée aux voies de péage identifiées et suffisamment étroites. Les dimensions sans mesure publiée sont des approximations artistiques.
+
+Les modèles ponctuels sont fusionnés par matériau au chargement, puis instanciés par cellules de 320 m. Les cellules proches utilisent le détail fin et les deux niveaux simplifiés prennent le relais au-delà de 490 m et de 1 050 m. Les cellules à plus de 2 050 m ne sont plus affichées. Les glissières et panneaux sont groupés par tuile, les collisions Rapier sont simplifiées et suivent les volumes utiles. Les vis et les marquages ont un rôle visuel.
+
+## Reproduction
+
+Depuis la racine du dépôt avec Blender, Node et Python. Le traitement des données utilise osmium, pyproj et Shapely.
+
+```text
+blender -b -t 4 --python-exit-code 1 -P tools/roadkit/build_models.py -- bfc/roadkit
+python tools/roadkit/build_data.py bfc/data <dossier-des-extraits-Geofabrik>
+node tools/roadkit/integrate.mjs
+python tools/roadkit/verify.py
+node tools/test-bfc-physics.mjs
+python bfc/serve.py --port 8775
+```
+
+Le comparatif utilise le serveur du jeu et celui du commit de départ `79d3f10`, sur le port 8774. Le script ci-dessous demande Playwright et Microsoft Edge. Il enregistre les vues extérieures et cockpit de jour et de nuit, les planches des modèles et les mesures de rendu.
+
+```text
+python tools/roadkit/browser_test.py --output captures
+```
+
+Les références consultées figurent dans `reference-credits.json`. Les photographies restent en dehors du jeu. Les sources techniques et les licences sont détaillées dans [Sources.html](../../bfc/Sources.html).
+
+Les captures du pilote A6, les vues de l’échangeur A36/A39, les trois planches et les résultats des contrôles sont regroupés dans le [rapport de validation](../../docs/roadkit/README.md).
