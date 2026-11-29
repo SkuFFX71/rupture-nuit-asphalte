@@ -124,7 +124,7 @@ function clipRoadPolygon(poly, signedDistance) {
   return result;
 }
 
-export function buildRoadMesh(roads, hAt, config, lod = 1, ground = null, motorway = null) {
+export function buildRoadMesh(roads, hAt, config, lod = 1, ground = null, motorway = null, bridges = null) {
   const positions = [], colors = [], normals = [], uv = [], line = [], indices = [];
   const layout = [], marks = [];
   // Use exactly the triangles that the renderer draws, including the LOD border fans.
@@ -140,6 +140,7 @@ export function buildRoadMesh(roads, hAt, config, lod = 1, ground = null, motorw
     bins[z * n + x].push(k);
   }
   for (let i = 0; i < roads.length; i += 5) {
+    if(bridges?.has(i/5))continue;
     const meta = roads[i + 4], klass = meta & 255, width = roadWidth(meta);
     if (klass > (lod === 4 ? 4 : lod === 2 ? 8 : 9)) continue;
     const [ax, az, bx, bz] = [roads[i], roads[i+1], roads[i+2], roads[i+3]].map(v => v / config.scale);

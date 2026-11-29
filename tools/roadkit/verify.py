@@ -71,9 +71,9 @@ for tile,sizes in config['sizes'].items():
     for x,z,yaw,style,arrow,ref,names,source,exit in content['signs']:
         assert source=='junction' and len(names) and all(name.strip() for name in names)
     for a,b,c,d,kind in content['rails']:
-        assert 0<math.hypot(c-a,d-b)<=4.04 and kind in (0,1)
+        assert 0<math.hypot(c-a,d-b)<=4.04 and kind in (0,1,2)
 
-assert {'A6','A36','A39','N70','N80'}==refs
+assert {'A6','A36','A39','N70','N80'}<=refs
 assert totals['signs']>=60 and totals['rails']>1000 and totals['zebras']>0
 print(len(meta['variants']),'models;',len(roots),'LOD entries;',maxima,'max triangles; placements',dict(totals),flush=True)
 
@@ -99,3 +99,15 @@ for tile,sizes in traffic['tiles'].items():
 assert heads==traffic['coverage']['lightHeads'] and len(groups)==traffic['coverage']['signalGroups']
 assert signs==sum(traffic['coverage']['placedSigns'].values())
 print(heads,'active traffic heads;',len(groups),'signal groups;',signs,'regulatory and named sign placements',flush=True)
+
+bridge_dir=ROOT/'data/bridges'
+bridges=json.loads((bridge_dir/'manifest.json').read_text(encoding='utf8'))
+for tile,count in bridges['tiles'].items():
+    rows=json.loads(gzip.decompress((bridge_dir/f'{tile}.json.gz').read_bytes()))
+    assert count==len(rows)==len({index for index,_ in rows}),tile
+    for index,offset in rows:
+        assert 0<=index<full['tiles'][tile] and len(offset)>=2,tile
+        assert all(0<=value<=7 for value in offset) and max(offset)>.005,tile
+assert config['concreteMedianKm']>500 and bridges['motorwayCrossings']>600
+print(bridges['spans'],'bridge spans;',bridges['crossings'],'grade-separated crossing points;',
+      config['concreteMedianKm'],'km of concrete medians',flush=True)

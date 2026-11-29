@@ -131,7 +131,7 @@ def main():
             if not structure and highway not in ('motorway','motorway_link','trunk','trunk_link','primary'):
                 continue
             direct=refs(tag.get('ref',''))
-            route=next((value for value in direct if value in PRIORITY),'')
+            route=next((value for value in direct if value.startswith('A') or value in PRIORITY),'')
             if not structure and not route and highway!='motorway_link':continue
             if tag.get('tunnel') not in (None,'no') or tag.get('construction'):continue
             try:
@@ -251,41 +251,45 @@ def main():
             covered_rails[key]=shape
         return len(covered_rails[key].query(centre,predicate='dwithin',distance=2.8))==0
 
-    def offset(at,yaw,ref,width,side):
+    def offset(at,yaw,ref,width,side,distance=None):
         aligned=[(v,w) for v,w in endpoints[(at,ref)] if v[0]*yaw[0]+v[1]*yaw[1]>.85]
         dx,dz=(sum(v[k] for v,_ in aligned) for k in (0,1))
         length=math.hypot(dx,dz) or 1
-        offset=max((w for _,w in aligned),default=width)*.5+.97
+        offset=distance if distance is not None else max((w for _,w in aligned),default=width)*.5+.97
         return at[0]+dz/length*offset*side,at[1]-dx/length*offset*side
 
     reserved=[]
+    concrete=[]
     for axis,ref,direction,width,flag in main_lines:
         if axis.length<1.0:continue
         a,b=axis.coords;mid=axis.interpolate(.5,normalized=True)
         dominant=direction[1] if abs(direction[1])>=abs(direction[0]) else direction[0]
-        sides=[-1,1] if flag&1 else []
-        if dominant>.05 and -1 not in sides:
+        sides=[(-1,0,None),(1,0,None)] if flag&1 else []
+        if dominant>.05 and not sides:
             for idx in main_index.query(mid,predicate='dwithin',distance=24):
                 opposite,to_ref,travel,other_width,_=main_lines[idx]
                 if ref!=to_ref or sum(a*b for a,b in zip(direction,travel))>-.92:continue
                 there=nearest_points(mid,opposite)[1]
                 separation=(there.x-mid.x)*(-direction[1])+(there.y-mid.y)*direction[0]
                 if width*.5+other_width*.5+2.15<=separation<=21:
-                    sides.append(-1);break
-        for side in sides:
-            p,q=offset(a,direction,ref,width,side),offset(b,direction,ref,width,side)
+                    centre=(separation+(width-other_width)*.5)*.5
+                    sides.append((-1,2,centre));break
+        for side,kind,distance in sides:
+            p,q=offset(a,direction,ref,width,side,distance),offset(b,direction,ref,width,side,distance)
             n=max(1,math.ceil(math.dist(p,q)/4))
-            if not missing_rail(p,q):continue
+            if kind!=2 and not missing_rail(p,q):continue
             for step in range(n):
                 start,end=step/n,(step+1)/n
                 va=(p[0]+(q[0]-p[0])*start,p[1]+(q[1]-p[1])*start)
                 vb=(p[0]+(q[0]-p[0])*end,p[1]+(q[1]-p[1])*end)
+                if kind==2 and not missing_rail(va,vb):continue
                 probes=[closest(x,z,20) for x,z in (va,vb,((va[0]+vb[0])*.5,(va[1]+vb[1])*.5))]
                 if any(not hit or hit[0]<.72 for hit in probes):continue
                 key,_,_=local((va[0]+vb[0])*.5,(va[1]+vb[1])*.5)
                 i,j=key
                 vals=[round(k,2) for k in (va[0]-i*size,va[1]-j*size,vb[0]-i*size,vb[1]-j*size)]
-                output[key]['rails'].append([*vals,0]);reserved.append(math.dist(va,vb))
+                output[key]['rails'].append([*vals,kind])
+                (concrete if kind==2 else reserved).append(math.dist(va,vb))
 
     prop_seen=set()
     for ident,x,z,model,direction in points:
@@ -399,7 +403,8 @@ def main():
         stats[name]=[len(value[k]) for k in ('lanes','props','signs','joints','zebras','rails')]
         (out/f'{name}.json.gz').write_bytes(gzip.compress(json.dumps(value,ensure_ascii=False,separators=(',',':')).encode(),mtime=0))
     meta={'license':'ODbL 1.0','source':'OpenStreetMap via Geofabrik','routesKm':{k:round(v/1000,2) for k,v in surfaces.items()},
-          'sizes':stats,'props':dict(props),'junctionSigns':signs,'zebraStripes':zebras,'inferredRailsKm':round(sum(reserved)/1000,2)}
+          'sizes':stats,'props':dict(props),'junctionSigns':signs,'zebraStripes':zebras,
+          'inferredRailsKm':round(sum(reserved)/1000,2),'concreteMedianKm':round(sum(concrete)/1000,2)}
     (out/'manifest.json').write_text(json.dumps(meta,ensure_ascii=False,separators=(',',':')),encoding='utf8')
     print({k:v for k,v in meta.items() if k!='sizes'},len(stats),'tiles',flush=True)
 

@@ -76,10 +76,17 @@
       for (const wheel of car.wheels) {
         const tune = wheel.tune;
         const origin = add(at, rotate(orientation, wheel.mount));
-        const distance = castHeightRay(height, origin, down, tune.droop + wheel.radius);
+        const limit=tune.droop+wheel.radius;
+        const ground=castHeightRay(height,origin,down,limit);
+        const deck=car.bridgeHandles?.size && down.y<-.08
+          ? car.world.castRayAndGetNormal(new car.rapier.Ray(origin,down),limit,true,
+            undefined,undefined,undefined,car.body,collider=>car.bridgeHandles.has(collider.handle))
+          : null;
+        const onDeck=deck?.normal.y>.3&&(ground===null||deck.timeOfImpact<ground);
+        const distance=onDeck?deck.timeOfImpact:ground;
         const lastLength = wheel.length;
         wheel.length = distance === null ? tune.droop : clamp(distance - wheel.radius, tune.min, tune.droop);
-        const normal = distance === null ? UP : groundNormal(height, add(origin, mul(down, distance)));
+        const normal = onDeck?deck.normal:distance===null?UP:groundNormal(height, add(origin, mul(down, distance)));
         const point = distance === null ? null : add(origin, mul(down, distance));
         const compression = tune.rest - wheel.length;
         const damperSpeed = car.config.suspension.maxDamperSpeed;
@@ -90,7 +97,7 @@
         wheel.normal = normal;
         if (point && car.config.tires) {
           const tires = car.config.tires;
-          wheel.surface = car.ground.surface(point.x, point.z);
+          wheel.surface = car.ground.surface(point.x, point.z,onDeck);
           const grip = tires.surface[wheel.surface] ?? tires.surface.asphalt;
           wheel.grip = (wheel.grip ?? grip) + (grip - (wheel.grip ?? grip)) * (1 - Math.exp(-dt / tires.gripResponseSeconds));
         }
@@ -418,9 +425,9 @@
       this.reset(0, 0, 0);
     }
 
-    reset(x, z, yaw) {
+    reset(x, z, yaw, surfaceY) {
       this.ensureGround(x, z);
-      const position = v(x, this.ground.height(x, z) + this.config.chassis.spawnClearance, z);
+      const position = v(x, (surfaceY??this.ground.height(x,z)) + this.config.chassis.spawnClearance, z);
       const orientation = { ...IDENTITY, y: Math.sin(yaw / 2), w: Math.cos(yaw / 2) };
       this.body.setTranslation(position, true);
       this.body.setRotation(orientation, true);

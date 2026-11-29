@@ -1,10 +1,11 @@
 const STEEL=[[-.038,.49],[.025,.505],[.085,.555],[.075,.592],[.006,.629],[-.017,.653],
   [.006,.677],[.075,.716],[.085,.754],[.025,.800],[-.038,.815]];
 const CONCRETE=[[-.25,0],[.30,0],[.30,.074],[.202,.27],[.103,.78],[.066,.826],[-.111,.826],[-.146,.801],[-.206,.049]];
+const MEDIAN=[[-.325,0],[.325,0],[.325,.065],[.214,.28],[.11,.82],[-.11,.82],[-.214,.28],[-.325,.065]];
 
 function shell(points) { return [...points,...[...points].reverse().map(([x,y])=>[x-.006,y])]; }
-const VERTICES=[shell(STEEL),CONCRETE];
-const FAR=[shell(STEEL.filter((_,i)=>i%2===0)),CONCRETE];
+const VERTICES=[shell(STEEL),CONCRETE,MEDIAN];
+const FAR=[shell(STEEL.filter((_,i)=>i%2===0)),CONCRETE,MEDIAN];
 
 function mesh(THREE, profile, positions, indices, uv, name, color, metallic, roughness) {
   const geometry=new THREE.BufferGeometry();
@@ -35,10 +36,10 @@ function mesh(THREE, profile, positions, indices, uv, name, color, metallic, rou
 const key=(x,z,kind)=>`${Math.round(x*20)}:${Math.round(z*20)}:${kind}`;
 
 export function sweeps(THREE, records, height, lod, roadAt) {
-  const vertices=[[],[]],indices=[[],[]],uv=[[],[]];
+  const vertices=[[],[],[]],indices=[[],[],[]],uv=[[],[],[]];
   const blocks=[],posts=[],bolts=[],junctions=new Map(),supports=new Set();
   const segments=[];
-  for(const [ax,az,bx,bz,kind] of records){
+  for(const [ax,az,bx,bz,kind,ay,by] of records){
     const length=Math.hypot(bx-ax,bz-az);
     if(length<.25||!VERTICES[kind])continue;
     const vx=(bx-ax)/length,vz=(bz-az)/length;
@@ -50,7 +51,7 @@ export function sweeps(THREE, records, height, lod, roadAt) {
       if(!junctions.has(k))junctions.set(k,[]);
       junctions.get(k).push(n);
     }
-    segments.push({ax,az,bx,bz,kind,length,n});
+    segments.push({ax,az,bx,bz,kind,length,n,ay,by});
   }
   function miter(x,z,kind,n){
     const others=junctions.get(key(x,z,kind));
@@ -60,14 +61,15 @@ export function sweeps(THREE, records, height, lod, roadAt) {
     const scale=1/Math.max(.7,m[0]*n[0]+m[1]*n[1]);
     return [m[0]*scale,m[1]*scale];
   }
-  for(const {ax,az,bx,bz,kind,length,n} of segments){
+  for(const {ax,az,bx,bz,kind,length,n,ay,by} of segments){
     const profile=(lod===1?VERTICES:FAR)[kind], size=profile.length;
-    const dx=bx-ax,dz=bz-az,yaw=Math.atan2(dx,dz),steps=Math.ceil(length/(kind===1?4:3));
+    const dx=bx-ax,dz=bz-az,yaw=Math.atan2(dx,dz),steps=Math.ceil(length/(kind===0?3:4));
     const left=miter(ax,az,kind,n),right=miter(bx,bz,kind,n);
     const v=vertices[kind],f=indices[kind],t=uv[kind],start=v.length/3;
     let previous;
     for(let i=0;i<=steps;i++){
-      const u=i/steps,x=ax+u*dx,z=az+u*dz,y=height(x,z);
+      const u=i/steps,x=ax+u*dx,z=az+u*dz;
+      const y=ay===undefined?height(x,z):ay+(by-ay)*u;
       const m=i===0?left:i===steps?right:n;
       for(const [offset,elev] of profile){
         v.push(x+offset*m[0],y+elev,z+offset*m[1]);t.push(u*length,elev);
@@ -82,9 +84,12 @@ export function sweeps(THREE, records, height, lod, roadAt) {
         const run=Math.hypot(length/steps,y-py)+.075;
         if(kind===0){
           blocks.push([(x+px)/2+.021*n[0],(y+py)/2+.652,(z+pz)/2+.021*n[1],.145,.335,run,0,yaw,pitch]);
-        }else{
+        }else if(kind===1){
           blocks.push([(x+px)/2+.018*n[0],(y+py)/2+.14,(z+pz)/2+.018*n[1],.54,.28,run,0,yaw,pitch]);
           blocks.push([(x+px)/2-.012*n[0],(y+py)/2+.548,(z+pz)/2-.012*n[1],.31,.56,run,0,yaw,pitch]);
+        }else{
+          blocks.push([(x+px)/2,(y+py)/2+.135,(z+pz)/2,.62,.27,run,0,yaw,pitch]);
+          blocks.push([(x+px)/2,(y+py)/2+.545,(z+pz)/2,.39,.55,run,0,yaw,pitch]);
         }
       }
       if(kind===0&&(!i||i===steps||lod===1)){
@@ -105,5 +110,6 @@ export function sweeps(THREE, records, height, lod, roadAt) {
   const meshes=[];
   if(indices[0].length)meshes.push(mesh(THREE,0,vertices[0],indices[0],uv[0],'Glissière profil W',0xacb8bb,.79,.40));
   if(indices[1].length)meshes.push(mesh(THREE,1,vertices[1],indices[1],uv[1],'Séparateur béton profilé',0xa1a098,.02,.83));
+  if(indices[2].length)meshes.push(mesh(THREE,2,vertices[2],indices[2],uv[2],'Séparateur central DBA',0xb5b0a5,.02,.89));
   return {meshes,blocks,posts,bolts};
 }

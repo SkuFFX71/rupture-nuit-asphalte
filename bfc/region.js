@@ -1,9 +1,10 @@
-import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.15-rc1';
-import { roadsideMeshes } from './roadside.js?v=0.5.15-traffic';
+import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.15-bridge';
+import { roadsideMeshes } from './roadside.js?v=0.5.15-bridge';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.10';
-import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.13';
+import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.15-bridge';
 import { renderedHeight, zebraMesh } from './roadkit-layout.js?v=0.5.15-rc1';
 import { RoadKitModels } from './roadkit-models.js?v=0.5.15-traffic';
+import { bridgeOffset } from './bridge-decks.js?v=0.5.15-bridge';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
@@ -67,8 +68,8 @@ export class Region {
   static async create(base) {
     const region = new Region(base, await MapGen.generate(base));
     const files = ['roadside/manifest.json','buildings/manifest.json?v=0.5.12','neighbor-regions.json','forest/manifest.json',
-      'roofs/manifest.json?v=0.5.13','communes-detail.json?v=0.5.12','roadkit/manifest.json?v=0.5.15-rc1','traffic/manifest.json?v=1'];
-    const [roadside,buildings,neighbors,forest,roofs,communes,roadKit,traffic] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
+      'roofs/manifest.json?v=0.5.13','communes-detail.json?v=0.5.12','roadkit/manifest.json?v=0.5.15-bridge','traffic/manifest.json?v=1','bridges/manifest.json?v=1'];
+    const [roadside,buildings,neighbors,forest,roofs,communes,roadKit,traffic,bridges] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
       .then(response=>response.ok?response.json():null).catch(()=>null)));
     region.roadsideConfig = roadside;
     region.buildingsConfig = buildings;
@@ -77,6 +78,7 @@ export class Region {
     region.detailPlaces = communes || [];
     region.roadKitConfig=roadKit;
     region.trafficConfig=traffic;
+    region.bridgeConfig=bridges;
     if(forest?.side*forest?.cell===region.size)region.forestConfig=forest;
     region.overviewTask = fetch(new URL('data/overview.bin', base)).then(response => {
       if (!response.ok) throw new Error('Aperçu régional indisponible.');
@@ -101,7 +103,7 @@ export class Region {
     this.sceneryRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.15-traffic', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.15-bridge', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -123,6 +125,7 @@ export class Region {
     this.terrainMaterial = new THREE.MeshStandardMaterial({map: terrainTexture, vertexColors: true, roughness: .99});
     if(this.forestConfig)this.forestView = new RegionForest(THREE,scene,this);
     this.roadMaterial = roadMaterial(THREE, asphaltTexture);
+    this.bridgeMaterial=new THREE.MeshStandardMaterial({color:0xa5a29a,roughness:.88,side:THREE.DoubleSide});
     if((this.roadKitConfig||this.trafficConfig)&&roadKitLoader){
       this.roadKitView=new RoadKitModels(THREE,scene,this.base,roadKitLoader,()=>{
         for(const tile of this.tiles.values())this.addRoadKitModels(tile);
@@ -165,11 +168,19 @@ export class Region {
       const hasRoofs=Boolean(buildingConfig&&this.roofConfig?.tiles[tileId]);
       const hasRoadKit=Boolean(this.roadKitConfig?.sizes[tileId]);
       const hasTraffic=lod<=2&&Boolean(this.trafficConfig?.tiles[tileId]);
-      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary,revised,hasWater,hasRoofs,hasRoadKit,hasTraffic});
+      const hasBridges=Boolean(this.bridgeConfig?.tiles[tileId]);
+      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary,revised,hasWater,hasRoofs,hasRoadKit,hasTraffic,hasBridges});
     }).then(data => {
       if (this.targets && !this.targets.has(tileId) && !this.pins.has(tileId)) return null;
       const tile = {x, z, lod, originX: x * this.size, originZ: z * this.size, ...data};
       tile.roadIndex = makeRoadIndex(data.roads, this.config);
+      if(tile.bridges){
+        tile.deckIndex=new Map(tile.bridges.spans.map(span=>{
+          span.originX=tile.originX;
+          span.originZ=tile.originZ;
+          return [span.index,span];
+        }));
+      }
       if (old) this.remove(old);
       this.tiles.set(tileId, tile);
       if (this.scene) this.draw(tile);
@@ -184,17 +195,30 @@ export class Region {
     tile.meshes = [];
     const terrainMaterial = tile.forest && tile.terrain?.indices.length ?
       forestGroundMaterial(THREE,this.terrainMaterial,tile.forest,this.forestConfig.side,this.size) : this.terrainMaterial;
-    for (const [layer, material] of [[tile.terrain,terrainMaterial],[tile.water,this.waterMaterial],[tile.road,this.roadMaterial],[tile.buildingsMesh,this.buildingMaterial]]) {
+    for (const [layer, material] of [[tile.terrain,terrainMaterial],[tile.water,this.waterMaterial],[tile.road,this.roadMaterial],
+      [tile.bridges?.asphalt,this.roadMaterial],[tile.buildingsMesh,this.buildingMaterial]]) {
       if (!layer?.indices.length) continue;
       const mesh = new THREE.Mesh(geometry(THREE, layer), material);
       if(layer===tile.water)mesh.name='Surfaces en eau IGN';
+      if(layer===tile.bridges?.asphalt)mesh.name='Chaussées sur ouvrage';
       mesh.position.set(tile.originX, 0, tile.originZ);
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       scene.add(mesh);
       tile.meshes.push(mesh);
     }
-    if(tile.roadside||tile.traffic||(tile.roadKit&&tile.lod<=2)){
+    if(tile.bridges?.faces?.length){
+      const frame=new THREE.BufferGeometry();
+      frame.setAttribute('position',new THREE.BufferAttribute(tile.bridges.frame,3));
+      frame.setIndex(new THREE.BufferAttribute(tile.bridges.faces,1));
+      frame.computeVertexNormals();
+      const view=new THREE.Mesh(frame,this.bridgeMaterial);
+      view.name='Tabliers et dessous de pont';
+      view.position.set(tile.originX,0,tile.originZ);
+      view.matrixAutoUpdate=false;view.updateMatrix();
+      scene.add(view);tile.meshes.push(view);
+    }
+    if(tile.roadside||tile.traffic||(tile.lod<=2&&(tile.bridges||tile.roadKit))){
       const ground=(x,z)=>gridHeight(tile.elevation,this.config,x,z);
       const at=(x,z)=>this.nearest(x+tile.originX,z+tile.originZ,36,true);
       const height=renderedHeight(tile.terrain,this.config,tile.lod,ground);
@@ -203,7 +227,17 @@ export class Region {
         const road=at(x,z);
         return road.point?{...road,point:{x:road.point.x-tile.originX,z:road.point.z-tile.originZ}}:road;
       };
-      const data={rails:[...(tile.roadside?.rails||[]),...(tile.roadKit?.rails||[])],
+      const baseRails=[...(tile.roadside?.rails||[]),...(tile.roadKit?.rails||[])];
+      const rails=tile.bridges ? baseRails.filter(([ax,az,bx,bz])=>{
+        const x=(ax+bx)*.5,z=(az+bz)*.5,dx=bx-ax,dz=bz-az,len=Math.hypot(dx,dz);
+        return !tile.bridges.spans.some(span=>{
+          const t=((x-span.ax)*span.dx+(z-span.az)*span.dz)/span.length;
+          if(t<0||t>1||Math.abs((dx*span.dx+dz*span.dz)/len)<.85)return false;
+          const gap=Math.abs((x-span.ax)*span.dz-(z-span.az)*span.dx)-span.width*.5;
+          return gap>-.75&&gap<1.75&&bridgeOffset(span.offsets,t)>.5;
+        });
+      }) : baseRails;
+      const data={rails:[...rails,...(tile.bridges?.rails||[])],pillars:tile.bridges?.pillars,
         signs:[...(tile.roadside?.signs||[]),...(tile.roadKit?.signs||[]),...(tile.traffic?.panels||[])]};
       const {meshes,blocks}=roadsideMeshes(THREE,data,height,tile.lod,roadAt,tile.roadKit?.joints);
       const zebras=zebraMesh(THREE,tile.roadKit?.zebras,height);
@@ -219,8 +253,9 @@ export class Region {
       }
       this.addRoadKitModels(tile);
     }
-    if(tile.roadsideIndex||tile.buildings.length)this.sceneryRevision++;
+    if(tile.roadsideIndex||tile.buildings.length||tile.bridges)this.sceneryRevision++;
     tile.terrain = tile.road = tile.buildingsMesh = tile.water = null;
+    if(tile.bridges)tile.bridges.asphalt=tile.bridges.frame=tile.bridges.faces=null;
   }
 
   remove(tile) {
@@ -316,7 +351,7 @@ export class Region {
         if (!tile) continue;
         const data = tile.roads, tx = tile.originX, tz = tile.originZ;
         for (const k of roadOffsets(tile, x-tx, z-tz, radius)) {
-          visit(tx + data[k]/scale, tz + data[k+1]/scale, tx + data[k+2]/scale, tz + data[k+3]/scale, data[k+4]);
+          visit(tx + data[k]/scale, tz + data[k+1]/scale, tx + data[k+2]/scale, tz + data[k+3]/scale, data[k+4],tile,k/5);
         }
       }
     }
@@ -347,9 +382,48 @@ export class Region {
     return result;
   }
 
+  nearbyDecks(x,z,radius) {
+    const result=[], margin=radius+16;
+    for(let j=Math.floor((z-margin)/this.size);j<=Math.floor((z+margin)/this.size);j++){
+      for(let i=Math.floor((x-margin)/this.size);i<=Math.floor((x+margin)/this.size);i++){
+        const tile=this.tiles.get(id(i,j));
+        if(!tile?.deckIndex)continue;
+        const lx=x-tile.originX,lz=z-tile.originZ;
+        for(const span of tile.deckIndex.values()){
+          const reach=radius+span.width*.5+1;
+          if(lx>=Math.min(span.ax,span.bx)-reach&&lx<=Math.max(span.ax,span.bx)+reach&&
+            lz>=Math.min(span.az,span.bz)-reach&&lz<=Math.max(span.az,span.bz)+reach)result.push(span);
+        }
+      }
+    }
+    return result;
+  }
+
+  roadHeight(tile,index,t,x,z) {
+    const span=tile.deckIndex?.get(index);
+    return this.height(x,z)+(span?bridgeOffset(span.offsets,t):0);
+  }
+
+  deckHeightAt(x,z,yaw,referenceY=Infinity) {
+    let closest=Infinity, result;
+    for(const span of this.nearbyDecks(x,z,2)){
+      if(yaw!==undefined&&Math.abs(span.dx*Math.sin(yaw)+span.dz*Math.cos(yaw))<.82)continue;
+      const lx=x-span.originX-span.ax,lz=z-span.originZ-span.az;
+      const t=(lx*span.dx+lz*span.dz)/span.length;
+      if(t<0||t>1)continue;
+      const gap=Math.abs(lx*span.dz-lz*span.dx);
+      if(gap>span.width*.5||gap>=closest)continue;
+      const y=this.height(x,z)+bridgeOffset(span.offsets,t);
+      if(y>referenceY)continue;
+      result=y;
+      closest=gap;
+    }
+    return result;
+  }
+
   nearest(x, z, radius = 60, drivable = false) {
     let best = Infinity, match = {gap: Infinity, point: null, yaw: 0, surface: 'grass'};
-    this.eachRoad(x, z, radius, (ax, az, bx, bz, meta) => {
+    this.eachRoad(x, z, radius, (ax, az, bx, bz, meta,tile,index) => {
       const kind = meta & 255;
       if (drivable && (kind > 7 || ((meta >>> 24) & 4))) return;
       const dx = bx - ax, dz = bz - az;
@@ -359,7 +433,8 @@ export class Region {
       const gap = distance - roadWidth(meta) * .5;
       if (gap >= best || distance > radius * 1.5) return;
       best = gap;
-      match = { gap, point: {x: px, z: pz}, yaw: Math.atan2(dx, dz), surface: STATES[(meta >>> 16) & 255] || 'asphalt', kind,width:roadWidth(meta) };
+      match = {gap,point:{x:px,z:pz},yaw:Math.atan2(dx,dz),surface:STATES[(meta>>>16)&255]||'asphalt',
+        kind,width:roadWidth(meta),deck:tile.deckIndex?.get(index),factor};
     });
     return match;
   }
@@ -368,7 +443,9 @@ export class Region {
     let road = this.nearest(x, z, 170, true);
     if (!road.point) road = this.nearest(x, z, 950, true);
     if (!road.point) throw new Error('Aucune route carrossable trouvée près de ce repère.');
-    return {...road.point, angle: road.yaw};
+    const {x:px,z:pz}=road.point;
+    const y=this.height(px,pz)+(road.deck?bridgeOffset(road.deck.offsets,road.factor):0);
+    return {x:px,z:pz,y,angle:road.yaw};
   }
 
   radar(ctx, player) {

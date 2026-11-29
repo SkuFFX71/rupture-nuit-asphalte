@@ -28,4 +28,13 @@ Un essai supplémentaire avec accélération matérielle sur Intel UHD Graphics 
 
 ### Couverture
 
-Le complément routier annote 39 973 tronçons et ajoute 95 panneaux de sortie à partir d’OpenStreetMap. Les 462,36 km de glissières complémentaires sont calculés à partir de la géométrie des chaussées et des ponts. Les glissières relevées sont conservées à part. Le jeu utilise le relief existant pour le profil vertical des ponts. Les modèles de portiques, installations de péage, aires et autres équipements qui manquent d’une implantation vérifiable sont disponibles dans le catalogue. Les [sources et leurs licences](../../bfc/Sources.html) distinguent les données cartographiques et les références techniques.
+Le comparatif de la préversion 0.5.15-rc1 utilise 39 973 tronçons enrichis, 95 panneaux de sortie et 462,36 km de glissières calculées. Les glissières relevées sont conservées à part. Les modèles de portiques, installations de péage, aires et autres équipements qui manquent d’une implantation vérifiable sont disponibles dans le catalogue. Les [sources et leurs licences](../../bfc/Sources.html) distinguent les données cartographiques et les références techniques.
+
+### Ponts et terre-pleins après le comparatif
+
+- 557,51 km de séparateurs centraux DBA calculés d’après les emprises et les dégagements. Contrôle Rapier d’un séparateur sur l’A6, à 1,46 m du bord de chaussée pour l’axe du dispositif.
+- À Dole, passages testés sur et sous l’échangeur A36/A39 avec quatre roues en appui au croisement et 6,57 m entre les axes de chaussée.
+- À Chalon, passages testés sur les deux chaussées de l’A6 et sur la D978 en dessous, avec quatre roues en appui au croisement et une rehausse de 6 m.
+- Le test de roulage a suivi un parcours de 572 m de l’A6, raccordements compris, avec au moins deux roues en appui après la mise en route. La réapparition a conservé le niveau sur l’A6 et sur la D978.
+
+Le générateur couvre 123 tuiles contenant des profils rehaussés. Les deux points pilotes utilisent des écarts tirés de la BD TOPO IGN. Les autres rehausses et les profils d’approche sont estimés. Les [captures dans le jeu](ponts-separateurs.jpg) montrent l’échangeur de Dole, le passage de la D978 et les séparateurs sur l’A6.

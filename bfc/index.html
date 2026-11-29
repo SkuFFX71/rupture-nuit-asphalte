@@ -6501,7 +6501,7 @@ const detailedRapier = (() => {const exports = {};"use strict";Object.defineProp
 //# sourceMappingURL=rapier.cjs.map
 
 return exports;})();
-</script><script src="physics.js?v=0.5.14"></script><script src="damage-visual.js?v=0.5.14"></script><script>
+</script><script src="physics.js?v=0.5.15-bridge"></script><script src="damage-visual.js?v=0.5.14"></script><script>
 
 const detailedCarConfig = {
   "id": "m3-e46",
@@ -6777,7 +6777,8 @@ const detailedGround = {
     const shoulder = 1 - clamp(detailedRoadGap(x, z) / 2.2, 0, 1);
     return terrainHeight(x, z) + .52 * shoulder * shoulder * (3 - 2 * shoulder);
   },
-  surface(x, z) {
+  surface(x, z,onDeck=false) {
+    if(isBfcActive()&&onDeck)return detailedWet?'wet':'asphalt';
     if(isBfcActive()){const road=bfcRoad(x+bfcOriginX,z+bfcOriginZ);return road.gap>2.25?'grass':road.gap>0?'dirt':detailedWet&&road.surface==='asphalt'?'wet':road.surface;}
     const gap = detailedRoadGap(x, z);
     return gap <= 0 ? detailedWet ? 'wet' : 'asphalt' : gap < 2.5 ? 'dirt' : 'grass';
@@ -6811,7 +6812,8 @@ function placeDetailedDrive(position, yaw) {
     detailedVehicle = new RupturePhysics.Vehicle(detailedRapier, detailedConfiguration(player.setup.parts), detailedGround);
     detailedSource = source;
   }
-  detailedVehicle.reset(position.x-(isBfcActive()?bfcOriginX:0), position.z-(isBfcActive()?bfcOriginZ:0), yaw);
+  const surfaceY=isBfcActive()?(position.y??bfcRegion.deckHeightAt(position.x,position.z,yaw)):undefined;
+  detailedVehicle.reset(position.x-(isBfcActive()?bfcOriginX:0), position.z-(isBfcActive()?bfcOriginZ:0), yaw,surfaceY);
   player.altitude = detailedVehicle.current.position.y;
   detailedHold = 0;
   Object.assign(detailedKeyboard, { throttle: 0, brake: 0, steer: 0 });
@@ -7006,7 +7008,7 @@ function prepareBfcStart(resume) {
   button.disabled = true;
   message.hidden = false;
   message.textContent = 'Chargement du relief et des routes autour de Dijon…';
-  bfcLoading = import('./region.js?v=0.5.15-traffic').then(({Region}) => Region.create(new URL('.', document.baseURI)))
+  bfcLoading = import('./region.js?v=0.5.15-bridge').then(({Region}) => Region.create(new URL('.', document.baseURI)))
     .then(async region => {
       await careerRoster(region.base);
       const race = careerNext();
@@ -7060,6 +7062,8 @@ function startBfcDrive() {
 }
 
 function bfcHeight(x, z) { return bfcRegion.height(x, z); }
+function bfcRoadHeight(x,z,yaw) { return bfcRegion.deckHeightAt(x,z,yaw)??bfcHeight(x,z); }
+function bfcWalkHeight(x,z,level) { return bfcRegion.deckHeightAt(x,z,undefined,level+.65)??bfcHeight(x,z); }
 function bfcRoad(x, z) { return bfcRegion.nearest(x, z, 70); }
 
 function checkBfcBounds() {
@@ -7428,13 +7432,13 @@ function finishCareerRace() {
 function renderCareerRace() {
   const run=careerRace;if(!run||run.done)return;
   const gate=run.gates[run.gate];
-  run.marker.position.set(gate.x,bfcHeight(gate.x,gate.z)+.055,gate.z);
+  run.marker.position.set(gate.x,bfcRoadHeight(gate.x,gate.z,gate.angle)+.055,gate.z);
   run.marker.rotation.y=gate.angle;
   for(const ai of run.opponents){
     const p=careerSample(run.event,ai.dist),dist=ai.dist-p.d;
     const x=p.x+Math.sin(p.angle)*dist+Math.cos(p.angle)*ai.lane;
     const z=p.z+Math.cos(p.angle)*dist-Math.sin(p.angle)*ai.lane;
-    ai.model.root.position.set(x,bfcHeight(x,z)+.07,z);
+    ai.model.root.position.set(x,bfcRoadHeight(x,z,p.angle)+.07,z);
     ai.model.root.rotation.y=p.angle;
     for(const wheel of ai.model.wheels)wheel.spin.rotation.x=ai.dist/(wheel.radius||.33);
   }
@@ -7884,6 +7888,7 @@ function buildingByDoor() {
   let nearest=null,range=4.3;
   for(const b of bfcRegion.nearbyBuildings(point.x,point.z,9)){
     if(b.h<2.4||b.w<2.6||b.d<2.6||Math.min(b.w,b.d)*.5>100)continue;
+    if(Math.abs((point.groundY??bfcHeight(point.x,point.z))-b.y)>2.5)continue;
     const dist=footprintDistance(b,point.x,point.z);
     if(dist<range){range=dist;nearest=b;}
   }
@@ -7919,13 +7924,14 @@ function toggleBfcWalking() {
     bfcParked=null;clearControls();return;
   }
   if(Math.hypot(player.v,player.u)>1.4)return;
-  const sign=[-1,1].find(s=>{
-    const x=player.x+Math.cos(player.heading)*2.1*s,z=player.z-Math.sin(player.heading)*2.1*s;
-    return bfcRegion.scenery.walkingClear(x,z);
-  });
-  if(!sign)return;
-  bfcParked={x:player.x,z:player.z,heading:player.heading};
-  bfcWalker={x:player.x+Math.cos(player.heading)*2.1*sign,z:player.z-Math.sin(player.heading)*2.1*sign,heading:player.heading,orbit:player.heading,step:0,speed:0};
+  const level=bfcWalkHeight(player.x,player.z,player.altitude-.75);
+  const exit=[-1,1].map(side=>{
+    const x=player.x+Math.cos(player.heading)*2.1*side,z=player.z-Math.sin(player.heading)*2.1*side;
+    return {x,z,groundY:bfcWalkHeight(x,z,level)};
+  }).find(({x,z,groundY})=>Math.abs(groundY-level)<1.2&&bfcRegion.scenery.walkingClear(x,z,groundY));
+  if(!exit)return;
+  bfcParked={x:player.x,z:player.z,y:level,heading:player.heading};
+  bfcWalker={...exit,heading:player.heading,orbit:player.heading,step:0,speed:0};
   bfcAvatar ||= makeBfcAvatar();
   bfcScene.add(bfcAvatar);clearControls();
 }
@@ -7945,7 +7951,12 @@ function stepBfcWalking(dt) {
   const vx=(sin*fore+cos*cross)*speed/length,vz=(cos*fore-sin*cross)*speed/length;
   const oldX=point.x,oldZ=point.z;
   const valid=bfcInterior?(a,b)=>Math.abs(a)<=bfcInterior.width/2-.36&&Math.abs(b)<=bfcInterior.depth/2-.37
-    &&bfcRegion.scenery.roomClear(bfcInterior.furniture,a,b):(a,b)=>bfcRegion.scenery.walkingClear(a,b);
+    &&bfcRegion.scenery.roomClear(bfcInterior.furniture,a,b):(a,b)=>{
+      const level=point.groundY??bfcHeight(point.x,point.z), next=bfcWalkHeight(a,b,level);
+      if(Math.abs(next-level)>1.2||!bfcRegion.scenery.walkingClear(a,b,next))return false;
+      point.groundY=next;
+      return true;
+    };
   if(vx&&valid(point.x+vx*dt,point.z))point.x+=vx*dt;
   if(vz&&valid(point.x,point.z+vz*dt))point.z+=vz*dt;
   point.speed=Math.hypot(point.x-oldX,point.z-oldZ)/dt;
@@ -7970,7 +7981,7 @@ function stepBfcWalking(dt) {
 
 function renderBfcWalking(dt) {
   const p=bfcWalker,world=bfcInterior?.scene||bfcScene;
-  const ground=bfcInterior?0:bfcHeight(p.x,p.z);
+  const ground=bfcInterior?0:(p.groundY??bfcHeight(p.x,p.z));
   const y=ground+(p.jumpY||0),s=Math.sin(p.orbit),c=Math.cos(p.orbit);
   const crouch=p.crouched?.65:1;
   bfcAvatar.position.set(p.x,y,p.z);bfcAvatar.rotation.y=p.heading;
@@ -8046,7 +8057,7 @@ function exitBfcInterior() {
   old.scene.traverse(o=>{o.geometry?.dispose();if(o.material)materials.add(o.material);});
   for(const mat of materials)mat.dispose();
   bfcWalker=old.outside;bfcInterior=null;
-  camera.position.set(bfcWalker.x-4*Math.sin(bfcWalker.orbit),bfcHeight(bfcWalker.x,bfcWalker.z)+2.7,bfcWalker.z-4*Math.cos(bfcWalker.orbit));
+  camera.position.set(bfcWalker.x-4*Math.sin(bfcWalker.orbit),(bfcWalker.groundY??bfcHeight(bfcWalker.x,bfcWalker.z))+2.7,bfcWalker.z-4*Math.cos(bfcWalker.orbit));
   clearControls();
 }
 
@@ -8067,7 +8078,7 @@ function drawBfcWalkingHUD() {
   $('gear').textContent='m/s · '+(actor.jumpY>0?'Saut':actor.crouched?'Accroupi':actor.speed>2.5?'Course':'À pied');
   $('g-force').textContent='';$('vehicle-damage').textContent='';$('rev').value=0;
   $('event').textContent=bfcInterior?(careerProfile().home?.id===bfcInterior.building.id?'Mon repère':propertyLabels[bfcInterior.type]):'À pied';
-  $('time').textContent=bfcInterior?'Intérieur':Math.round(bfcHeight(actor.x,actor.z))+' m';
+  $('time').textContent=bfcInterior?'Intérieur':Math.round(actor.groundY??bfcHeight(actor.x,actor.z))+' m';
   $('objective').textContent=careerEuro.format(careerProfile().cash);
   const door=buildingByDoor();
   const destination=door&&(careerProfile().home?.id===door.id?'Mon repère':propertyLabels[classifyBfcProperty(door)]);
@@ -8263,7 +8274,7 @@ function updatePeer(now,dt){
   if(peerChannel?.readyState==='open'&&peerChannel.bufferedAmount<3200&&now-peerTickAt>=85){
     peerTickAt=now;
     const walking=Boolean(bfcWalker&&!bfcInterior), p=walking?bfcWalker:player;
-    const y=walking?bfcHeight(p.x,p.z):p.altitude,a=walking?p.orbit:p.heading,v=walking?p.speed:p.v;
+    const y=walking?(p.groundY??bfcHeight(p.x,p.z)):p.altitude,a=walking?p.orbit:p.heading,v=walking?p.speed:p.v;
     peerChannel.send(JSON.stringify({x:+p.x.toFixed(2),z:+p.z.toFixed(2),y:+y.toFixed(2),a:+a.toFixed(3),v:+v.toFixed(2),id:cars[selected].id,walking}));
   }
   if(!peerOther?.target)return;
@@ -9603,17 +9614,22 @@ const commands=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyZ','Ke
 function recoverBfcRoad(){
  if(!bfcRegion||!detailedVehicle||bfcWalker)return false;
  const x=player.x,z=player.z,heading=player.heading;
+ const elevated=bfcRegion.nearbyDecks(x,z,35).length>0;
+ const expectedY=player.altitude-detailedVehicle.config.chassis.spawnClearance;
  let road=null;
  for(const radius of [60,170,950]){
    let best=Infinity;
-   bfcRegion.eachRoad(x,z,radius,(ax,az,bx,bz,meta)=>{
+   bfcRegion.eachRoad(x,z,radius,(ax,az,bx,bz,meta,tile,index)=>{
      if((meta&255)>7||((meta>>>24)&4))return;
      const dx=bx-ax,dz=bz-az,len=dx*dx+dz*dz;
      if(!len)return;
      const t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/len));
      const px=ax+dx*t,pz=az+dz*t,d=Math.hypot(px-x,pz-z);
      if(d>radius||d>=best)return;
-     best=d;road={x:px,z:pz,yaw:Math.atan2(dx,dz)};
+     const y=bfcRegion.roadHeight(tile,index,t,px,pz);
+     const score=d+(elevated?Math.min(22,Math.abs(y-expectedY)*2.4):0);
+     if(score>=best)return;
+     best=score;road={x:px,z:pz,y,yaw:Math.atan2(dx,dz)};
    });
    if(road)break;
  }
@@ -9621,7 +9637,7 @@ function recoverBfcRoad(){
  let yaw=road.yaw;
  if(Math.cos(yaw-heading)<0)yaw+=Math.PI;
  const vehicle=detailedVehicle,damage=vehicle.damage?{...vehicle.damage}:null;
- vehicle.reset(road.x-bfcOriginX,road.z-bfcOriginZ,yaw);
+ vehicle.reset(road.x-bfcOriginX,road.z-bfcOriginZ,yaw,road.y);
  if(damage){vehicle.damage=damage;vehicle.damageRevision++;}
  player.x=road.x;player.z=road.z;player.heading=yaw;
  player.altitude=vehicle.current.position.y;player.v=player.u=0;

@@ -1,4 +1,4 @@
-import { sweeps } from './roadkit-rails.js';
+import { sweeps } from './roadkit-rails.js?v=0.5.15-bridge';
 
 const PANEL_COLORS = {
   blue: ['#174f90','#fffef5'],
@@ -119,6 +119,7 @@ export function roadsideMeshes(THREE, data, height, lod=1, roadAt=null, joints=[
     const item=[x,y,z,w,h,d,color,yaw,pitch];posts.push(item);
     if(solid)blocks.push(item);
   };
+  for(const pillar of data.pillars||[])addBlock(...pillar);
   for(const [x,z,yaw,style,arrow,ref,names,source,exit] of data.signs){
     if(!names.length)continue;
     const town=style==='town_in'||style==='town_out';
