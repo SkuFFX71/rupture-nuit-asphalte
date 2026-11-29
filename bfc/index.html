@@ -7008,7 +7008,7 @@ function prepareBfcStart(resume) {
   button.disabled = true;
   message.hidden = false;
   message.textContent = 'Chargement du relief et des routes autour de Dijon…';
-  bfcLoading = import('./region.js?v=0.5.15-bridge').then(({Region}) => Region.create(new URL('.', document.baseURI)))
+  bfcLoading = import('./region.js?v=0.5.16-parcels').then(({Region}) => Region.create(new URL('.', document.baseURI)))
     .then(async region => {
       await careerRoster(region.base);
       const race = careerNext();

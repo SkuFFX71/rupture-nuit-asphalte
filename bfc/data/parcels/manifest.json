@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "source": "IGN / ASP – Registre parcellaire graphique",
+  "year": 2024,
+  "license": "Licence Ouverte 2.0",
+  "cell": 4,
+  "kinds": [
+    "procedural",
+    "ble",
+    "mais",
+    "colza",
+    "tournesol",
+    "orge",
+    "prairie",
+    "paturage",
+    "sol-nu",
+    "vigne",
+    "verger",
+    "jardin",
+    "friche",
+    "zone-humide",
+    "bordure",
+    "soja",
+    "fourrage"
+  ],
+  "parcels": 2321,
+  "tiles": {
+    "-1_-5": {
+      "origin": [
+        32,
+        0
+      ],
+      "width": 1458,
+      "height": 1748,
+      "parts": 100,
+      "pixels": 256322
+    },
+    "-1_-6": {
+      "origin": [
+        3568,
+        0
+      ],
+      "width": 1108,
+      "height": 2000,
+      "parts": 336,
+      "pixels": 771449
+    },
+    "-1_-7": {
+      "origin": [
+        6796,
+        5208
+      ],
+      "width": 301,
+      "height": 698,
+      "parts": 40,
+      "pixels": 102627
+    },
+    "-2_-5": {
+      "origin": [
+        3916,
+        484
+      ],
+      "width": 844,
+      "height": 1551,
+      "parts": 105,
+      "pixels": 221159
+    },
+    "0_-5": {
+      "origin": [
+        1936,
+        0
+      ],
+      "width": 1516,
+      "height": 944,
+      "parts": 254,
+      "pixels": 494759
+    },
+    "0_-6": {
+      "origin": [
+        0,
+        0
+      ],
+      "width": 2000,
+      "height": 2000,
+      "parts": 864,
+      "pixels": 1738161
+    },
+    "0_-7": {
+      "origin": [
+        0,
+        5448
+      ],
+      "width": 1333,
+      "height": 638,
+      "parts": 236,
+      "pixels": 505195
+    },
+    "1_-5": {
+      "origin": [
+        0,
+        0
+      ],
+      "width": 89,
+      "height": 946,
+      "parts": 14,
+      "pixels": 27160
+    },
+    "1_-6": {
+      "origin": [
+        0,
+        5296
+      ],
+      "width": 135,
+      "height": 676,
+      "parts": 22,
+      "pixels": 35272
+    },
+    "2_-7": {
+      "origin": [
+        1912,
+        84
+      ],
+      "width": 1522,
+      "height": 1719,
+      "parts": 450,
+      "pixels": 902544
+    },
+    "3_-7": {
+      "origin": [
+        0,
+        188
+      ],
+      "width": 248,
+      "height": 1576,
+      "parts": 56,
+      "pixels": 101378
+    }
+  }
+}

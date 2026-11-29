@@ -1,6 +1,7 @@
 import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.15-bridge';
 import { roadsideMeshes } from './roadside.js?v=0.5.15-bridge';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.10';
+import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
 import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.15-bridge';
 import { renderedHeight, zebraMesh } from './roadkit-layout.js?v=0.5.15-rc1';
 import { RoadKitModels } from './roadkit-models.js?v=0.5.15-traffic';
@@ -68,8 +69,8 @@ export class Region {
   static async create(base) {
     const region = new Region(base, await MapGen.generate(base));
     const files = ['roadside/manifest.json','buildings/manifest.json?v=0.5.12','neighbor-regions.json','forest/manifest.json',
-      'roofs/manifest.json?v=0.5.13','communes-detail.json?v=0.5.12','roadkit/manifest.json?v=0.5.15-bridge','traffic/manifest.json?v=1','bridges/manifest.json?v=1'];
-    const [roadside,buildings,neighbors,forest,roofs,communes,roadKit,traffic,bridges] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
+      'roofs/manifest.json?v=0.5.13','communes-detail.json?v=0.5.12','roadkit/manifest.json?v=0.5.15-bridge','traffic/manifest.json?v=1','bridges/manifest.json?v=1','parcels/manifest.json?v=1'];
+    const [roadside,buildings,neighbors,forest,roofs,communes,roadKit,traffic,bridges,parcels] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
       .then(response=>response.ok?response.json():null).catch(()=>null)));
     region.roadsideConfig = roadside;
     region.buildingsConfig = buildings;
@@ -79,6 +80,7 @@ export class Region {
     region.roadKitConfig=roadKit;
     region.trafficConfig=traffic;
     region.bridgeConfig=bridges;
+    if(parcels?.version===1)region.parcelConfig=parcels;
     if(forest?.side*forest?.cell===region.size)region.forestConfig=forest;
     region.overviewTask = fetch(new URL('data/overview.bin', base)).then(response => {
       if (!response.ok) throw new Error('Aperçu régional indisponible.');
@@ -103,7 +105,7 @@ export class Region {
     this.sceneryRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.15-bridge', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.16-parcels', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -124,6 +126,7 @@ export class Region {
     this.scene = scene;
     this.terrainMaterial = new THREE.MeshStandardMaterial({map: terrainTexture, vertexColors: true, roughness: .99});
     if(this.forestConfig)this.forestView = new RegionForest(THREE,scene,this);
+    if(this.parcelConfig)this.cropView = new RegionCrops(THREE,scene,this);
     this.roadMaterial = roadMaterial(THREE, asphaltTexture);
     this.bridgeMaterial=new THREE.MeshStandardMaterial({color:0xa5a29a,roughness:.88,side:THREE.DoubleSide});
     if((this.roadKitConfig||this.trafficConfig)&&roadKitLoader){
@@ -169,7 +172,9 @@ export class Region {
       const hasRoadKit=Boolean(this.roadKitConfig?.sizes[tileId]);
       const hasTraffic=lod<=2&&Boolean(this.trafficConfig?.tiles[tileId]);
       const hasBridges=Boolean(this.bridgeConfig?.tiles[tileId]);
-      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary,revised,hasWater,hasRoofs,hasRoadKit,hasTraffic,hasBridges});
+      const parcels=this.parcelConfig?.tiles[tileId];
+      const parcelTile=parcels&&{...parcels,cell:this.parcelConfig.cell};
+      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary,revised,hasWater,hasRoofs,hasRoadKit,hasTraffic,hasBridges,parcelTile});
     }).then(data => {
       if (this.targets && !this.targets.has(tileId) && !this.pins.has(tileId)) return null;
       const tile = {x, z, lod, originX: x * this.size, originZ: z * this.size, ...data};
@@ -193,8 +198,9 @@ export class Region {
   draw(tile) {
     const scene = this.scene, THREE = this.THREE;
     tile.meshes = [];
-    const terrainMaterial = tile.forest && tile.terrain?.indices.length ?
+    let terrainMaterial = tile.forest && tile.terrain?.indices.length ?
       forestGroundMaterial(THREE,this.terrainMaterial,tile.forest,this.forestConfig.side,this.size) : this.terrainMaterial;
+    if(tile.parcels&&tile.terrain?.indices.length)terrainMaterial=parcelGroundMaterial(THREE,terrainMaterial,tile.parcels,this.parcelConfig);
     for (const [layer, material] of [[tile.terrain,terrainMaterial],[tile.water,this.waterMaterial],[tile.road,this.roadMaterial],
       [tile.bridges?.asphalt,this.roadMaterial],[tile.buildingsMesh,this.buildingMaterial]]) {
       if (!layer?.indices.length) continue;
@@ -264,8 +270,10 @@ export class Region {
     for (const mesh of tile.meshes || []) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
-      if(mesh.material.userData.forestTexture){
-        mesh.material.userData.forestTexture.dispose();
+      const {forestTexture,parcelTexture}=mesh.material.userData;
+      if(forestTexture||parcelTexture){
+        forestTexture?.dispose();
+        parcelTexture?.dispose();
         mesh.material.dispose();
       }
       if(mesh.material.userData.localRoadside){
@@ -280,6 +288,7 @@ export class Region {
     this.focusPosition=[x,z];
     this.roadKitView?.update(x,z);
     this.forestView?.update(x,z);
+    this.cropView?.update(x,z);
     const i = Math.floor(x / this.size), j = Math.floor(z / this.size);
     const within = (position, cell) => position - cell * this.size < 1600 ? -1 : (cell + 1) * this.size - position < 1600 ? 1 : 0;
     const edgeX = within(x, i), edgeZ = within(z, j);

@@ -14,14 +14,31 @@ async function bytesOf(url) {
   return bytes;
 }
 
+function parcelRaster(bytes, tile, lod) {
+  if (!bytes || bytes.byteLength !== tile.width * tile.height * 2) return null;
+  const source=new Uint8Array(bytes);
+  if (lod===1) return { ...tile, mask:source };
+  const width=Math.ceil(tile.width/lod), height=Math.ceil(tile.height/lod);
+  const mask=new Uint8Array(width*height*2), middle=Math.floor(lod/2);
+  for(let z=0;z<height;z++){
+    for(let x=0;x<width;x++){
+      const i=(Math.min(tile.height-1,z*lod+middle)*tile.width+Math.min(tile.width-1,x*lod+middle))*2;
+      const j=(z*width+x)*2;
+      mask[j]=source[i];
+      mask[j+1]=source[i+1];
+    }
+  }
+  return { ...tile, width, height, cell:tile.cell*lod, mask };
+}
+
 self.onmessage = async ({ data: request }) => {
-  const { id, x, z, lod, config, buildingConfig, hasRoadside, forestSide, remote, outside, boundary, revised, hasWater, hasRoofs, hasRoadKit, hasTraffic, hasBridges } = request;
+  const { id, x, z, lod, config, buildingConfig, hasRoadside, forestSide, remote, outside, boundary, revised, hasWater, hasRoofs, hasRoadKit, hasTraffic, hasBridges, parcelTile } = request;
   try {
     const remoteData = remote ? import('./neighbors.js').then(source=>source.buildNeighborTile(x,z,config)).catch(error=>{
       if(outside)throw error;
       return null;
     }) : null;
-    const [bytes, footprintBytes, roadside, woods, extension, waterBytes, roofBytes, kitBytes, trafficBytes, bridgeBytes] = await Promise.all([
+    const [bytes, footprintBytes, roadside, woods, extension, waterBytes, roofBytes, kitBytes, trafficBytes, bridgeBytes, parcelBytes] = await Promise.all([
       outside ? null : bytesOf(new URL(`data/tiles/${x}_${z}.bin.gz${revised || x === 9 && z === 1 ? self.location.search : ''}`, self.location.href)),
       buildingConfig ? bytesOf(new URL(`data/buildings/${x}_${z}.bin.gz${revised ? self.location.search : ''}`, self.location.href)) : null,
       hasRoadside ? fetch(new URL(`data/roadside/${x}_${z}.json`, self.location.href))
@@ -33,6 +50,7 @@ self.onmessage = async ({ data: request }) => {
       hasRoadKit ? bytesOf(new URL(`data/roadkit/${x}_${z}.json.gz${self.location.search}`, self.location.href)).catch(()=>null) : null,
       hasTraffic ? bytesOf(new URL(`data/traffic/${x}_${z}.json.gz${self.location.search}`, self.location.href)).catch(()=>null) : null,
       hasBridges ? bytesOf(new URL(`data/bridges/${x}_${z}.json.gz${self.location.search}`, self.location.href)).catch(()=>null) : null,
+      parcelTile ? bytesOf(new URL(`data/parcels/${x}_${z}.bin.gz${self.location.search}`, self.location.href)).catch(()=>null) : null,
     ]);
     const base = bytes ? readTile(bytes,config) : extension;
     const { elevation } = base;
@@ -71,9 +89,11 @@ self.onmessage = async ({ data: request }) => {
     if(bridges)buffers.push(...Object.values(bridges.asphalt).map(a=>a.buffer),bridges.frame.buffer,bridges.faces.buffer,
       ...bridges.spans.map(span=>span.points.buffer));
     if(forest)buffers.push(forest.buffer);
+    const parcels = parcelRaster(parcelBytes,parcelTile,lod);
+    if(parcels)buffers.push(parcels.mask.buffer);
     const roadKit=kit&&{props:kit.props,signs:kit.signs,joints:kit.joints,zebras:kit.zebras,rails:kit.rails,lanes:kit.lanes.length};
     const traffic=trafficBytes ? JSON.parse(new TextDecoder().decode(trafficBytes)) : null;
-    self.postMessage({ id, elevation, roads, terrain, road, buildings, buildingsMesh, roadside, forest, water, roadKit, traffic, bridges, remote:outside, extension:Boolean(extension) }, buffers);
+    self.postMessage({ id, elevation, roads, terrain, road, buildings, buildingsMesh, roadside, forest, water, roadKit, traffic, bridges, parcels, remote:outside, extension:Boolean(extension) }, buffers);
   } catch (error) {
     self.postMessage({ id, error: error.message || String(error) });
   }
