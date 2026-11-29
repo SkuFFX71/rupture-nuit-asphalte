@@ -20,7 +20,7 @@ def solid(name, color, roughness, metallic=0):
     return mat
 
 
-def pbr(name, tile):
+def pbr(name, tile, tints=None):
     size=512
     rng=np.random.default_rng(32 if tile else 11)
     y,x=np.indices((size,size),dtype=np.float32)/size
@@ -45,6 +45,8 @@ def pbr(name, tile):
         joints=np.array([.54,.47,.37])
         rough=.85+.09*(1-relief)+grain
         height=relief*.085+grain*.095
+    if tints:
+        surface,joints=map(np.array,tints)
     rgb=joints+(surface*variance[:,:,None]-joints)*relief[:,:,None]+grain[:,:,None]
     nx=(np.roll(height,1,axis=1)-np.roll(height,-1,axis=1))*5
     ny=(np.roll(height,1,axis=0)-np.roll(height,-1,axis=0))*5

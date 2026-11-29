@@ -77,7 +77,8 @@ function panelBatch(THREE, panels) {
     position.push(left[0],bottom,left[1],right[0],bottom,right[1],left[0],bottom+height,left[1],right[0],bottom+height,right[1]);
     const u0=(col*512+1)/canvas.width,u1=((col+1)*512-1)/canvas.width;
     const v0=1-((row+1)*128-1)/canvas.height,v1=1-(row*128+1)/canvas.height;
-    uv.push(u1,v0,u0,v0,u1,v1,u0,v1);
+    // Keep the sign face readable in the geographic exterior view.
+    uv.push(u0,v0,u1,v0,u0,v1,u1,v1);
     index.push(offset,offset+2,offset+1,offset+1,offset+2,offset+3);
   }
   const geometry=new THREE.BufferGeometry();

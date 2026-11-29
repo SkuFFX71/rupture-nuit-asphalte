@@ -48,6 +48,18 @@ export function gridHeight(samples, config, x, z) {
   return y * .1;
 }
 
+export function localGridHeight(detail, x, z) {
+  if(!detail)return;
+  const {samples,width,height,origin,step}=detail;
+  const dx=(x-origin[0])/step,dz=(z-origin[1])/step;
+  if(dx<0||dz<0||dx>width-1||dz>height-1)return;
+  const i=Math.min(width-2,Math.floor(dx)),j=Math.min(height-2,Math.floor(dz));
+  const u=dx-i,v=dz-j,k=j*width+i;
+  const east=samples[k+1],north=samples[k+width];
+  return u+v<=1?samples[k]*(1-u-v)+east*u+north*v
+    :samples[k+width+1]*(u+v-1)+east*(1-v)+north*(1-u);
+}
+
 function terrainTint(x, z, altitude, grade) {
   const patch = .48 + .2 * Math.sin(x * .0043 + z * .0031) + .21 * Math.cos(z * .0061 - x * .0029);
   const leaf = patch > .54 ? PALETTES.meadow : PALETTES.forest;
@@ -56,13 +68,16 @@ function terrainTint(x, z, altitude, grade) {
   return leaf.map((base, i) => mix(mix(base, PALETTES.dirt[i], dry), PALETTES.rock[i], stone));
 }
 
-export function buildTerrainMesh(height, config, tx, tz, lod) {
+export function buildTerrainMesh(height, config, tx, tz, lod, detail) {
   const positions = [], colors = [], normals = [], uv = [], indices = [];
   const saved = new Map();
   const { grid, tileSize } = config, spacing = tileSize / grid;
   const worldX = tx * tileSize, worldZ = tz * tileSize;
+  const subdivisions=detail?.divisions??1;
+  const patch=detail&&lod===1?[detail.origin[0]/spacing,detail.origin[1]/spacing,
+    detail.origin[0]/spacing+(detail.width-1)/subdivisions,detail.origin[1]/spacing+(detail.height-1)/subdivisions]:null;
   function vertex(x, z) {
-    const key = z * (2 * grid + 1) + x;
+    const key = z * subdivisions * (grid * subdivisions + 1) + x * subdivisions;
     if (saved.has(key)) return saved.get(key);
     const px = x * spacing, pz = z * spacing, y = height(px, pz);
     const xa = Math.max(0, px - spacing), xb = Math.min(tileSize, px + spacing);
@@ -79,6 +94,15 @@ export function buildTerrainMesh(height, config, tx, tz, lod) {
   }
   for (let z = 0; z < grid; z += lod) {
     for (let x = 0; x < grid; x += lod) {
+      if(patch&&x>=patch[0]&&z>=patch[1]&&x+1<=patch[2]&&z+1<=patch[3]){
+        const step=1/subdivisions;
+        for(let j=0;j<subdivisions;j++)for(let i=0;i<subdivisions;i++){
+          const a=x+i*step,b=z+j*step;
+          const sw=vertex(a,b),nw=vertex(a,b+step),se=vertex(a+step,b),ne=vertex(a+step,b+step);
+          indices.push(sw,nw,se,se,nw,ne);
+        }
+        continue;
+      }
       const a = vertex(x, z), b = vertex(x, z + lod), c = vertex(x + lod, z + lod), d = vertex(x + lod, z);
       if (lod === 1 || (x > 0 && z > 0 && x + lod < grid && z + lod < grid)) {
         indices.push(a, b, d, d, b, c);
@@ -244,7 +268,7 @@ export function roadOffsets(tile, x, z, radius) {
 }
 
 export async function generate(base) {
-  const url = new URL('data/manifest.json?v=0.5.12', base);
+  const url = new URL('data/manifest.json?v=0.5.17-boullerand', base);
   const reply = await fetch(url);
   if (!reply.ok) throw new Error(`Données régionales indisponibles (${reply.status}).`);
   return reply.json();

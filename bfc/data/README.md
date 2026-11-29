@@ -8,6 +8,8 @@ Les tronçons sont importés avec les sommets d’origine et quantifiés par pas
 
 Le secteur de L’Abergement-Sainte-Colombe utilise les tracés BD TOPO® IGN et la largeur de chaussée renseignée, autour du contour communal. Les abords comportent des raccords aux tuiles régionales et les petits accès OpenStreetMap sans équivalent couvrent les voies de service et chemins supplémentaires. Les tuiles concernées figurent dans `refinedTiles`. Le bit 8 des drapeaux indique qu’il faut respecter la largeur stockée, sans l’élargissement de jeu des autres routes. Certaines empreintes proches de la chaussée ont été remplacées par leurs correspondances BD TOPO®, avec les identifiants de bâtiment conservés.
 
+Les détails du hameau de Boullerand sont chargés à partir de `localGround` sur la tuile `0_-6`. Le modèle numérique de terrain IGN est rééchantillonné à 7,8125 m. Le maillage, les routes et la hauteur physique utilisent cette grille et raccordent son bord au relief régional de 62,5 m. L’axe de la rue mesure 914,38 m dans la BD TOPO® et 914,43 m après quantification. Le contour de la retenue provient de la BD TOPO® et les arbres ont été retirés de sa surface. La BD ORTHO® sert de matériau projeté sur le terrain. Ces trois sources IGN sont en Licence Ouverte 2.0. Les entrées `localVisits` relient les raccourcis de la carte et les liens `?lieu=` à ce secteur.
+
 Le manifeste décrit le secteur Chalon–Louhans–Dijon sous `detailSector`. Son carré de 100 × 100 km est découpé à la limite régionale existante. La BD TOPO® IGN fournit les axes, largeurs disponibles, emprises de bâti et surfaces en eau du secteur. Les bâtiments recalés conservent leur identifiant OpenStreetMap lorsque la correspondance le permet. Les nouveaux identifiants sont calculés à partir de l’objet IGN. Les données de relief existantes servent aux routes, aux ouvrages et à l’affichage de l’eau. Les centres de communes pour le départ rapide sont dans `communes-detail.json`. Les polygones gzip de `water/` contiennent un anneau extérieur suivi des anneaux intérieurs, avec des coordonnées locales en quarts de mètre.
 
 `roofs/` complète les emprises de L’Abergement-Sainte-Colombe par des maillages de toiture calculés à partir des grilles LiDAR HD MNS et MNH à 50 cm. Chaque fichier gzip JSON est indexé par identifiant de bâtiment. Un profil contient `[source, sommets, triangles, arêtesDeMur]`. La source vaut 1 pour un ajustement LiDAR ou 0 pour un toit procédural. Les sommets utilisent des x/z locaux en millimètres et des hauteurs en centimètres par rapport au sol de référence du bâtiment. Le toit et les murs partagent leurs sommets de bord. Les collisions et l’affichage utilisent les mêmes faces.
@@ -16,6 +18,12 @@ Le manifeste décrit le secteur Chalon–Louhans–Dijon sous `detailSector`. So
 
 ```sh
 blender -b -P tools/build-bfc-residence.py -- tools/bfc-residence-pilot.json residence-pilote.glb
+```
+
+Le lot `rue-boullerand.glb` complète le pilote avec 49 autres bâtiments jusqu’à 65 m de l’axe de la rue. La géométrie des toits provient du LiDAR pour 47 de ces bâtiments. Les deux autres profils sont estimés. Les matériaux de toiture se basent sur les couleurs de la BD ORTHO®. Les détails de façades sont modélisés pour le jeu. Les haies cartographiées à proximité sont découpées à l’écart des routes et des bâtiments avant de générer leurs maillages et leurs volumes de collision.
+
+```sh
+blender -b -P tools/build-bfc-street.py -- tools/bfc-boullerand-street.json rue-boullerand.glb
 ```
 
 `buildings/` contient les empreintes des bâtiments importées à partir des mêmes extraits OSM et redistribuées sous ODbL 1.0. Les anneaux intérieurs représentent les cours. Les hauteurs sont prises dans les tags OSM quand elles sont disponibles, puis estimées à partir du nombre de niveaux ou du type de bâtiment. `neighbor-regions.json` décrit les zones qui chargent leurs routes OpenStreetMap via OpenFreeMap et leur relief Mapzen sur Internet. `career-races.json` contient les départs et les parcours sélectionnés dans la couche routière locale.

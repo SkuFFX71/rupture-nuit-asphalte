@@ -6,6 +6,7 @@ const COLLISION={bollard:[.185,.72,.185],lamp:[.24,7.58,.24],camera:[.24,4.58,.2
   fence:[2.48,1.91,.071],screen_concrete:[2.98,2.92,.15],screen_wood:[2.98,2.92,.15],screen_glass:[2.98,2.92,.15]};
 
 const cellSize=320;
+const faceSigns=/^(?:d(?:20|21|30|40|60)|sign_twin|service_board|town_(?:in|out)|stop|yield|no_entry|priority|bend_(?:left|right)|roundabout|motorway(?:_end)?|shield_[ande]|exit|work_warning|zone_(?:end_)?30|restrictions_end|(?:end_)?speed_\d+|vms)$/;
 const lensIndex=new Map([['rouge',0],['orange',1],['vert',2]]);
 const lensOn=[0xfc2215,0xffac10,0x23da66];
 const lensOff=[0x2d1112,0x2d1c0c,0x0b291a];
@@ -16,7 +17,7 @@ const railBoxes=[
   [-.064,.2025,1.03,.210,.405,.109],
 ];
 
-function compact(THREE,model) {
+function compact(THREE,model,keepSymbolOrientation) {
   const parts=new Map();
   const p=new THREE.Vector3(),n=new THREE.Vector3(),transform=new THREE.Matrix3();
   model.traverse(object=>{
@@ -29,13 +30,16 @@ function compact(THREE,model) {
     transform.getNormalMatrix(object.matrixWorld);
     for(let i=0;i<position.count;i++){
       p.fromBufferAttribute(position,i).applyMatrix4(object.matrixWorld);
-      batch.p.push(p.x,p.y,p.z);
+      batch.p.push(keepSymbolOrientation?-p.x:p.x,p.y,p.z);
       if(normal)n.fromBufferAttribute(normal,i).applyMatrix3(transform).normalize();else n.set(0,1,0);
-      batch.n.push(n.x,n.y,n.z);
+      batch.n.push(keepSymbolOrientation?-n.x:n.x,n.y,n.z);
       batch.uv.push(uv?uv.getX(i):0,uv?uv.getY(i):0);
     }
-    if(geometry.index)for(let i=0;i<geometry.index.count;i++)batch.f.push(start+geometry.index.getX(i));
-    else for(let i=0;i<position.count;i++)batch.f.push(start+i);
+    const at=i=>start+(geometry.index?geometry.index.getX(i):i);
+    const count=geometry.index?.count??position.count;
+    for(let i=0;i<count;i+=3){
+      batch.f.push(at(i),at(i+(keepSymbolOrientation?2:1)),at(i+(keepSymbolOrientation?1:2)));
+    }
   });
   return [...parts].map(([material,source])=>{
     const geometry=new THREE.BufferGeometry();
@@ -79,7 +83,7 @@ export class RoadKitModels {
     const key=`${name}__lod${lod}`;
     if(!this.compacted.has(key)){
       const node=this.raw?.getObjectByName(key);
-      this.compacted.set(key,node?compact(this.THREE,node):[]);
+      this.compacted.set(key,node?compact(this.THREE,node,faceSigns.test(name)):[]);
     }
     return this.compacted.get(key);
   }

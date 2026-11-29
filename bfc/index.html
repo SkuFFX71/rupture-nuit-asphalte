@@ -262,6 +262,7 @@ body.exploring #hint{bottom:79px}
 #atlas header h2{margin:0;font-size:20px}
 #atlas-layout{display:grid;grid-template-columns:1fr .9fr;gap:14px;margin-top:10px}
 #atlas-canvas{width:100%;height:auto;border:1px solid #ffffff2e;display:block;border-radius:5px}
+body>canvas.bfc-geographic-view{transform:scaleX(-1)}
 #rival-ranks{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 10px}
 #rival-ranks span{font-size:10px;background:#222b37;color:#bfc8d5;border-radius:3px;padding:4px 5px}
 #rival-ranks .current{color:#ffe1ad;background:#483420}
@@ -6831,7 +6832,7 @@ function pollDetailedControls(now) {
     const axis = index => device.axes[index] ?? wheel.pedalIdle;
     const pedal = index => clamp((axis(index) - wheel.pedalIdle) / (wheel.pedalPressed - wheel.pedalIdle), 0, 1);
     const turn = device.axes[wheel.steeringAxis] || 0;
-    detailedWheel = { steer: Math.abs(turn) > wheel.deadzone ? -turn : 0, throttle: pedal(wheel.throttleAxis), brake: pedal(wheel.brakeAxis), clutch: pedal(wheel.clutchAxis) };
+    detailedWheel = { steer: Math.abs(turn) > wheel.deadzone ? turn*(isBfcActive()?1:-1) : 0, throttle: pedal(wheel.throttleAxis), brake: pedal(wheel.brakeAxis), clutch: pedal(wheel.clutchAxis) };
   }
   const motor = (device || gamepads.find(pad => pad.index === activePadIndex))?.vibrationActuator;
   const strength = Math.abs(detailedVehicle.feedback || 0);
@@ -6855,7 +6856,7 @@ function pressDetailedDrive(code) {
 function prepareDetailedInput(dt, starting) {
   const cfg = detailedVehicle.config.input;
   const gas = down('ArrowUp', 'KeyW', 'KeyZ'), brake = down('ArrowDown', 'KeyS');
-  const steer = Number(down('ArrowLeft', 'KeyA', 'KeyQ')) - Number(down('ArrowRight', 'KeyD'));
+  const steer = (Number(down('ArrowLeft', 'KeyA', 'KeyQ')) - Number(down('ArrowRight', 'KeyD')))*(isBfcActive()?-1:1);
   function slide(name, target, rate) {
     const speed = (target ? rate : cfg.releaseRate) * dt;
     detailedKeyboard[name] += clamp(target - detailedKeyboard[name], -speed, speed);
@@ -6913,16 +6914,19 @@ function simulateDetailedDrive(dt) {
 
 function renderDetailedDrive(alpha) {
   const from = detailedVehicle.previous, to = detailedVehicle.current;
+  const geographic=isBfcActive(),side=geographic?-1:1;
   car.root.position.set(THREE.MathUtils.lerp(from.position.x, to.position.x, alpha), THREE.MathUtils.lerp(from.position.y, to.position.y, alpha), THREE.MathUtils.lerp(from.position.z, to.position.z, alpha));
-  if(isBfcActive()){car.root.position.x+=bfcOriginX;car.root.position.z+=bfcOriginZ;}
+  if(geographic){car.root.position.x+=bfcOriginX;car.root.position.z+=bfcOriginZ;}
+  car.root.scale.x=Math.abs(car.root.scale.x)*side;
   detailedFrom.copy(from.orientation); detailedTo.copy(to.orientation);
   car.root.quaternion.slerpQuaternions(detailedFrom, detailedTo, alpha);
   car.wheels.forEach((model, i) => {
-    const a = from.wheels[i], b = to.wheels[i], wheel = detailedVehicle.wheels[i];
+    const index=geographic?i^1:i;
+    const a = from.wheels[index], b = to.wheels[index], wheel = detailedVehicle.wheels[index];
     const wheelY = THREE.MathUtils.lerp(a.y, b.y, alpha);
     if(model.fitted)model.pivot.position.y=wheelY;
-    else model.pivot.position.set(wheel.mount.x,wheelY,wheel.mount.z);
-    model.pivot.rotation.y = THREE.MathUtils.lerp(a.steer, b.steer, alpha);
+    else model.pivot.position.set(wheel.mount.x*side,wheelY,wheel.mount.z);
+    model.pivot.rotation.y = THREE.MathUtils.lerp(a.steer, b.steer, alpha)*side;
     model.spin.rotation.x = THREE.MathUtils.lerp(a.angle, b.angle, alpha);
   });
   RuptureDamageVisual.updateImpactBody(car, detailedVehicle, cars[selected], THREE);
@@ -6995,9 +6999,11 @@ function drawDetailedDebug(now, dt) {
 
 let bfcRegion = null, bfcLoading = null, bfcScene = null, bfcRadarTime = -1;
 let bfcSpawn = null, bfcOriginX = 0, bfcOriginZ = 0;
+let bfcStartVisit = null, bfcArrival = null;
 let bfcTraveling = false, bfcAtlasVisit = 0;
 let bfcCurrentPlace = null;
 const bfcPublicNumber = new Intl.NumberFormat('fr-FR');
+const bfcVisitName = new URLSearchParams(location.search).get('lieu');
 
 function isBfcActive() { return mode === 'explore' && bfcRegion !== null; }
 
@@ -7007,14 +7013,16 @@ function prepareBfcStart(resume) {
   const button = $('play'), message = $('bfc-loading');
   button.disabled = true;
   message.hidden = false;
-  message.textContent = 'Chargement du relief et des routes autour de Dijon…';
-  bfcLoading = import('./region.js?v=0.5.16-residence').then(({Region}) => Region.create(new URL('.', document.baseURI)))
+  message.textContent = 'Chargement du relief et des routes…';
+  bfcLoading = import('./region.js?v=0.5.17-boullerand').then(({Region}) => Region.create(new URL('.', document.baseURI)))
     .then(async region => {
       await careerRoster(region.base);
       const race = careerNext();
-      const start = !careerCleared(careerRaces[0]) ? race.points[0] : region.config.cities[0];
+      const visits=region.config.localVisits;
+      bfcStartVisit=visits&&Object.hasOwn(visits,bfcVisitName)?visits[bfcVisitName]:null;
+      const start = bfcStartVisit || (!careerCleared(careerRaces[0]) ? race.points[0] : region.config.cities[0]);
       await region.preload(start.x, start.z);
-      bfcSpawn = region.chooseSpawn(start.x, start.z);
+      bfcSpawn = region.chooseSpawn(start.x, start.z, start.toward);
       bfcRegion = region;
       return true;
     }).catch(error => {
@@ -7029,6 +7037,16 @@ function prepareBfcStart(resume) {
       if (ready) resume();
     });
   return false;
+}
+
+function frameBfcArrival(location,spawn) {
+  const id=location?.building??location?.id;
+  const building=id&&bfcRegion.nearbyBuildings(location.x,location.z,25).find(b=>b.id===id);
+  const view=location?.camera;
+  bfcArrival=null;
+  if(building)bfcArrival={x:building.x,z:building.z,y:building.y+Math.min(2.9,building.h*.47),rise:3.8,back:4.6};
+  if(view)bfcArrival={x:view[0],z:view[1],y:bfcRegion.height(view[0],view[1]),rise:view[2],back:view[3]};
+  if(bfcArrival)Object.assign(bfcArrival,{fromX:spawn.x,fromZ:spawn.z});
 }
 
 function startBfcDrive() {
@@ -7053,6 +7071,7 @@ function startBfcDrive() {
   worldState.scene.add(car.root);
   worldState.spawn = bfcSpawn;
   placeOnTerrain(bfcSpawn, bfcSpawn.angle);
+  frameBfcArrival(bfcStartVisit,bfcSpawn);
   bfcRegion.update(player.x, player.z, true);
   $('world-atlas').textContent = 'Carte régionale';
   $('bfc-credit').hidden = false;
@@ -7109,8 +7128,12 @@ function drawBfcHUD() {
       (player.x-best.x)**2+(player.z-best.z)**2?city:best);
   }
   const current=bfcCurrentPlace;
+  const local=bfcRegion.config.localGround?.[tileKey];
+  const [west,south,east,north]=local?.bounds||[];
+  const dx=player.x-(terrainTile?.originX??0),dz=player.z-(terrainTile?.originZ??0);
+  const place=local?.name&&dx>=west&&dx<=east&&dz>=south&&dz<=north?local.name:current.name;
   $('event').textContent = current.region || 'Bourgogne–Franche-Comté';
-  $('time').textContent = Math.round(bfcHeight(player.x,player.z)) + ' m · ' + current.name;
+  $('time').textContent = Math.round(bfcHeight(player.x,player.z)) + ' m · ' + place;
   $('objective').textContent = 'Exploration libre';
   $('world-action').hidden = true;
   drawHomeWaypoint(player);
@@ -7148,7 +7171,7 @@ function openBfcAtlas() {
   const list = $('atlas-events');list.replaceChildren();
   list.setAttribute('aria-label', 'Départs régionaux');
   const quick=bfcRegion.detailPlaces.filter(city=>['Chalon-sur-Saône','Louhans-Châteaurenaud'].includes(city.name));
-  for (const city of [...metadata.cities,...(metadata.refinedPlaces||[]),...quick,...(bfcRegion.forestConfig?.places||[]),...(bfcRegion.neighborConfig?.cities||[])]) {
+  for (const city of [...Object.values(metadata.localVisits||{}),...metadata.cities,...(metadata.refinedPlaces||[]),...quick,...(bfcRegion.forestConfig?.places||[]),...(bfcRegion.neighborConfig?.cities||[])]) {
     const button = document.createElement('button');button.type = 'button';
     button.textContent = city.remote?`${city.name} · ${city.region}`:city.name;
     button.style.setProperty('--marker','#88c4ac');
@@ -7178,11 +7201,14 @@ async function jumpBfc(city) {
   line.textContent = `Chargement du secteur · ${city.name}…`;
   try {
     await bfcRegion.preload(city.x, city.z);
-    const spawn = bfcRegion.chooseSpawn(city.x, city.z);
+    const known=city.id&&Object.values(bfcRegion.config.localVisits||{}).find(visit=>visit.building===city.id);
+    const target=known||city;
+    const spawn = bfcRegion.chooseSpawn(target.x, target.z, target.toward);
     if (!atlas.open||visit!==bfcAtlasVisit) return;
     resetBfcWalking();
     bfcSpawn = worldState.spawn = spawn;
     placeOnTerrain(spawn, spawn.angle);
+    frameBfcArrival(target,spawn);
     camera.position.set(spawn.x-Math.sin(spawn.angle)*7, player.altitude+3.2, spawn.z-Math.cos(spawn.angle)*7);
     bfcRegion.update(spawn.x, spawn.z, true);
     bfcRadarTime = -1;
@@ -7440,6 +7466,7 @@ function renderCareerRace() {
     const z=p.z+Math.cos(p.angle)*dist-Math.sin(p.angle)*ai.lane;
     ai.model.root.position.set(x,bfcRoadHeight(x,z,p.angle)+.07,z);
     ai.model.root.rotation.y=p.angle;
+    ai.model.root.scale.x=-Math.abs(ai.model.root.scale.x);
     for(const wheel of ai.model.wheels)wheel.spin.rotation.x=ai.dist/(wheel.radius||.33);
   }
 }
@@ -7939,10 +7966,11 @@ function toggleBfcWalking() {
 function stepBfcWalking(dt) {
   const point=bfcWalker;
   if(!point||dt<=0)return;
-  point.orbit-=(walkPad.lookX||0)*2.65*dt;
+  const side=bfcInterior?1:-1;
+  point.orbit-=(walkPad.lookX||0)*2.65*dt*side;
   point.pitch=clamp((point.pitch??.33)+(walkPad.lookY||0)*1.75*dt,-.45,1.05);
   const fore=Number(down('ArrowUp','KeyW','KeyZ'))-Number(down('ArrowDown','KeyS'))-walkPad.y;
-  const cross=Number(down('ArrowLeft','KeyA','KeyQ'))-Number(down('ArrowRight','KeyD'))-walkPad.x;
+  const cross=(Number(down('ArrowLeft','KeyA','KeyQ'))-Number(down('ArrowRight','KeyD'))-walkPad.x)*side;
   const length=Math.max(1,Math.hypot(fore,cross));
   const crouched=Boolean(point.crouched);
   const running=!crouched&&(point.sprint||down('ShiftLeft','ShiftRight'));
@@ -8000,7 +8028,7 @@ function renderBfcWalking(dt) {
   camera.position.lerp(wanted,1-Math.exp(-12*dt));
   camera.lookAt(p.x,y+eye,p.z);
   if(!bfcInterior)worldState.sky.position.copy(camera.position);
-  renderer.render(world,camera);
+  renderPlayScene(world);
 }
 
 
@@ -8158,7 +8186,7 @@ function installBfcOrbit() {
   const canvas=renderer.domElement;
   let pointer=null,last=0;
   canvas.addEventListener('pointerdown',e=>{if(bfcWalker&&e.button===0){pointer=e.pointerId;last=e.clientX;canvas.setPointerCapture(pointer);}});
-  canvas.addEventListener('pointermove',e=>{if(bfcWalker&&e.pointerId===pointer){bfcWalker.orbit-=(e.clientX-last)*.009;last=e.clientX;}});
+  canvas.addEventListener('pointermove',e=>{if(bfcWalker&&e.pointerId===pointer){bfcWalker.orbit-=(e.clientX-last)*(bfcInterior?.009:-.009);last=e.clientX;}});
   for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,()=>{pointer=null;});
 }
 
@@ -8201,6 +8229,7 @@ function setPeerChannel(channel){
       if(!peerOther||peerOther.id!==c.id){
         if(peerOther?.model)removeModel(peerOther.model);
         const model=carModel(c);model.root.visible=false;bfcScene.add(model.root);
+        model.root.scale.x=-Math.abs(model.root.scale.x);
         if(peerOther?.walker)removeModel({root:peerOther.walker});
         const walker=makeBfcAvatar();walker.visible=false;bfcScene.add(walker);
         peerOther={id:c.id,model,walker,snap:true};
@@ -8578,7 +8607,7 @@ function installAddressSearch() {
   $('address-save').onclick = saveAddressHome;
   $('address-travel').onclick = () => {
     const point = addressView?.selected || addressView?.point;
-    if (point && !addressBusy) jumpBfc({x:point.x,z:point.z,name:addressView.selected?'Bâtiment sélectionné':'Rue sélectionnée'});
+    if (point && !addressBusy) jumpBfc({x:point.x,z:point.z,id:addressView.selected?.id,name:addressView.selected?'Bâtiment sélectionné':'Rue sélectionnée'});
   };
   $('atlas-home').onclick = () => {
     const point = careerProfile().home;
@@ -9049,7 +9078,7 @@ function pollGamepad(){
   walkPad.x=walkPad.y=walkPad.lookX=walkPad.lookY=0;walkPad.jump=false;
   if(isBfcActive()&&hit(15)){resetPadInputs();press('KeyF');return;}
   if(isBfcActive()&&hit(3)){recoverBfcRoad();return;}
-  padInput.steer=normalizeStick(stickX)+(isBfcActive()?0:Number(Boolean(padButtons[14]))-Number(Boolean(padButtons[15])));
+  padInput.steer=isBfcActive()?-normalizeStick(stickX):normalizeStick(stickX)+Number(Boolean(padButtons[14]))-Number(Boolean(padButtons[15]));
   padInput.steer=clamp(padInput.steer,-1,1);
   padInput.gas=trigger(7);padInput.brake=trigger(6);padInput.hand=Boolean(padButtons[0]);
   if(Math.abs(padInput.steer)>.06||padInput.gas||padInput.brake||padInput.hand)padUsingRace=true;
@@ -9373,7 +9402,7 @@ function start(){
  $('event').textContent=mode==='chrono'?'CONTRE-LA-MONTRE':'POURSUITE';
  camera.position.set(player.x-Math.sin(player.heading)*7,(player.altitude||0)+3.1,player.z-Math.cos(player.heading)*7);
  audioStart();drawHUD();
- if(isBfcActive()){car.bodyCoat.color.set(careerProfile().paints[cars[selected].id]||cars[selected].color);if(!careerCleared(careerRaces[0]))beginCareerRace(careerRaces[0]);}
+ if(isBfcActive()){car.bodyCoat.color.set(careerProfile().paints[cars[selected].id]||cars[selected].color);if(!bfcStartVisit&&!careerCleared(careerRaces[0]))beginCareerRace(careerRaces[0]);}
 }
 function audioStart(){
  try{if(!engineAudio){const ctx=new AudioContext(),osc=ctx.createOscillator(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();osc.type='sawtooth';filter.type='lowpass';gain.gain.value=0;osc.connect(filter).connect(gain).connect(ctx.destination);osc.start();engineAudio={ctx,osc,filter,gain};installWorkshopAudio(engineAudio)}engineAudio.ctx.resume().catch(()=>{})}catch{}
@@ -9578,6 +9607,11 @@ function drawHUD(){
  map.fillStyle='#ffad52';map.beginPath();map.arc(mx(player.x),mz(player.z),4,0,Math.PI*2);map.fill();
 }
 const wanted=new THREE.Vector3(),look=new THREE.Vector3();
+function renderPlayScene(world){
+ // The regional grid is east/north while Three.js uses a right-handed y-up view.
+ renderer.domElement.classList.toggle('bfc-geographic-view',world===bfcScene);
+ renderer.render(world,camera);
+}
 function render(dt,alpha=1){
  if(isBfcActive()&&bfcWalker){renderBfcWalking(dt);return}
  const p=player;
@@ -9604,11 +9638,17 @@ function render(dt,alpha=1){
  const height=view===0?2.75:view===1?2.5:1.46,side=view===1?3.4:0;
  const x=detailedVehicle?car.root.position.x:p.x,z=detailedVehicle?car.root.position.z:p.z;
  car.root.visible=view!==2;wanted.set(x-s*rear+c*side,altitude+height,z-c*rear-s*side);
- const rate=1-Math.exp(-dt*(view===2?24:8));camera.position.lerp(wanted,rate);
  const ahead=view===2?25:view===1?(camera.aspect<.85?.75:1.55):5;
- look.set(x+s*ahead,altitude+(view===2?1.05:.8),z+c*ahead);camera.lookAt(look);
+ look.set(x+s*ahead,altitude+(view===2?1.05:.8),z+c*ahead);
+ if(bfcArrival&&(view!==0||Math.hypot(x-bfcArrival.fromX,z-bfcArrival.fromZ)>2.1||Math.abs(p.v)>2))bfcArrival=null;
+ if(bfcArrival&&isBfcActive()){
+  wanted.set(x-s*bfcArrival.back,altitude+bfcArrival.rise,z-c*bfcArrival.back);
+  look.set(bfcArrival.x,bfcArrival.y,bfcArrival.z);
+ }
+ const rate=1-Math.exp(-dt*(view===2?24:8));camera.position.lerp(wanted,rate);
+ camera.lookAt(look);
  if(mode==='explore')worldState.sky.position.copy(camera.position);
- renderer.render(mode==='explore'?worldState.scene:scene,camera);
+ renderPlayScene(mode==='explore'?worldState.scene:scene);
 }
 const commands=['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyZ','KeyS','KeyA','KeyQ','KeyD','Space','KeyC','KeyR','KeyJ','KeyL','KeyE','KeyM','Escape','KeyT','KeyI','KeyK','KeyV','KeyH','KeyF','KeyP','ShiftLeft','ShiftRight','ControlLeft','ControlRight','F3'];
 function recoverBfcRoad(){
@@ -10033,7 +10073,7 @@ function buyInRival(event){
  return current&&current.event===event.id&&Object.keys(worldProfile.medals).length>=current.threshold?current:null;
 }
 function compassMark(player,target){
- const angle=Math.atan2(target.x-player.x,target.z-player.z)-player.heading;
+ const angle=(Math.atan2(target.x-player.x,target.z-player.z)-player.heading)*(isBfcActive()?-1:1);
  const turns=((angle/(Math.PI/4))+8)%8;
  return ['↑','↖','←','↙','↓','↘','→','↗'][Math.round(turns)%8];
 }

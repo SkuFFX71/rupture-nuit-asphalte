@@ -1,10 +1,10 @@
-import { MapGen, gridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.15-bridge';
-import { roadsideMeshes } from './roadside.js?v=0.5.15-bridge';
+import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.17-boullerand';
+import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.10';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
 import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.15-bridge';
 import { renderedHeight, zebraMesh } from './roadkit-layout.js?v=0.5.15-rc1';
-import { RoadKitModels } from './roadkit-models.js?v=0.5.15-traffic';
+import { RoadKitModels } from './roadkit-models.js?v=0.5.17-boullerand';
 import { bridgeOffset } from './bridge-decks.js?v=0.5.15-bridge';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
@@ -39,6 +39,37 @@ function disposeBuildingModel(root) {
   }
   for(const texture of textures)texture.dispose();
   for(const geometry of geometries)geometry.dispose();
+}
+
+function localGroundMaterial(THREE, base, sharedBase, source, specification) {
+  const material=base===sharedBase ? base.clone() : base;
+  const inherited=material.onBeforeCompile.bind(material), key=material.customProgramCacheKey();
+  const [x,z,east,north]=specification.bounds;
+  const extent=new THREE.Vector4(x,z,east-x,north-z);
+  const available={value:0};
+  const texture=new THREE.TextureLoader().load(new URL(specification.asset,source).href,()=>{available.value=1;},undefined,
+    error=>console.warn('Orthophoto régionale',specification.asset,error));
+  texture.colorSpace=THREE.SRGBColorSpace;
+  texture.anisotropy=4;
+  material.userData.localGroundTexture=texture;
+  material.customProgramCacheKey=()=>`${key}|ign-ground-v1`;
+  material.onBeforeCompile=shader=>{
+    inherited(shader);
+    shader.uniforms.localPhoto={value:texture};
+    shader.uniforms.localExtent={value:extent};
+    shader.uniforms.localAvailable=available;
+    shader.vertexShader='varying vec2 localGroundXZ;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nlocalGroundXZ=position.xz;');
+    shader.fragmentShader='varying vec2 localGroundXZ; uniform sampler2D localPhoto; uniform vec4 localExtent; uniform float localAvailable;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+      vec2 photoUV=(localGroundXZ-localExtent.xy)/localExtent.zw;
+      vec2 distanceToEdge=min(photoUV,1.0-photoUV)*localExtent.zw;
+      float distanceMix=mix(.54,.85,smoothstep(12.0,115.0,length(vViewPosition)));
+      float photoMix=localAvailable*distanceMix*smoothstep(0.0,42.0,min(distanceToEdge.x,distanceToEdge.y));
+      if(photoMix>0.0)diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(localPhoto,photoUV).rgb,photoMix);
+    `);
+  };
+  return material;
 }
 
 function roadMaterial(THREE, roadTexture) {
@@ -83,7 +114,7 @@ function roadMaterial(THREE, roadTexture) {
 export class Region {
   static async create(base) {
     const region = new Region(base, await MapGen.generate(base));
-    const files = ['roadside/manifest.json','buildings/manifest.json?v=0.5.16-residence','neighbor-regions.json','forest/manifest.json',
+    const files = ['roadside/manifest.json','buildings/manifest.json?v=0.5.17-boullerand','neighbor-regions.json','forest/manifest.json',
       'roofs/manifest.json?v=0.5.13','communes-detail.json?v=0.5.12','roadkit/manifest.json?v=0.5.15-bridge','traffic/manifest.json?v=1','bridges/manifest.json?v=1','parcels/manifest.json?v=1'];
     const [roadside,buildings,neighbors,forest,roofs,communes,roadKit,traffic,bridges,parcels] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
       .then(response=>response.ok?response.json():null).catch(()=>null)));
@@ -120,7 +151,7 @@ export class Region {
     this.sceneryRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.16-residence', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.17-boullerand', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -189,9 +220,10 @@ export class Region {
       const hasRoadKit=Boolean(this.roadKitConfig?.sizes[tileId]);
       const hasTraffic=lod<=2&&Boolean(this.trafficConfig?.tiles[tileId]);
       const hasBridges=Boolean(this.bridgeConfig?.tiles[tileId]);
+      const ground=this.config.localGround?.[tileId];
       const parcels=this.parcelConfig?.tiles[tileId];
       const parcelTile=parcels&&{...parcels,cell:this.parcelConfig.cell};
-      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary,revised,hasWater,hasRoofs,hasRoadKit,hasTraffic,hasBridges,parcelTile});
+      this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,forestSide,remote,outside,boundary,revised,hasWater,hasRoofs,hasRoadKit,hasTraffic,hasBridges,parcelTile,localGround:Boolean(ground),localRelief:ground?.relief});
     }).then(data => {
       if (this.targets && !this.targets.has(tileId) && !this.pins.has(tileId)) return null;
       const tile = {x, z, lod, originX: x * this.size, originZ: z * this.size, ...data};
@@ -218,6 +250,8 @@ export class Region {
     let terrainMaterial = tile.forest && tile.terrain?.indices.length ?
       forestGroundMaterial(THREE,this.terrainMaterial,tile.forest,this.forestConfig.side,this.size) : this.terrainMaterial;
     if(tile.parcels&&tile.terrain?.indices.length)terrainMaterial=parcelGroundMaterial(THREE,terrainMaterial,tile.parcels,this.parcelConfig);
+    const ground=this.config.localGround?.[id(tile.x,tile.z)];
+    if(ground&&tile.lod<=2&&tile.terrain?.indices.length)terrainMaterial=localGroundMaterial(THREE,terrainMaterial,this.terrainMaterial,this.base,ground);
     for (const [layer, material] of [[tile.terrain,terrainMaterial],[tile.water,this.waterMaterial],[tile.road,this.roadMaterial],
       [tile.bridges?.asphalt,this.roadMaterial],[tile.buildingsMesh,this.buildingMaterial]]) {
       if (!layer?.indices.length) continue;
@@ -240,9 +274,14 @@ export class Region {
         if(this.tiles.get(id(tile.x,tile.z))!==tile){disposeBuildingModel(root);return;}
         root.position.set(detail.x,detail.y,detail.z);
         root.name='Bâtiment régional détaillé';
+        root.userData.asset=detail.asset;
         scene.add(root);
         tile.detailedRoots.push(root);
         fallback.visible=false;
+        if(detail.blocks?.length){
+          (tile.modelBlocks ||= []).push(...detail.blocks);
+          this.refreshRoadsideIndex(tile);
+        }
       },undefined,error=>console.warn('Modèle de bâtiment',detail.asset,error));
     }
     tile.buildingDetails=null;
@@ -304,10 +343,11 @@ export class Region {
     for (const mesh of tile.meshes || []) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
-      const {forestTexture,parcelTexture}=mesh.material.userData;
-      if(forestTexture||parcelTexture){
+      const {forestTexture,parcelTexture,localGroundTexture}=mesh.material.userData;
+      if(forestTexture||parcelTexture||localGroundTexture){
         forestTexture?.dispose();
         parcelTexture?.dispose();
+        localGroundTexture?.dispose();
         mesh.material.dispose();
       }
       if(mesh.material.userData.localRoadside){
@@ -352,10 +392,12 @@ export class Region {
     if(!tile.roadKitHeight||!this.roadKitView)return;
     const at=(x,z)=>this.nearest(x+tile.originX,z+tile.originZ,36,true);
     const blocks=this.roadKitView.add(tile,tile.roadKitHeight,at);
-    if(blocks.length){
-      tile.roadsideIndex=indexRoadside([...tile.roadsideBlocks,...blocks],tile.originX,tile.originZ);
-      this.sceneryRevision++;
-    }
+    if(blocks.length){tile.roadKitBlocks=blocks;this.refreshRoadsideIndex(tile);}
+  }
+
+  refreshRoadsideIndex(tile) {
+    tile.roadsideIndex=indexRoadside([...(tile.roadsideBlocks||[]),...(tile.roadKitBlocks||[]),...(tile.modelBlocks||[])],tile.originX,tile.originZ);
+    this.sceneryRevision++;
   }
 
   async preload(x, z) {
@@ -383,7 +425,9 @@ export class Region {
         if (tile) break;
       }
     }
-    return tile ? gridHeight(tile.elevation, this.config, x - tile.originX, z - tile.originZ) : 180;
+    if(!tile)return 180;
+    const dx=x-tile.originX,dz=z-tile.originZ;
+    return localGridHeight(tile.detail,dx,dz) ?? gridHeight(tile.elevation,this.config,dx,dz);
   }
 
   eachRoad(x, z, radius, visit) {
@@ -482,13 +526,15 @@ export class Region {
     return match;
   }
 
-  chooseSpawn(x, z) {
+  chooseSpawn(x, z, toward) {
     let road = this.nearest(x, z, 170, true);
     if (!road.point) road = this.nearest(x, z, 950, true);
     if (!road.point) throw new Error('Aucune route carrossable trouvée près de ce repère.');
     const {x:px,z:pz}=road.point;
     const y=this.height(px,pz)+(road.deck?bridgeOffset(road.deck.offsets,road.factor):0);
-    return {x:px,z:pz,y,angle:road.yaw};
+    let angle=road.yaw;
+    if(toward&&Math.sin(angle)*(toward[0]-px)+Math.cos(angle)*(toward[1]-pz)<0)angle+=Math.PI;
+    return {x:px,z:pz,y,angle};
   }
 
   radar(ctx, player) {
