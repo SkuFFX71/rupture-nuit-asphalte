@@ -3,7 +3,7 @@ import { roadsideMeshes } from './roadside.js?v=0.5.15-rc1';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.10';
 import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.13';
 import { renderedHeight, zebraMesh } from './roadkit-layout.js?v=0.5.15-rc1';
-import { RoadKitModels } from './roadkit-models.js?v=0.5.15-rc1';
+import { RoadKitModels } from './roadkit-models.js?v=0.5.15-rc1-gs4';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;

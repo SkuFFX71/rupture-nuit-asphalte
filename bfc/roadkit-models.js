@@ -4,6 +4,12 @@ const COLLISION={bollard:[.185,.72,.185],lamp:[.24,7.58,.24],camera:[.24,4.58,.2
   fence:[2.48,1.91,.071],screen_concrete:[2.98,2.92,.15],screen_wood:[2.98,2.92,.15],screen_glass:[2.98,2.92,.15]};
 
 const cellSize=320;
+// Local bounds of the galvanized beam and the two posts in gs4-meshy.glb.
+const railBoxes=[
+  [-.0525,.6105,0,.275,.409,4.004],
+  [-.064,.2025,-1.03,.210,.405,.109],
+  [-.064,.2025,1.03,.210,.405,.109],
+];
 
 function compact(THREE,model) {
   const parts=new Map();
@@ -43,8 +49,20 @@ export class RoadKitModels {
     this.tiles=new Map();
     this.compacted=new Map();
     this.raw=null;
-    this.load=loader.loadAsync(new URL('roadkit/roadkit.glb?v=0.5.15-rc1',base).href).then(asset=>{
+    const main=loader.loadAsync(new URL('roadkit/roadkit.glb?v=0.5.15-rc1',base).href);
+    const rail=Promise.all([
+      loader.loadAsync(new URL('roadkit/gs4-meshy.glb',base).href),
+      fetch(new URL('roadkit/gs4-meshy.json',base)).then(response=>{
+        if(!response.ok)throw new Error(`Implantation GS4 (${response.status})`);
+        return response.json();
+      }),
+    ]).catch(error=>{console.warn('Glissière Meshy',error);return null;});
+    this.load=Promise.all([main,rail]).then(([asset,meshRail])=>{
       this.raw=asset.scene;
+      if(meshRail){
+        this.raw.add(meshRail[0].scene);
+        this.meshRail=meshRail[1];
+      }
       this.raw.updateMatrixWorld(true);
       onReady();
     }).catch(error=>console.warn('Catalogue RoadKit',error));
@@ -60,9 +78,16 @@ export class RoadKitModels {
   }
 
   add(tile,height,roadAt) {
-    if(!this.raw||!tile.roadKit?.props.length)return [];
+    if(!this.raw||!tile.roadKit)return [];
     if(this.tiles.has(tile))return this.tiles.get(tile).blocks;
     const cells=new Map(), blocks=[], gates=[];
+    const place=(name,x,y,z,yaw,sx=1,sz=1,pitch=0)=>{
+      const ix=Math.floor(x/cellSize),iz=Math.floor(z/cellSize),key=`${ix}:${iz}`;
+      if(!cells.has(key))cells.set(key,{x:tile.originX+(ix+.5)*cellSize,z:tile.originZ+(iz+.5)*cellSize,groups:new Map(),level:-1,meshes:[]});
+      const cell=cells.get(key);
+      if(!cell.groups.has(name))cell.groups.set(name,[]);
+      cell.groups.get(name).push([x+tile.originX,y,z+tile.originZ,yaw,sx,sz,pitch]);
+    };
     for(const [x,z,yaw,kind,,length] of tile.roadKit.props){
       const name=kind==='toll'?'toll_booth':kind;
       const model=this.raw.getObjectByName(`${name}__lod0`);
@@ -74,16 +99,29 @@ export class RoadKitModels {
       }
       if(kind==='crosswalk'&&road.kind>7)continue;
       if(kind!=='crosswalk'&&road.gap<.60)continue;
-      const ix=Math.floor(x/cellSize),iz=Math.floor(z/cellSize),key=`${ix}:${iz}`;
-      if(!cells.has(key))cells.set(key,{x:tile.originX+(ix+.5)*cellSize,z:tile.originZ+(iz+.5)*cellSize,groups:new Map(),level:-1,meshes:[]});
-      const cell=cells.get(key);
-      if(!cell.groups.has(name))cell.groups.set(name,[]);
       const y=height(x,z)+(kind==='crosswalk'?.092:0);
       const sx=length?length/(kind==='fence'?2.51:3):kind==='crosswalk'?(road.width||6.2)/6.2:1;
-      cell.groups.get(name).push([x+tile.originX,y,z+tile.originZ,yaw,sx]);
+      place(name,x,y,z,yaw,sx);
       const shape=COLLISION[name];
       if(!shape)continue;
       blocks.push([x,y+shape[1]*.5,z,shape[0]*sx,shape[1],shape[2],0,yaw,0]);
+    }
+    if(this.meshRail?.tile===`${tile.x}_${tile.z}`){
+      const rotation=new this.THREE.Euler(),center=new this.THREE.Vector3();
+      for(const [ax,az,bx,bz] of this.meshRail.sections){
+        const x=(ax+bx)*.5,z=(az+bz)*.5;
+        if(Math.min(roadAt(ax,az).gap,roadAt(x,z).gap,roadAt(bx,bz).gap)<.60)continue;
+        const dx=ax-bx,dz=az-bz,ay=height(ax,az),by=height(bx,bz);
+        const run=Math.hypot(dx,dz),y=(ay+by)*.5;
+        const dy=ay-by,yaw=Math.atan2(dx,dz),pitch=-Math.atan2(dy,run);
+        const sz=Math.hypot(run,dy)/4;
+        place('gs4_meshy',x,y,z,yaw,1,sz,pitch);
+        rotation.set(pitch,yaw,0,'YXZ');
+        for(const [px,py,pz,w,h,d] of railBoxes){
+          center.set(px,py,pz*sz).applyEuler(rotation);
+          blocks.push([x+center.x,y+center.y,z+center.z,w,h,d*sz,0,yaw,pitch]);
+        }
+      }
     }
     this.tiles.set(tile,{cells,blocks,gates});
     return blocks;
@@ -104,8 +142,12 @@ export class RoadKitModels {
         for(const {geometry,material} of this.model(model,level)){
           const batch=new THREE.InstancedMesh(geometry,material,placements.length);
           batch.name=`RoadKit ${model} · LOD ${level}`;
-          for(const [i,[px,py,pz,yaw,sx]] of placements.entries()){
-            pose.position.set(px,py,pz);pose.rotation.y=yaw;pose.scale.set(sx,1,1);pose.updateMatrix();batch.setMatrixAt(i,pose.matrix);
+          for(const [i,[px,py,pz,yaw,sx,sz,pitch]] of placements.entries()){
+            pose.position.set(px,py,pz);
+            pose.rotation.set(pitch,yaw,0,'YXZ');
+            pose.scale.set(sx,1,sz);
+            pose.updateMatrix();
+            batch.setMatrixAt(i,pose.matrix);
           }
           batch.computeBoundingSphere();scene.add(batch);cell.meshes.push(batch);
         }

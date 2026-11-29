@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const entry = new URL('../../bfc/index.html',import.meta.url);
 let html=readFileSync(entry,'utf8');
 const patches=[
-  ["import('./region.js?v=0.5.14')","import('./region.js?v=0.5.15-rc1')"],
+  ["import('./region.js?v=0.5.14')","import('./region.js?v=0.5.15-rc1-gs4')"],
   ['bfcRegion.attach(THREE, set, terrainDetail(), roadTexture);','bfcRegion.attach(THREE, set, terrainDetail(), roadTexture, new GLTFLoader());'],
 ];
 for(const [anchor,replacement] of patches){

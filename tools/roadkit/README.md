@@ -29,4 +29,10 @@ python tools/roadkit/browser_test.py --output captures
 
 Les références consultées figurent dans `reference-credits.json`. Les photographies restent en dehors du jeu. Les sources techniques et les licences sont détaillées dans [Sources.html](../../bfc/Sources.html).
 
+Le module galvanisé `gs4-meshy.glb` provient d’une génération Meshy 6 Lite, avec une image de référence du profil GS4 du catalogue. Le script suivant transforme le GLB téléchargé en trois niveaux de détail et ajoute les cartes PBR. Le fichier `gs4-meshy.json` donne les extrémités des 13 modules qui composent les 52 m ajoutés à l’accotement de l’A6 près de Chalon. Le positionnement est estimé à partir du tracé. Les modules et leurs collisions suivent la pente.
+
+```text
+blender -b --python-exit-code 1 -P tools/roadkit/prepare_meshy_rail.py -- tools/roadkit/gs4-meshy-source.glb bfc/roadkit/gs4-meshy.glb
+```
+
 Les captures du pilote A6, les vues de l’échangeur A36/A39, les trois planches et les résultats des contrôles sont regroupés dans le [rapport de validation](../../docs/roadkit/README.md).
