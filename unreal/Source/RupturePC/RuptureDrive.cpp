@@ -10,6 +10,7 @@
 #include "PhysicsEngine/BodySetup.h"
 #include "Components/SceneComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "ReferenceSkeleton.h"
 #include "Engine/World.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -122,9 +123,12 @@ void ARuptureTraffic::SpawnAgents(bool bFoot){
  const auto& Paths=bFoot?FootPaths:CarPaths;const int32 Limit=FMath::Min(bFoot?PedestrianLimit:TrafficLimit,Paths.Num());
  if((bFoot&&!HumanModel)||(!bFoot&&CarModels.IsEmpty()))return;
  for(int32 I=0;I<Limit;++I){
+  if(Agents.ContainsByPredicate([I,bFoot](const FAgent& A){return A.Actor.IsValid()&&A.Route==I&&A.bPedestrian==bFoot;}))continue;
   const FRupturePath& Path=Paths[I];if(Path.Points.Num()<2)continue;
   FVector P=Path.Points[0];if(!Ground(P,nullptr))continue;P.Z+=bFoot?0:70;
   const FRotator Rot=(Path.Points[1]-Path.Points[0]).Rotation();
+  APlayerController* PC=GetWorld()->GetFirstPlayerController();if(PC&&PC->GetPawn()&&FVector::Dist2D(P,PC->GetPawn()->GetActorLocation())<4500)continue;
+  if(Agents.ContainsByPredicate([&P](const FAgent& A){return A.Actor.IsValid()&&FVector::Dist2D(P,A.Actor->GetActorLocation())<650;}))continue;
   FActorSpawnParameters Params;Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
   AActor* A=GetWorld()->SpawnActor<AActor>(AActor::StaticClass(),P,FRotator(0,Rot.Yaw,0),Params);if(!A)continue;
   UBoxComponent* Root=NewObject<UBoxComponent>(A);A->SetRootComponent(Root);Root->InitBoxExtent(bFoot?FVector(20,20,80):FVector(202,85,28));Root->SetMobility(EComponentMobility::Movable);Root->SetCollisionProfileName(bFoot?TEXT("NoCollision"):TEXT("BlockAllDynamic"));A->AddInstanceComponent(Root);Root->RegisterComponent();
@@ -182,7 +186,8 @@ void ARuptureTraffic::Tick(float Dt){
   if(A.Along>=Length-.1){A.Segment++;A.Along=0;}
  }
  Agents.RemoveAll([](const FAgent& A){return !A.Actor.IsValid();});
- // Keep a finite population; do not teleport cars back through the player.
+ PopulationClock+=Dt;if(PopulationClock>12){PopulationClock=0;SpawnAgents(false);SpawnAgents(true);}
+ // Replenish completed routes away from the player; never teleport an active car.
 }
 ARuptureGameMode::ARuptureGameMode(){DefaultPawnClass=ARuptureDrivePawn::StaticClass();HUDClass=ARuptureHUD::StaticClass();}
 void ARuptureHUD::DrawHUD(){

@@ -45,6 +45,7 @@ private:
   bool bPedestrian=false;
  };
  TArray<FAgent> Agents;
+ float PopulationClock=0;
  void SpawnAgents(bool bFoot);
  bool Ground(FVector& P,AActor* Ignore) const;
 };

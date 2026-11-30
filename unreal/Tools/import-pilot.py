@@ -1,5 +1,6 @@
 """UE 5.6 editor only: generate the visual pilot map, never overwrite an existing level."""
 import json, os, pathlib, re, math, unreal
+unreal.EditorPythonScripting.set_keep_python_script_alive(True)
 folder=pathlib.Path(os.environ.get('RUPTURE_EXPORT',str(pathlib.Path(unreal.Paths.project_dir())/'Generated'/'Pilot'))).resolve()
 m=json.loads((folder/'manifest.json').read_text(encoding='utf-8'))
 lib=json.loads((folder/'vehicle-library.json').read_text(encoding='utf-8'))
@@ -12,6 +13,9 @@ sector=os.environ.get('RUPTURE_SECTOR','Pilot')
 if not re.fullmatch(r'[A-Za-z0-9_]+',sector):raise ValueError('Invalid sector name')
 base='/Game/Rupture/'+sector;level=base+'/Maps/'+('L_Abergement_Drive' if sector=='Pilot' else sector+'_Drive')
 if unreal.EditorAssetLibrary.does_asset_exist(level):
+    marker=folder/'drive-import-complete.txt'
+    if not marker.is_file() or marker.read_text(encoding='utf-8').strip()!=level:
+        raise RuntimeError('Existing level may be incomplete. Rename it in Content Browser before importing again. No assets deleted.')
     levels.load_level(level)
     unreal.log('Existing sector opened: '+level)
     raise SystemExit(0)
