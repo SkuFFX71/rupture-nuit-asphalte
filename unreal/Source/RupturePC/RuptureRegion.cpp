@@ -1,0 +1,217 @@
+#include "RuptureRegion.h"
+#include "ProceduralMeshComponent.h"
+#include "Components/SceneComponent.h"
+#include "Async/Async.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/Compression.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Dom/JsonObject.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/Pawn.h"
+#include "Materials/MaterialInterface.h"
+
+namespace {
+constexpr int32 Grid=64,Side=65;
+constexpr double Cell=62.5,Chunk=4000.;
+struct FSection {
+ TArray<FVector> V,N;
+ TArray<int32> I;
+ TArray<FVector2D> UV;
+ TArray<FLinearColor> Color;
+ TArray<FProcMeshTangent> T;
+ void Vertex(const FVector& P,const FVector& Normal,const FVector2D& Tex){
+  V.Add(P);N.Add(Normal);UV.Add(Tex);Color.Add(FLinearColor::White);
+ }
+ void Face(int32 A,int32 B,int32 C,const FVector& Normal){
+  const FVector Cross=FVector::CrossProduct(V[B]-V[A],V[C]-V[A]);
+  if(Cross.SizeSquared()<.00001)return;
+  // Unreal render winding is clockwise; normals are explicit.
+  if(FVector::DotProduct(Cross,Normal)>0)Swap(B,C);
+  I.Append({A,B,C});
+ }
+ void Polygon(const TArray<FVector>& P,const FVector& Normal,const TArray<FVector2D>& Tex){
+  if(P.Num()<3||P.Num()!=Tex.Num())return;
+  const int32 Base=V.Num();
+  for(int32 J=0;J<P.Num();++J)Vertex(P[J],Normal,Tex[J]);
+  for(int32 J=1;J+1<P.Num();++J)Face(Base,Base+J,Base+J+1,Normal);
+ }
+};
+struct FReader{
+ const TArray<uint8>& B;int32 At=0;bool Ok=true;
+ uint32 Read(int32 Size){
+  if(!Ok||At<0||Size<1||Size>4||At>B.Num()-Size){Ok=false;return 0;}
+  uint32 V=0;for(int32 J=0;J<Size;++J)V|=uint32(B[At++])<<(8*J);return V;
+ }
+};
+struct FCoordinates{
+ FVector E,N;double H0;
+ FVector Point(const FVector& P)const{return (E*P.X+N*P.Y+FVector::UpVector*(P.Z-H0))*100.;}
+ FVector Normal(const FVector& P)const{return (E*P.X+N*P.Y+FVector::UpVector*P.Z).GetSafeNormal();}
+};
+double Height(const TArray<int16>& H,double X,double Y){
+ const double DX=FMath::Clamp(X/Cell,0.,64.),DY=FMath::Clamp(Y/Cell,0.,64.);
+ const int32 I=FMath::Min(63,FMath::FloorToInt(DX)),J=FMath::Min(63,FMath::FloorToInt(DY)),K=J*Side+I;
+ const double U=DX-I,W=DY-J,A=H[K],B=H[K+1],C=H[K+Side],D=H[K+Side+1];
+ return .1*(U+W<=1?A*(1-U-W)+B*U+C*W:D*(U+W-1)+B*(1-W)+C*(1-U));
+}
+template<typename Fn>void Clip(TArray<FVector>& Poly,Fn Distance){
+ if(Poly.IsEmpty())return;
+ TArray<FVector> Out;Out.Reserve(Poly.Num()+2);
+ FVector A=Poly.Last();double DA=Distance(A);
+ for(const FVector& B:Poly){
+  double DB=Distance(B);if((DA>=0)!=(DB>=0))Out.Add(FMath::Lerp(A,B,DA/(DA-DB)));
+  if(DB>=0)Out.Add(B);A=B;DA=DB;
+ }
+ Poly=MoveTemp(Out);
+}
+void EmitRoad(FSection& S,TArray<FVector> P,const FCoordinates& Co,const FVector& Along,const FVector& Across,const FVector& A,double Len,double Half,double Overlap){
+ Clip(P,[&](const FVector& V){return FVector::DotProduct(V-A,Along)+Overlap;});
+ Clip(P,[&](const FVector& V){return Len+Overlap-FVector::DotProduct(V-A,Along);});
+ Clip(P,[&](const FVector& V){return FVector::DotProduct(V-A,Across)+Half;});
+ Clip(P,[&](const FVector& V){return Half-FVector::DotProduct(V-A,Across);});
+ if(P.Num()<3)return;
+ FVector Normal=FVector::CrossProduct(P[1]-P[0],P.Last()-P[0]).GetSafeNormal();if(Normal.Z<0)Normal=-Normal;if(Normal.Z<.1)Normal=FVector::UpVector;
+ TArray<FVector2D> UV;for(FVector& V:P){UV.Add(FVector2D(V.X*.5,-V.Y*.5));V.Z+=.10;V=Co.Point(V);}
+ S.Polygon(P,Co.Normal(Normal),UV);
+}
+}
+struct FRuptureRegionData{
+ FSection Ground,Road,Gravel,Walls,Roof;
+};
+namespace {
+TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& File,const FCoordinates& Co){
+ TArray<uint8> Encoded;if(!FFileHelper::LoadFileToArray(Encoded,*File)||Encoded.Num()<8)return nullptr;
+ uint32 Size=0;for(int J=0;J<4;++J)Size|=uint32(Encoded[J])<<(8*J);
+ if(Size<16+Side*Side*2||Size>64*1024*1024)return nullptr;
+ TArray<uint8> Bytes;Bytes.SetNumUninitialized(Size);
+ if(!FCompression::UncompressMemory(NAME_Zlib,Bytes.GetData(),Size,Encoded.GetData()+4,Encoded.Num()-4))return nullptr;
+ FReader R{Bytes};if(R.Read(4)!=0x31505552)return nullptr;
+ const uint32 Roads=R.Read(4),Buildings=R.Read(4),G=R.Read(4);
+ if(G!=Grid||Roads>300000||Buildings>150000)return nullptr;
+ TArray<int16> H;H.SetNumUninitialized(Side*Side);for(int16& V:H)V=int16(R.Read(2));
+ auto Data=MakeShared<FRuptureRegionData,ESPMode::ThreadSafe>();
+ auto& Terrain=Data->Ground;
+ auto P=[&](int32 X,int32 Y){return FVector(X*Cell,Y*Cell,.1*H[Y*Side+X]);};
+ for(int32 Y=0;Y<Side;++Y)for(int32 X=0;X<Side;++X){
+  const FVector Point=P(X,Y);const FVector A=P(FMath::Max(0,X-1),Y),B=P(FMath::Min(Grid,X+1),Y),C=P(X,FMath::Max(0,Y-1)),D=P(X,FMath::Min(Grid,Y+1));
+  FVector Normal=FVector::CrossProduct(B-A,D-C).GetSafeNormal();if(Normal.Z<0)Normal=-Normal;
+  Terrain.Vertex(Co.Point(Point),Co.Normal(Normal),FVector2D(Point.X*.5,-Point.Y*.5));
+ }
+ for(int32 Y=0;Y<Grid;++Y)for(int32 X=0;X<Grid;++X){
+  const int32 A=Y*Side+X,B=A+1,C=A+Side,D=C+1;
+  Terrain.Face(A,B,C,FVector::UpVector);Terrain.Face(B,D,C,FVector::UpVector);
+ }
+ for(uint32 J=0;J<Roads&&R.Ok;++J){
+  const double AX=R.Read(2)*.25,AY=R.Read(2)*.25,BX=R.Read(2)*.25,BY=R.Read(2)*.25;
+  const uint32 Meta=R.Read(4),Kind=Meta&255,Flags=Meta>>24;
+  double Width=((Meta>>8)&255)*.1;if(Kind<=7&&Width>=.5&&!(Flags&8))Width+=FMath::Min(Width*.14,1.1);
+  if(Kind>9||Width<.5)continue;
+  const FVector A(AX,AY,0),B(BX,BY,0),Delta=B-A;const double Len=Delta.Size();if(Len<.01)continue;
+  const FVector Along=Delta/Len,Across(Along.Y,-Along.X,0);const double Half=Width*.5,Overlap=FMath::Min(.28*Width,FMath::Max(.1,Len*.13));
+  const int32 MinX=FMath::Clamp(FMath::FloorToInt((FMath::Min(AX,BX)-Half-Overlap)/Cell),0,63),MaxX=FMath::Clamp(FMath::FloorToInt((FMath::Max(AX,BX)+Half+Overlap)/Cell),0,63);
+  const int32 MinY=FMath::Clamp(FMath::FloorToInt((FMath::Min(AY,BY)-Half-Overlap)/Cell),0,63),MaxY=FMath::Clamp(FMath::FloorToInt((FMath::Max(AY,BY)+Half+Overlap)/Cell),0,63);
+  FSection& S=((Meta>>16)&255)||Kind>=8?Data->Gravel:Data->Road;
+  for(int32 Y=MinY;Y<=MaxY;++Y)for(int32 X=MinX;X<=MaxX;++X){
+   const FVector SW=P(X,Y),SE=P(X+1,Y),NW=P(X,Y+1),NE=P(X+1,Y+1);
+   EmitRoad(S,{SW,SE,NW},Co,Along,Across,A,Len,Half,Overlap);
+   EmitRoad(S,{SE,NE,NW},Co,Along,Across,A,Len,Half,Overlap);
+  }
+ }
+ for(uint32 J=0;J<Buildings&&R.Ok;++J){
+  const int32 NV=R.Read(2),NT=R.Read(2);const double Hgt=FMath::Max(1.,R.Read(2)*.1);R.Read(1);const double Rise=R.Read(1)*.1;const int32 NH=R.Read(2);
+  if(NV<3||NT<3||NT%3||NH>=NV)return nullptr;
+  TArray<int32> Rings;Rings.Add(0);for(int32 K=0;K<NH;++K){int32 V=R.Read(2);if(V<=Rings.Last()||V>=NV)return nullptr;Rings.Add(V);}Rings.Add(NV);
+  TArray<FVector> Foot;Foot.Reserve(NV);double Top=-1e9;
+  for(int32 K=0;K<NV;++K){const double X=int16(R.Read(2))*.25,Y=int16(R.Read(2))*.25,Z=Height(H,X,Y);Foot.Add(FVector(X,Y,Z-.35));Top=FMath::Max(Top,Z);}
+  Top+=Hgt;
+  // Use stored footprint triangulation, including holes. Rectangular roofs use measured rise.
+  TArray<int32> Tri;Tri.Reserve(NT);for(int32 K=0;K<NT;++K){const int32 V=R.Read(2);if(V>=NV)return nullptr;Tri.Add(V);}
+  if(!R.Ok)return nullptr;
+  for(int32 Q=0;Q+1<Rings.Num();++Q){
+   for(int32 K=Rings[Q];K<Rings[Q+1];++K){
+    const FVector A=Foot[K],B=Foot[K+1<Rings[Q+1]?K+1:Rings[Q]];const double Len=FVector::Dist2D(A,B);if(Len<.05)continue;
+    const FVector N=Co.Normal(FVector(B.Y-A.Y,A.X-B.X,0).GetSafeNormal());
+    Data->Walls.Polygon({Co.Point(A),Co.Point(B),Co.Point(FVector(B.X,B.Y,Top)),Co.Point(FVector(A.X,A.Y,Top))},N,{FVector2D(0,0),FVector2D(Len*.5,0),FVector2D(Len*.5,(Top-B.Z)*.5),FVector2D(0,(Top-A.Z)*.5)});
+   }
+  }
+  if(NV==4&&NH==0&&Rise>=.3&&Rise<12){
+   int32 K=FVector::Dist2D(Foot[0],Foot[1])>=FVector::Dist2D(Foot[1],Foot[2])?0:1;
+   FVector A=Foot[K],B=Foot[(K+1)%4],C=Foot[(K+2)%4],D=Foot[(K+3)%4];A.Z=B.Z=C.Z=D.Z=Top;
+   FVector L=(A+D)*.5,M=(B+C)*.5;L.Z=M.Z=Top+Rise;
+   auto Roof=[&](TArray<FVector> Poly,FSection& S){
+    FVector Normal=FVector::CrossProduct(Poly[1]-Poly[0],Poly[2]-Poly[0]).GetSafeNormal();if(Normal.Z<0)Normal=-Normal;
+    TArray<FVector2D> UV;for(FVector& V:Poly){UV.Add(FVector2D(V.X*.5,-V.Y*.5));V=Co.Point(V);}S.Polygon(Poly,Co.Normal(Normal),UV);
+   };
+   Roof({A,B,M,L},Data->Roof);Roof({M,C,D,L},Data->Roof);Roof({A,L,D},Data->Walls);Roof({B,C,M},Data->Walls);
+  }else{
+   const int32 Base=Data->Roof.V.Num();
+   for(FVector V:Foot){V.Z=Top;Data->Roof.Vertex(Co.Point(V),FVector::UpVector,FVector2D(V.X*.5,-V.Y*.5));}
+   for(int32 K=0;K<NT;K+=3)Data->Roof.Face(Base+Tri[K],Base+Tri[K+1],Base+Tri[K+2],FVector::UpVector);
+  }
+ }
+ if(!R.Ok||R.At!=Bytes.Num())return nullptr;return Data;
+}
+}
+ARuptureRegion::ARuptureRegion(){PrimaryActorTick.bCanEverTick=true;PrimaryActorTick.TickInterval=.25f;SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));}
+void ARuptureRegion::BeginPlay(){
+ Super::BeginPlay();DataDirectory=FPaths::ProjectContentDir()/TEXT("RuptureRegion");
+ FString Json;if(!FFileHelper::LoadFileToString(Json,*(DataDirectory/TEXT("index.json")))){UE_LOG(LogTemp,Error,TEXT("Rupture: regional data not found: %s"),*DataDirectory);return;}
+ TSharedPtr<FJsonObject> Root;auto Reader=TJsonReaderFactory<>::Create(Json);
+ if(!FJsonSerializer::Deserialize(Reader,Root)||!Root.IsValid())return;
+ const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;if(!Root->TryGetArrayField(TEXT("chunks"),Rows)||!Rows)return;
+ for(const auto& Row:*Rows){const auto& O=Row->AsObject();if(O.IsValid())Available.Add(FIntPoint(O->GetIntegerField(TEXT("x")),O->GetIntegerField(TEXT("z"))));}
+ bIndexReady=!Available.IsEmpty();UE_LOG(LogTemp,Display,TEXT("Rupture: %d regional chunks indexed"),Available.Num());
+}
+bool ARuptureRegion::IsDetailed(FIntPoint K)const{return DetailedTiles.Contains(FIntPoint(FMath::FloorToInt(K.X/2.),FMath::FloorToInt(K.Y/2.)));}
+FVector ARuptureRegion::ChunkPosition(FIntPoint K)const{return (EastDirection*(K.X*Chunk-OriginMetres.X)+NorthDirection*(K.Y*Chunk-OriginMetres.Y))*100.;}
+void ARuptureRegion::Refresh(const FVector& Player){
+ const double X=FVector::DotProduct(Player,EastDirection)/100.+OriginMetres.X,Y=FVector::DotProduct(Player,NorthDirection)/100.+OriginMetres.Y;
+ const int32 CX=FMath::FloorToInt(X/Chunk),CY=FMath::FloorToInt(Y/Chunk);
+ Desired.Reset();
+ // Always keep current and prefetch adjacent chunks near their boundaries, up to 4 at once.
+ for(int32 DY=-1;DY<=1;++DY)for(int32 DX=-1;DX<=1;++DX){
+  FIntPoint K(CX+DX,CY+DY);if(!Available.Contains(K)||IsDetailed(K))continue;
+  const double GapX=FMath::Max(0.,FMath::Max(K.X*Chunk-X,X-(K.X+1)*Chunk)),GapY=FMath::Max(0.,FMath::Max(K.Y*Chunk-Y,Y-(K.Y+1)*Chunk));
+  if(FMath::Max(GapX,GapY)<=PreloadMetres)Desired.Add(K);
+ }
+ for(auto It=Loaded.CreateIterator();It;++It){if(!Desired.Contains(It.Key())){if(IsValid(It.Value().Get()))It.Value()->Destroy();It.RemoveCurrent();}}
+ if(Pending.IsValid()){
+  if(!Pending.IsReady())return;
+  auto Data=Pending.Get();if(Data.IsValid()&&Desired.Contains(PendingKey))Publish(PendingKey,Data);
+  else if(!Data.IsValid()){Failed.Add(PendingKey);UE_LOG(LogTemp,Error,TEXT("Rupture: chunk %d,%d rejected"),PendingKey.X,PendingKey.Y);}
+  Pending=TFuture<TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>>();
+ }
+ double Best=1e30;bool Found=false;FIntPoint Key;
+ for(const FIntPoint& K:Desired){
+  if(Loaded.Contains(K)||Failed.Contains(K))continue;
+  const double Dist=FMath::Square(X-(K.X+.5)*Chunk)+FMath::Square(Y-(K.Y+.5)*Chunk);
+  if(Dist<Best){Best=Dist;Found=true;Key=K;}
+ }
+ if(!Found)return;
+ PendingKey=Key;const FString File=DataDirectory/FString::Printf(TEXT("%d_%d.rup"),Key.X,Key.Y);const FCoordinates Co{EastDirection,NorthDirection,OriginMetres.Z};
+ Pending=Async(EAsyncExecution::ThreadPool,[File,Co](){return BuildChunk(File,Co);});
+}
+void ARuptureRegion::Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>& Data){
+ AActor* A=GetWorld()->SpawnActor<AActor>();if(!A)return;
+ USceneComponent* Root=NewObject<USceneComponent>(A);A->SetRootComponent(Root);A->AddInstanceComponent(Root);Root->RegisterComponent();A->SetActorLocation(ChunkPosition(Key));
+ auto Add=[&](const FSection& S,UMaterialInterface* Material,bool Collision){
+  if(S.I.IsEmpty())return;
+  UProceduralMeshComponent* M=NewObject<UProceduralMeshComponent>(A);A->AddInstanceComponent(M);M->SetupAttachment(Root);M->SetMobility(EComponentMobility::Movable);M->bUseAsyncCooking=true;M->bUseComplexAsSimpleCollision=true;
+  M->SetCollisionObjectType(ECC_WorldStatic);M->SetCollisionProfileName(Collision?TEXT("BlockAll"):TEXT("NoCollision"));M->RegisterComponent();
+  M->CreateMeshSection_LinearColor(0,S.V,S.I,S.N,S.UV,S.Color,S.T,Collision);
+  if(Material)M->SetMaterial(0,Material);
+ };
+ Add(Data->Ground,GroundMaterial,true);Add(Data->Road,RoadMaterial,false);Add(Data->Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
+ Add(Data->Walls,WallMaterial,true);Add(Data->Roof,RoofMaterial,true);
+ Loaded.Add(Key,A);
+}
+void ARuptureRegion::Tick(float Dt){
+ Super::Tick(Dt);if(!bIndexReady)return;
+ APlayerController* PC=GetWorld()->GetFirstPlayerController();if(PC&&PC->GetPawn())Refresh(PC->GetPawn()->GetActorLocation());
+}
+void ARuptureRegion::EndPlay(const EEndPlayReason::Type Reason){
+ for(auto& K:Loaded)if(IsValid(K.Value.Get()))K.Value->Destroy();Loaded.Empty();Super::EndPlay(Reason);
+}

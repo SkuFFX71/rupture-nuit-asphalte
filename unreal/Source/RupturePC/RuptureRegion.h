@@ -1,0 +1,41 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Async/Future.h"
+#include "RuptureRegion.generated.h"
+
+class UMaterialInterface;
+struct FRuptureRegionData;
+
+// Native streaming layer: loads only geographically adjacent 4km chunks.
+// All worker-thread data is plain geometry; UObjects are created on the game thread.
+UCLASS()
+class RUPTUREPC_API ARuptureRegion : public AActor {
+ GENERATED_BODY()
+public:
+ ARuptureRegion();
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) FVector EastDirection=FVector(1,0,0);
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) FVector NorthDirection=FVector(0,1,0);
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) FVector OriginMetres=FVector(3277,-40012,190);
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<FIntPoint> DetailedTiles;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) TObjectPtr<UMaterialInterface> GroundMaterial;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) TObjectPtr<UMaterialInterface> RoadMaterial;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) TObjectPtr<UMaterialInterface> WallMaterial;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) TObjectPtr<UMaterialInterface> RoofMaterial;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) TObjectPtr<UMaterialInterface> GravelMaterial;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) float PreloadMetres=1400;
+ virtual void BeginPlay() override;
+ virtual void Tick(float Dt) override;
+ virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+private:
+ UPROPERTY() TMap<FIntPoint,TObjectPtr<AActor>> Loaded;
+ TSet<FIntPoint> Available,Failed,Desired;
+ TFuture<TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>> Pending;
+ FIntPoint PendingKey=FIntPoint::ZeroValue;
+ FString DataDirectory;
+ bool bIndexReady=false;
+ void Refresh(const FVector& Player);
+ void Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>& Data);
+ bool IsDetailed(FIntPoint Key)const;
+ FVector ChunkPosition(FIntPoint Key)const;
+};

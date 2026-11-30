@@ -11,7 +11,7 @@ meshes=unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
 assets=unreal.AssetToolsHelpers.get_asset_tools()
 sector=os.environ.get('RUPTURE_SECTOR','Pilot')
 if not re.fullmatch(r'[A-Za-z0-9_]+',sector):raise ValueError('Invalid sector name')
-base='/Game/Rupture/'+sector;level=base+'/Maps/'+('L_Abergement_Drive' if sector=='Pilot' else sector+'_Drive')
+base='/Game/Rupture/'+sector;level=base+'/Maps/'+('L_Abergement_Region' if sector=='Pilot' else sector+'_Region')
 if unreal.EditorAssetLibrary.does_asset_exist(level):
     marker=folder/'drive-import-complete.txt'
     if not marker.is_file() or marker.read_text(encoding='utf-8').strip()!=level:
@@ -23,6 +23,7 @@ unreal.EditorAssetLibrary.make_directory(base+'/Maps')
 if not levels.new_level(level):raise RuntimeError('Could not create level')
 report={'level':level,'imported':[],'vehicles':[],'warnings':[]}
 axis_mapping=None
+region_materials={}
 def spawn(cls,loc=None,rot=None):
     actor=actors.spawn_actor_from_class(cls,loc or unreal.Vector(),rot or unreal.Rotator())
     if not actor:raise RuntimeError('Failed to spawn '+str(cls))
@@ -45,6 +46,14 @@ for spec in m['assets']:
         comp.set_collision_profile_name('BlockAll' if spec['collision'] else 'NoCollision')
         unreal.EditorAssetLibrary.save_loaded_asset(mesh)
         report['imported'].append(mesh.get_path_name())
+        gltf=json.loads((folder/spec['file']).read_text())
+        for slot in mesh.get_editor_property('static_materials'):
+            mat=slot.get_editor_property('material_interface')
+            if not mat:continue
+            label=(str(slot.get_editor_property('material_slot_name'))+' '+mat.get_name()).lower()
+            for name in ('grass','asphalt','gravel','pbr_0','pbr_1','pbr_5'):
+                if re.search(r'(?<![a-z0-9])'+name+r'(?![0-9])',label):region_materials.setdefault(name,mat)
+            region_materials.setdefault(spec['kind'],mat)
         if axis_mapping is None and spec['kind']=='terrain':
             # Infer importer's horizontal axis transform from a real asymmetric tile.
             gl=json.loads((folder/spec['file']).read_text());bounds=[gl['accessors'][p['attributes']['POSITION']] for p in gl['meshes'][0]['primitives']]
@@ -116,6 +125,16 @@ def paths(rows):
     return result
 director.set_editor_property('car_paths',paths(routes['cars']))
 director.set_editor_property('foot_paths',paths(routes['feet']))
+region=spawn(unreal.RuptureRegion)
+region.set_actor_label('Rupture - streaming regional 4 km')
+region.set_editor_property('east_direction',convert(1,0)/100.0)
+region.set_editor_property('north_direction',convert(0,1)/100.0)
+region.set_editor_property('origin_metres',unreal.Vector(*m['origin']))
+region.set_editor_property('detailed_tiles',[unreal.IntPoint(*map(int,t['key'].split('_'))) for t in m['tiles']])
+for prop,choices in {'ground_material':['grass','terrain'],'road_material':['asphalt','roads'],'gravel_material':['gravel','asphalt','roads'],'wall_material':['pbr_1','pbr_5','buildings'],'roof_material':['pbr_0','buildings']}.items():
+    mat=next((region_materials[k] for k in choices if k in region_materials),None)
+    if mat:region.set_editor_property(prop,mat)
+    else:report['warnings'].append('Regional material absent '+prop)
 height=m.get('spawn',[0,30,0])[1]*100
 p=convert(*routes['spawn'],height/100+1)
 f=convert(*routes['heading'])
