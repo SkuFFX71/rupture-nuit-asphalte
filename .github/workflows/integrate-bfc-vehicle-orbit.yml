@@ -1,0 +1,80 @@
+name: Integrate vehicle orbit camera BFC
+on:
+  push:
+    branches: ['fix/bfc-vehicle-orbit']
+    paths: ['.github/workflows/integrate-bfc-vehicle-orbit.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  integrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply only the five camera edits, preserving solar and physics changes
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, 'tools')
+          from apply_camera_lighting import EDITS
+          path = Path('bfc/index.html')
+          raw = path.read_bytes()
+          s = raw.decode('utf-8').replace('\r\n', '\n')
+          for before, after, count in EDITS[:5]:
+              if s.count(before) != count:
+                  raise SystemExit('Camera anchor mismatch: ' + before[:120])
+              s = s.replace(before, after)
+          assert 'const orbiting=' in s
+          assert '[padInput.lookX,padInput.lookY]=radialWalkStick' in s
+          path.write_bytes((s.replace('\n','\r\n') if b'\r\n' in raw else s).encode('utf-8'))
+          PY
+      - name: Test actual orbit code with simulated stick input
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import assert from 'node:assert/strict';
+          const s=fs.readFileSync('bfc/index.html','utf8');
+          const start=s.indexOf('const bearing=p.heading+(view===2?0:slipAngle*.75);');
+          const end=s.indexOf('const rate=1-Math.exp(-dt*(view===2?24:8));',start);
+          assert(start>0&&end>start);
+          const input=s.match(/function radialWalkStick\(x,y\)\{[\s\S]*?\n\}/)[0];
+          const run=new Function('assert', `
+            const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+            ${input}
+            const p={heading:0,v:0},car={root:{position:{x:0,z:0}}};
+            const padInput={lookX:0,lookY:0};
+            const make=()=>({set(x,y,z){Object.assign(this,{x,y,z});}});
+            const wanted=make(),look=make(),camera={aspect:1.6};
+            const isBfcActive=()=>true,bfcRegion={},bfcHeight=()=>0;
+            const detailedVehicle=true,altitude=0,slipAngle=0,dt=1/60;
+            let view=0,driveOrbitYaw=0,driveOrbitPitch=0,driveOrbitIdle=0,driveOrbitView=-1,bfcArrival=null;
+            function frame(){${s.slice(start,end)}}
+            frame(); const rear={...wanted};
+            [padInput.lookX,padInput.lookY]=radialWalkStick(1,0);
+            for(let i=0;i<35;i++)frame();
+            assert(Math.abs(wanted.x-rear.x)>4,'Horizontal orbit failed');
+            assert(Math.abs(look.x)<1e-6&&Math.abs(look.z)<1e-6,'Target should be vehicle');
+            const oldHeight=wanted.y;
+            [padInput.lookX,padInput.lookY]=radialWalkStick(0,-1);
+            for(let i=0;i<20;i++)frame();
+            assert(wanted.y>oldHeight,'Vertical orbit failed');
+            [padInput.lookX,padInput.lookY]=radialWalkStick(0,0);
+            for(let i=0;i<300;i++)frame();
+            assert(Math.abs(wanted.x-rear.x)<.1,'Return to chase view failed');
+            view=2;padInput.lookX=1;frame();
+            assert.equal(driveOrbitYaw,0,'Cockpit should preserve fixed view');
+          `);
+          run(assert);
+          console.log('Vehicle camera orbit smoke test passed.');
+          JS
+      - name: Existing physics regression tests
+        run: node tools/test-bfc-physics.mjs
+      - name: Commit integrated camera on feature branch
+        run: |
+          git add bfc/index.html
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Fix vehicle right-stick orbit camera in actual BFC game"
+          git push origin HEAD:fix/bfc-vehicle-orbit

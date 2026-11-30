@@ -9167,7 +9167,8 @@ function down(...codes){
  for(const button of pointers.values())if(codes.includes(button.dataset.key))return true;
  return false;
 }
-const padInput={steer:0,gas:0,brake:0,hand:false};
+const padInput={steer:0,gas:0,brake:0,hand:false,lookX:0,lookY:0};
+let driveOrbitYaw=0,driveOrbitPitch=0,driveOrbitIdle=0,driveOrbitView=-1;
 const walkPad={x:0,y:0,lookX:0,lookY:0,jump:false};
 function radialWalkStick(x,y){
  const m=Math.hypot(x,y);
@@ -9177,7 +9178,8 @@ function radialWalkStick(x,y){
 }
 let activePadIndex=null,padButtons=[],padUsingRace=false,padNav=0;
 function resetPadInputs(){
- padInput.steer=padInput.gas=padInput.brake=0;padInput.hand=false;
+ padInput.steer=padInput.gas=padInput.brake=padInput.lookX=padInput.lookY=0;padInput.hand=false;
+ driveOrbitYaw=driveOrbitPitch=driveOrbitIdle=0;driveOrbitView=-1;
  walkPad.x=walkPad.y=walkPad.lookX=walkPad.lookY=0;walkPad.jump=false;
 }
 function normalizeStick(value){
@@ -9233,7 +9235,8 @@ function pollGamepad(){
  const move=nav!==padNav?nav:0;padNav=nav;
  if(status==='racing'){
   if(isBfcActive()&&bfcWalker){
-   padInput.steer=padInput.gas=padInput.brake=0;padInput.hand=false;
+   padInput.steer=padInput.gas=padInput.brake=padInput.lookX=padInput.lookY=0;padInput.hand=false;
+ driveOrbitYaw=driveOrbitPitch=driveOrbitIdle=0;driveOrbitView=-1;
    [walkPad.x,walkPad.y]=radialWalkStick(stickX,stickY);
    [walkPad.lookX,walkPad.lookY]=radialWalkStick(pad.axes[2]||0,pad.axes[3]||0);
    if(hit(0))walkPad.jump=true;
@@ -9253,6 +9256,7 @@ function pollGamepad(){
   padInput.steer=isBfcActive()?-normalizeStick(stickX):normalizeStick(stickX)+Number(Boolean(padButtons[14]))-Number(Boolean(padButtons[15]));
   padInput.steer=clamp(padInput.steer,-1,1);
   padInput.gas=trigger(7);padInput.brake=trigger(6);padInput.hand=Boolean(padButtons[0]);
+   [padInput.lookX,padInput.lookY]=radialWalkStick(pad.axes[2]||0,pad.axes[3]||0);
   if(Math.abs(padInput.steer)>.06||padInput.gas||padInput.brake||padInput.hand)padUsingRace=true;
   for(const [index,key] of [[1,'KeyE'],[2,'KeyC'],[3,'KeyR'],[4,'KeyJ'],[5,'KeyL'],[8,'KeyM'],[9,'Escape'],[10,'KeyF'],[11,'KeyT'],[12,'KeyI'],[13,'KeyK']]){
    if(hit(index))press(key);
@@ -9806,12 +9810,35 @@ function render(dt,alpha=1){
  if(police){const at=(ai.position%1+1)%1, point=course.getPointAt(at),t=course.getTangentAt(at);police.root.position.set(point.x,.035,point.z);police.root.rotation.y=Math.atan2(t.x,t.z);for(const w of police.wheels)w.spin.rotation.x=elapsed*ai.speed/.329;police.root.flash.forEach((f,i)=>f.material.emissiveIntensity=(Math.floor(elapsed*9)+i)%2?4:.2)}
  const slipAngle=p.v>5?clamp(Math.atan2(p.u,p.v),-.49,.49):0;
  const bearing=p.heading+(view===2?0:slipAngle*.75);
+ // Right stick controls an orbit relative to the vehicle, independent of steering.
+ if(driveOrbitView!==view){driveOrbitYaw=driveOrbitPitch=driveOrbitIdle=0;driveOrbitView=view;}
+ const orbitInput=view!==2&&(Math.abs(padInput.lookX)+Math.abs(padInput.lookY)>.001);
+ if(orbitInput){
+  driveOrbitIdle=0;
+  driveOrbitYaw+=padInput.lookX*dt*2.7*(isBfcActive()?-1:1);
+  driveOrbitYaw=Math.atan2(Math.sin(driveOrbitYaw),Math.cos(driveOrbitYaw));
+  driveOrbitPitch=clamp(driveOrbitPitch-padInput.lookY*dt*1.35,-.18,.75);
+  bfcArrival=null;
+ }else{
+  driveOrbitIdle+=dt;
+  if(driveOrbitIdle>1.4){const fade=Math.exp(-dt*3.2);driveOrbitYaw*=fade;driveOrbitPitch*=fade;}
+ }
+ const orbiting=view!==2&&(orbitInput||Math.abs(driveOrbitYaw)+Math.abs(driveOrbitPitch)>.003);
  const s=Math.sin(bearing),c=Math.cos(bearing),rear=view===0?6.6:view===1?5.9:-.80;
  const height=view===0?2.75:view===1?2.5:1.46,side=view===1?3.4:0;
  const x=detailedVehicle?car.root.position.x:p.x,z=detailedVehicle?car.root.position.z:p.z;
  car.root.visible=view!==2;wanted.set(x-s*rear+c*side,altitude+height,z-c*rear-s*side);
  const ahead=view===2?25:view===1?(camera.aspect<.85?.75:1.55):5;
  look.set(x+s*ahead,altitude+(view===2?1.05:.8),z+c*ahead);
+ if(orbiting){
+  const angle=bearing+driveOrbitYaw-Math.atan2(side,rear);
+  const distance=Math.hypot(rear,side,height-.85);
+  const pitch=clamp(Math.atan2(height-.85,Math.hypot(rear,side))+driveOrbitPitch,.09,1.12);
+  const flat=distance*Math.cos(pitch);
+  wanted.set(x-Math.sin(angle)*flat,altitude+.85+Math.sin(pitch)*distance,z-Math.cos(angle)*flat);
+  look.set(x,altitude+.85,z);
+  if(isBfcActive()&&bfcRegion){const floor=bfcHeight(wanted.x,wanted.z);if(Number.isFinite(floor))wanted.y=Math.max(wanted.y,floor+.65);}
+ }
  if(bfcArrival&&(view!==0||Math.hypot(x-bfcArrival.fromX,z-bfcArrival.fromZ)>2.1||Math.abs(p.v)>2))bfcArrival=null;
  if(bfcArrival&&isBfcActive()){
   wanted.set(x-s*bfcArrival.back,altitude+bfcArrival.rise,z-c*bfcArrival.back);
