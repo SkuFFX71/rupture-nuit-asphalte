@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "license": "CC0-1.0",
+  "atlas": {
+    "width": 1536,
+    "height": 1024,
+    "cell": 512,
+    "gutter": 8,
+    "order": [
+      "roof",
+      "plaster",
+      "brick",
+      "stone",
+      "timber",
+      "plaster"
+    ]
+  },
+  "materials": {
+    "plaster": {
+      "asset": "PaintedPlaster017",
+      "label": "Enduit peint",
+      "method": "photogrammétrie"
+    },
+    "brick": {
+      "asset": "Bricks101",
+      "label": "Brique rouge",
+      "method": "photogrammétrie"
+    },
+    "stone": {
+      "asset": "Bricks100",
+      "label": "Pierre ancienne",
+      "method": "photogrammétrie"
+    },
+    "roof": {
+      "asset": "RoofingTiles001",
+      "label": "Couverture de toiture",
+      "method": "procédural externe"
+    },
+    "timber": {
+      "asset": "Planks001",
+      "label": "Bois",
+      "method": "PBR externe"
+    }
+  }
+}

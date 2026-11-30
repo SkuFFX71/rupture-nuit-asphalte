@@ -1,4 +1,4 @@
-import { resolveFacade } from './world-facades.js?v=0.2';
+import { resolveFacade, inferFacade } from './world-facades.js?v=0.2';
 import earcut from './vendor/earcut.js';
 
 const WALLS = [[.57,.48,.38],[.63,.63,.57],[.53,.57,.58],[.47,.52,.53],[.50,.54,.55],
@@ -89,8 +89,8 @@ export function unpackBuildings(raw, cfg, x0, z0, height, profiles) {
     }
     building.roofRise=profile?0:roof||inferredRoofRise(building);
     if(['127653708288','127654144512','127653701632'].includes(id))building.industrialCladding=true;
-    if(!building.belfry&&!usesCorrugatedCladding(building)){
-      const spec=profiles?.__facades?.[id];if(resolveFacade(spec))building.worldFacade=spec;
+    if(!building.belfry&&!usesCorrugatedCladding(building)&&!(Array.isArray(cfg.models)?cfg.models:[]).some(spec=>spec.parts?.includes(id))){
+      const spec=profiles?.__facades?.[id]??(cfg.worldPreview?inferFacade(building):null);if(resolveFacade(spec))building.worldFacade=spec;
     }
     buildings.push(building);
   }
