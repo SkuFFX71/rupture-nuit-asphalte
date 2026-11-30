@@ -8,10 +8,32 @@ const angle=-Math.atan2(16,35),c=Math.cos(angle),s=Math.sin(angle);
 // Local X points from the supermarket toward the station.
 const world=(u,v)=>[SITE.fuel[0]+c*u+s*v,SITE.fuel[1]-s*u+c*v];
 const local=(x,z)=>{const a=x-SITE.fuel[0],b=z-SITE.fuel[1];return [c*a-s*b,s*a+c*b];};
-const paved=[[-11,11,-8,8],[-29,-11,-7,7]];
+const paved=[[-11,11,-8,8]];
+// Forecourt perimeter traced from the service-road vertices in tile 0_-5.
+// Two parking courts separated by the existing transverse access lane.
+export const PARKING_COURTS=[
+  [[3552,-39750],[3563.5,-39738.25],[3578,-39752],[3567,-39763.5]],
+  [[3563.5,-39738.25],[3574.75,-39727.5],[3589,-39740.75],[3578,-39752]]
+];
+const COURT_LENGTH=16.5,COURT_WIDTH=20;
+function courtPoint(court,u,v){
+  const [a,b,c,d]=court,t=u/COURT_LENGTH,q=v/COURT_WIDTH;
+  return [0,1].map(k=>(1-q)*((1-t)*a[k]+t*b[k])+q*((1-t)*d[k]+t*c[k]));
+}
+function inCourt(court,x,z){
+  let sign=0;
+  for(let i=0;i<4;i++){
+    const [a,b]=court[i],[c,d]=court[(i+1)%4];
+    const cross=(c-a)*(z-b)-(d-b)*(x-a);
+    if(Math.abs(cross)<1e-6)continue;
+    if(sign&&Math.sign(cross)!==sign)return false;
+    sign=Math.sign(cross);
+  }
+  return true;
+}
 export function carrefourPaved(x,z){
   const [u,v]=local(x,z);
-  return paved.some(([a,b,d,e])=>u>=a&&u<=b&&v>=d&&v<=e);
+  return paved.some(([a,b,d,e])=>u>=a&&u<=b&&v>=d&&v<=e)||PARKING_COURTS.some(court=>inCourt(court,x,z));
 }
 export function addCarrefour(region,tile,asphaltTexture){
   const [x,z]=SITE.fuel;
@@ -26,11 +48,11 @@ export function addCarrefour(region,tile,asphaltTexture){
     region.scene.add(mesh);tile.meshes.push(mesh);return mesh;
   };
   // Each paved surface follows the same terrain triangles as the roads.
-  function sheet(a,b,d,e,mat,offset,name){
+  function sheet(a,b,d,e,mat,offset,name,project=world){
     const nx=Math.ceil((b-a)/1.5),nz=Math.ceil((e-d)/1.5),p=[],uv=[],ix=[];
     for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){
-      const u=a+(b-a)*i/nx,v=d+(e-d)*j/nz,[wx,wz]=world(u,v);
-      p.push(wx-ox,h(u,v)+offset,wz-oz);uv.push(u/4,v/4);
+      const u=a+(b-a)*i/nx,v=d+(e-d)*j/nz,[wx,wz]=project(u,v);
+      p.push(wx-ox,ground(wx-ox,wz-oz)+offset,wz-oz);uv.push(u/4,v/4);
     }
     for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){
       const k=j*(nx+1)+i;ix.push(k,k+nx+1,k+1,k+1,k+nx+1,k+nx+2);
@@ -39,16 +61,26 @@ export function addCarrefour(region,tile,asphaltTexture){
     g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(ix);g.computeVertexNormals();
     const mesh=add(g,mat,name);mesh.position.set(ox,0,oz);
   }
-  for(const [a,b,d,e] of paved){
+  function asphalt(){
     const map=asphaltTexture?.clone();if(map){map.wrapS=map.wrapT=T.RepeatWrapping;map.needsUpdate=true;}
-    sheet(a,b,d,e,new T.MeshStandardMaterial({color:map?0x777777:0x393b3c,map:map||null,roughness:.95,side:T.DoubleSide}),.045,'Carrefour · enrobé');
+    return new T.MeshStandardMaterial({color:map?0x777777:0x393b3c,map:map||null,roughness:.95,side:T.DoubleSide});
   }
-  function line(a,b,d,e){
-    sheet(a,b,d,e,new T.MeshStandardMaterial({color:0xd9d8d0,roughness:.9,side:T.DoubleSide}),.062,'Carrefour · marquage');
+  for(const [a,b,d,e] of paved)sheet(a,b,d,e,asphalt(),.045,'Carrefour · enrobé');
+  function line(a,b,d,e,project=world){
+    sheet(a,b,d,e,new T.MeshStandardMaterial({color:0xd9d8d0,roughness:.9,side:T.DoubleSide}),.085,'Carrefour · marquage',project);
   }
-  // An estimated row of parking spaces, not a reconstruction of actual bay count.
-  for(let u=-27;u<=-12;u+=2.5)line(u,u+.10,-6.8,-1.8);
-  line(-27,-11.9,-6.8,-6.7);
+  for(const court of PARKING_COURTS){
+    const project=(u,v)=>courtPoint(court,u,v);
+    // Asphalt covers the complete interior, to the mapped road axes.
+    sheet(0,COURT_LENGTH,0,COURT_WIDTH,asphalt(),.055,'Carrefour · parking central',project);
+    // Leave the perimeter roads clear (1.8 m half-width), and a 6 m aisle.
+    // Four 2.5 m spaces per row; the bay count is an estimate.
+    for(const [v0,v1] of [[2.3,7.3],[12.7,17.7]]){
+      for(let u=3;u<=13.01;u+=2.5)line(u,u+.10,v0,v1,project);
+      const back=v0<10?v0:v1;
+      line(3,13.1,back,back+.10,project);
+    }
+  }
   const blocks=[];
   function box(u,v,y,w,height,d,color,name,collision=false,emissive=0){
     const [wx,wz]=world(u,v);

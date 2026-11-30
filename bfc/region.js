@@ -10,7 +10,7 @@ import { bridgeOffset } from './bridge-decks.js?v=0.5.15-bridge';
 import { RegionHedges } from './hedges.js?v=0.5.18-region';
 import { Landmarks, LandmarkSigns, LANDMARK_TYPES } from './landmarks.js?v=1';
 import { applyGardenGround } from './garden-ground.js?v=2';
-import { addCarrefour, carrefourPaved } from './carrefour-site.js?v=1';
+import { addCarrefour, carrefourPaved } from './carrefour-site.js?v=2';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
