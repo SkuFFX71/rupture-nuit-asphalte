@@ -22,8 +22,7 @@ for before,after,count in EDITS[5:]:
     replace_exact(before,after,count)
 
 for constructor in ("new THREE.DirectionalLight(0xffefda, 2.45)","new THREE.DirectionalLight(0xffefda,2.45)"):
-    replace_exact(constructor,constructor.replace("new THREE.DirectionalLight", "new THREE.DirectionalLight") if False else
-        "(()=>{const l="+constructor+";l.userData.ruptureSolar=true;return l;})()")
+    replace_exact(constructor,"(()=>{const l="+constructor+";l.userData.ruptureSolar=true;return l;})()")
 
 # Render wrapper keeps the solar disc and light direction aligned while centering
 # the limited shadow map around the active camera. It preserves interior lighting.
@@ -57,6 +56,8 @@ hook=r"""
   }
   if(!state.light)return originalRender.call(this,scene,cam);
   const {light,direction}=state;
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   const step=2*half/resolution;
   const pos=cam.getWorldPosition(new THREE.Vector3());
   pos.set(Math.round(pos.x/step)*step,Math.round(pos.y/step)*step,Math.round(pos.z/step)*step);
@@ -92,12 +93,12 @@ hook=r"""
  };
 }
 """
-pattern=r"\brenderer\s*=\s*new THREE\.WebGLRenderer\([^;]*?\);"
+pattern=r"\bnew\s+THREE\.WebGLRenderer\s*\("
 matches=list(re.finditer(pattern,source))
 if len(matches)!=1:
-    raise SystemExit(f"Renderer anchor mismatch: {len(matches)}")
-idx=matches[0].end()
-source=source[:idx]+"\n"+hook+source[idx:]
+    raise SystemExit(f"Renderer constructor mismatch: {len(matches)}")
+m=matches[0]
+source=source[:m.start()]+"new (class extends THREE.WebGLRenderer {constructor(...args){super(...args);const renderer=this;"+hook+"}})("+source[m.end():]
 if raw.count(b"\r\n"):
     source=source.replace("\n","\r\n")
 path.write_bytes(source.encode("utf-8"))
