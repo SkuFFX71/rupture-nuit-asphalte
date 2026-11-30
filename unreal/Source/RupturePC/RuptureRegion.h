@@ -6,6 +6,7 @@
 #include "RuptureRegion.generated.h"
 
 class UMaterialInterface;
+struct FRuptureDestination { FString Name; FVector Position=FVector::ZeroVector; float Yaw=0; };
 struct FRuptureRegionData;
 
 // Native streaming layer: loads only geographically adjacent 4km chunks.
@@ -30,6 +31,8 @@ public:
  bool IsAreaReady(const FVector& Position) const;
  bool IsPositionStreamed(const FVector& Position) const;
  void RetryFailedSectors();
+ const TArray<FRuptureDestination>& GetDestinations()const{return Destinations;}
+ bool IsTravelPositionAvailable(const FVector& Position)const;
  void GetNearbyTrafficPaths(const FVector& Position,bool bFoot,TArray<FRupturePath>& Out);
  float LoadingProgress() const;
  FString LoadingStatus() const;
@@ -42,6 +45,7 @@ private:
  TFuture<TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>> Pending;
  FIntPoint PendingKey=FIntPoint::ZeroValue;
  FString DataDirectory;
+ TArray<FRuptureDestination> Destinations;
  bool bIndexReady=false,bIndexFailed=false;
  bool bRefreshStarted=false;
  struct FLocalRoutes {TArray<FRupturePath> Cars,Feet;};

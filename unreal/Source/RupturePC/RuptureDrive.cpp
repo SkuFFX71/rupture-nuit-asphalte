@@ -79,12 +79,35 @@ void ARuptureDrivePawn::SetupPlayerInputComponent(UInputComponent* I){
  I->BindAxis("RuptureLookX",this,&ARuptureDrivePawn::OrbitX);I->BindAxis("RuptureLookY",this,&ARuptureDrivePawn::OrbitY);
  I->BindAction("RuptureHandbrake",IE_Pressed,this,&ARuptureDrivePawn::HandOn);I->BindAction("RuptureHandbrake",IE_Released,this,&ARuptureDrivePawn::HandOff);
  I->BindAction("RuptureReset",IE_Pressed,this,&ARuptureDrivePawn::Reset);I->BindAction("RuptureNextCar",IE_Pressed,this,&ARuptureDrivePawn::NextCar);I->BindAction("RuptureRecenter",IE_Pressed,this,&ARuptureDrivePawn::Recenter);
+ I->BindAction("RuptureDestination",IE_Pressed,this,&ARuptureDrivePawn::CycleDestination);
+ I->BindAction("RuptureTravel",IE_Pressed,this,&ARuptureDrivePawn::TravelToDestination);
 }
 float ARuptureDrivePawn::SpeedKmh()const{return Chassis->GetPhysicsLinearVelocity().Size2D()*.036f;}
 FString ARuptureDrivePawn::VehicleName()const{return Traffic&&Traffic->CarNames.IsValidIndex(CarIndex)?Traffic->CarNames[CarIndex]:TEXT("Prototype");}
 void ARuptureDrivePawn::ApplyModel(){if(Traffic)FitCar(Visual,Traffic->GetModel(CarIndex),-70,Traffic->ModelYawOffset);}
 void ARuptureDrivePawn::NextCar(){if(Traffic&&Traffic->CarModels.Num()>0&&SpeedKmh()<5){CarIndex=(CarIndex+1)%Traffic->CarModels.Num();ApplyModel();}}
-void ARuptureDrivePawn::Reset(){Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);SetActorTransform(Respawn,false,nullptr,ETeleportType::TeleportPhysics);SpawnAnchor=GetActorLocation();bDriveReady=false;bLoadingError=false;bStreamGuard=false;LoadingSeconds=GroundStableSeconds=0;if(Region)Region->RetryFailedSectors();Recenter();}
+void ARuptureDrivePawn::Reset(){if(bTravelPending){Respawn=BeforeTravel;bTravelPending=false;}Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);SetActorTransform(Respawn,false,nullptr,ETeleportType::TeleportPhysics);SpawnAnchor=GetActorLocation();bDriveReady=false;bLoadingError=false;bStreamGuard=false;LoadingSeconds=GroundStableSeconds=0;if(Region)Region->RetryFailedSectors();Recenter();}
+void ARuptureDrivePawn::CycleDestination(){
+ if(Region&&Region->GetDestinations().Num()>0)DestinationIndex=(DestinationIndex+1)%Region->GetDestinations().Num();
+}
+FString ARuptureDrivePawn::DestinationLabel()const{
+ return Region&&Region->GetDestinations().IsValidIndex(DestinationIndex)?Region->GetDestinations()[DestinationIndex].Name:TEXT("");
+}
+float ARuptureDrivePawn::DestinationDistanceKm()const{
+ return Region&&Region->GetDestinations().IsValidIndex(DestinationIndex)?FVector::Dist2D(Region->GetDestinations()[DestinationIndex].Position,GetActorLocation())/100000.:0.f;
+}
+float ARuptureDrivePawn::DestinationBearing()const{
+ if(!Region||!Region->GetDestinations().IsValidIndex(DestinationIndex))return 0;
+ return FMath::UnwindDegrees((Region->GetDestinations()[DestinationIndex].Position-GetActorLocation()).Rotation().Yaw-GetActorRotation().Yaw);
+}
+void ARuptureDrivePawn::TravelToDestination(){
+ if(!bDriveReady||!Region||SpeedKmh()>3.f||!Region->GetDestinations().IsValidIndex(DestinationIndex))return;
+ const auto& D=Region->GetDestinations()[DestinationIndex];if(!Region->IsTravelPositionAvailable(D.Position))return;
+ BeforeTravel=GetActorTransform();bTravelPending=true;
+ Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);
+ SetActorLocationAndRotation(D.Position,FRotator(0,D.Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
+ SpawnAnchor=D.Position;Respawn=GetActorTransform();bDriveReady=false;bLoadingError=false;bStreamGuard=false;LoadingSeconds=GroundStableSeconds=0;Recenter();
+}
 float ARuptureDrivePawn::LoadingProgress()const{
  if(bDriveReady)return 1.f;
  if(!Region)return .08f;
@@ -109,7 +132,7 @@ void ARuptureDrivePawn::CheckStartup(float Dt){
    Ground.Z+=86;SetActorLocation(Ground,false,nullptr,ETeleportType::TeleportPhysics);
    Chassis->SetSimulatePhysics(true);Chassis->SetEnableGravity(true);Chassis->SetCenterOfMass(FVector(0,0,-12));
    Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
-   Respawn=GetActorTransform();LastSafeTransform=Respawn;bHasSafeTransform=true;bDriveReady=true;bLoadingError=false;
+   Respawn=GetActorTransform();LastSafeTransform=Respawn;bHasSafeTransform=true;bDriveReady=true;bLoadingError=false;bTravelPending=false;
    UE_LOG(LogTemp,Display,TEXT("Rupture: startup ready; terrain collision and vehicle validated"));
   }
  }else GroundStableSeconds=0;
@@ -307,6 +330,16 @@ void ARuptureHUD::DrawHUD(){
   return;
  }
  DrawText(FString::Printf(TEXT("%s   %d km/h%s"),*Car->VehicleName(),FMath::RoundToInt(Car->SpeedKmh()),Car->IsDrifting()?TEXT("   DRIFT"):TEXT("")),FLinearColor::White,30,30,GEngine->GetLargeFont(),1);
+ const FString Destination=Car->DestinationLabel();
+ if(!Destination.IsEmpty()){
+  const float X=FMath::Max(30.f,Canvas->ClipX-365.f),Y=28.f;
+  DrawRect(FLinearColor(.015f,.025f,.04f,.86f),X,Y,335,92);
+  DrawText(Destination,FLinearColor::White,X+12,Y+10,GEngine->GetLargeFont(),1);
+  DrawText(FString::Printf(TEXT("%.1f km a vol d'oiseau | G : changer"),Car->DestinationDistanceKm()),FLinearColor(.8f,.9f,1,1),X+12,Y+38,GEngine->GetSmallFont(),1);
+  DrawText(TEXT("T : rejoindre a l'arret"),FLinearColor::White,X+12,Y+62,GEngine->GetSmallFont(),1);
+  const float Angle=FMath::DegreesToRadians(Car->DestinationBearing()-90.f),CX=X+300,CY=Y+27;
+  DrawLine(CX,CY,CX+FMath::Cos(Angle)*18,CY+FMath::Sin(Angle)*18,FLinearColor(.4f,.8f,1,1),3);
+ }
  if(Car->IsStreamGuardActive())DrawText(TEXT("Chargement du secteur suivant - ralentissement de securite"),FLinearColor(1,.75f,.2f,1),30,80,GEngine->GetSmallFont(),1);
  DrawText(TEXT("Z/W: gaz | S: frein/recul | Q/A,D: volant | Espace: frein a main | F: voiture a l'arret | R: reset | C: camera"),FLinearColor::White,30,Canvas->ClipY-50,GEngine->GetSmallFont(),1);
 }

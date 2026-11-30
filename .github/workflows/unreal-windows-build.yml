@@ -11,6 +11,7 @@ jobs:
       - run: npm install --prefix unreal/Tools --no-audit --no-fund
       - run: node --experimental-default-type=module unreal/Tools/pack-region-runtime.mjs
       - run: python unreal/Tools/build-region-traffic.py unreal/Content/RuptureRegion
+      - run: python unreal/Tools/build-destinations.py unreal/Content/RuptureRegion
       - run: node --experimental-default-type=module unreal/Tools/export-bfc.mjs --resolution 2K --gameplay
       - shell: cmd
         run: cd unreal && call Construire-Rupture-Windows.bat

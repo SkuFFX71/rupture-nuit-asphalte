@@ -163,7 +163,18 @@ void ARuptureRegion::BeginPlay(){
  if(!FJsonSerializer::Deserialize(Reader,Root)||!Root.IsValid()){bIndexFailed=true;return;}
  const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;if(!Root->TryGetArrayField(TEXT("chunks"),Rows)||!Rows){bIndexFailed=true;return;}
  for(const auto& Row:*Rows){const auto& O=Row->AsObject();if(O.IsValid())Available.Add(FIntPoint(O->GetIntegerField(TEXT("x")),O->GetIntegerField(TEXT("z"))));}
- bIndexReady=!Available.IsEmpty();bIndexFailed=!bIndexReady;UE_LOG(LogTemp,Display,TEXT("Rupture: %d regional chunks indexed"),Available.Num());
+ bIndexReady=!Available.IsEmpty();bIndexFailed=!bIndexReady;
+ FString DestinationJson;
+ if(FFileHelper::LoadFileToString(DestinationJson,*(DataDirectory/TEXT("destinations.json")))){
+  TArray<TSharedPtr<FJsonValue>> RowsDest;auto DR=TJsonReaderFactory<>::Create(DestinationJson);
+  if(FJsonSerializer::Deserialize(DR,RowsDest))for(const auto& Row:RowsDest){
+   const auto O=Row->AsObject();if(!O.IsValid())continue;
+   FRuptureDestination D;D.Name=O->GetStringField(TEXT("name"));
+   D.Position=(EastDirection*(O->GetNumberField(TEXT("east"))-OriginMetres.X)+NorthDirection*(O->GetNumberField(TEXT("north"))-OriginMetres.Y)+FVector::UpVector*(O->GetNumberField(TEXT("height"))-OriginMetres.Z+1.5))*100.;
+   const FVector Dir=EastDirection*O->GetNumberField(TEXT("dirEast"))+NorthDirection*O->GetNumberField(TEXT("dirNorth"));D.Yaw=Dir.Rotation().Yaw;
+   if(Available.Contains(PositionKey(D.Position)))Destinations.Add(MoveTemp(D));
+ }
+ }UE_LOG(LogTemp,Display,TEXT("Rupture: %d regional chunks indexed"),Available.Num());
 }
 FIntPoint ARuptureRegion::PositionKey(const FVector& P) const {
  const double X=FVector::DotProduct(P,EastDirection)/100.+OriginMetres.X,Y=FVector::DotProduct(P,NorthDirection)/100.+OriginMetres.Y;
@@ -175,6 +186,7 @@ bool ARuptureRegion::HasGroundCollision(const FVector& Position) const {
  FCollisionObjectQueryParams Objects;Objects.AddObjectTypesToQuery(ECC_WorldStatic);
  return GetWorld()->LineTraceSingleByObjectType(Hit,Position+FVector(0,0,180000),Position-FVector(0,0,180000),Objects,Query)&&Hit.ImpactNormal.Z>.45;
 }
+bool ARuptureRegion::IsTravelPositionAvailable(const FVector& Position) const {return bIndexReady&&Available.Contains(PositionKey(Position));}
 bool ARuptureRegion::IsPositionStreamed(const FVector& Position) const {
  const FIntPoint Key=PositionKey(Position);
  return bIndexReady&&Available.Contains(Key)&&(IsDetailed(Key)||Loaded.Contains(Key));
@@ -183,7 +195,7 @@ void ARuptureRegion::RetryFailedSectors(){Failed.Reset();}
 bool ARuptureRegion::IsAreaReady(const FVector& Position) const {
  if(!bIndexReady||!bRefreshStarted)return false;
  const FIntPoint Key=PositionKey(Position);
- if(!Available.Contains(Key))return false;
+ if(CurrentKey!=Key||!Available.Contains(Key))return false;
  if(!IsDetailed(Key)&&!Loaded.Contains(Key))return false;
  for(const FIntPoint& K:Desired)if(!Loaded.Contains(K))return false;
  return HasGroundCollision(Position);

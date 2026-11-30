@@ -67,6 +67,9 @@ public:
  bool IsLoading() const {return !bDriveReady;}
  bool HasLoadingError() const {return bLoadingError;}
  bool IsStreamGuardActive() const {return bStreamGuard;}
+ FString DestinationLabel() const;
+ float DestinationDistanceKm() const;
+ float DestinationBearing() const;
  float LoadingProgress() const;
  FString LoadingMessage() const;
 private:
@@ -89,6 +92,11 @@ private:
  float LoadingSeconds=0,GroundStableSeconds=0;
  FVector SpawnAnchor=FVector::ZeroVector;
  void CheckStartup(float Dt);
+ int32 DestinationIndex=0;
+ void CycleDestination();
+ void TravelToDestination();
+ bool bTravelPending=false;
+ FTransform BeforeTravel;
  float Throttle=0,Reverse=0,Steering=0,LookX=0,LookY=0,Orbit=0,Pitch=-13,SteerAngle=0;
  bool bHand=false;
  int32 CarIndex=0;

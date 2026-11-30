@@ -25,3 +25,14 @@ assert len(seen)==m['sourceTiles']*4 and roads==m['roads'] and buildings==m['bui
 if m['complete']:assert m['sourceTiles']==1005 and m['sourceBuildings']==2684721
 if 'trafficRoutes' in m:assert traffic==m['trafficRoutes'];print('VERIFIED regional traffic',traffic)
 print('VERIFIED',len(seen),'chunks,',roads,'road pieces,',buildings,'buildings;',m['sourceBuildings']-buildings,'degenerate/unsupported source footprints')
+
+if 'destinations' in m:
+    import math
+    destinations=json.loads((folder/'destinations.json').read_text())
+    assert len({d['name'] for d in destinations})==len(destinations)==m['destinations']
+    if m['complete']:assert len(destinations)>=10
+    for d in destinations:
+        assert tuple(d['sector']) in seen and tuple(d['sector'])==(math.floor(d['east']/4000),math.floor(d['north']/4000))
+        assert all(math.isfinite(d[k]) for k in ('east','north','height','dirEast','dirNorth','snapDistance'))
+        assert abs(math.hypot(d['dirEast'],d['dirNorth'])-1)<.00001 and 0<=d['snapDistance']<2500
+    print('VERIFIED destinations',len(destinations))
