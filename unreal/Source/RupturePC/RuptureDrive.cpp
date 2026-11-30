@@ -1,4 +1,5 @@
 #include "RuptureDrive.h"
+#include "RuptureRegion.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PoseableMeshComponent.h"
@@ -34,7 +35,7 @@ void FitCar(UStaticMeshComponent* Mesh,UStaticMesh* Asset,float Bottom,float Yaw
 bool RoadGround(UWorld* World,FVector& Position,AActor* Ignore){
  FHitResult Hit;FCollisionQueryParams Params(SCENE_QUERY_STAT(RuptureGround),true,Ignore);
  FCollisionObjectQueryParams Objects;Objects.AddObjectTypesToQuery(ECC_WorldStatic);
- const FVector A(Position.X,Position.Y,Position.Z+10000),B(Position.X,Position.Y,Position.Z-25000);
+ const FVector A(Position.X,Position.Y,Position.Z+180000),B(Position.X,Position.Y,Position.Z-180000);
  if(!World->LineTraceSingleByObjectType(Hit,A,B,Objects,Params)||Hit.ImpactNormal.Z<.55)return false;
  Position.Z=Hit.ImpactPoint.Z;return true;
 }
@@ -55,9 +56,15 @@ ARuptureDrivePawn::ARuptureDrivePawn(){
 void ARuptureDrivePawn::BeginPlay(){
  Super::BeginPlay();
  for(TActorIterator<ARuptureTraffic> It(GetWorld());It;++It){Traffic=*It;break;}
- FVector P=GetActorLocation();if(RoadGround(GetWorld(),P,this)){P.Z+=86;SetActorLocation(P,false,nullptr,ETeleportType::TeleportPhysics);}
- Respawn=GetActorTransform();Chassis->SetCenterOfMass(FVector(0,0,-12));
+ for(TActorIterator<ARuptureRegion> It(GetWorld());It;++It){Region=*It;break;}
+ SpawnAnchor=GetActorLocation();Respawn=GetActorTransform();
+ // No falling, accelerating or entering an unfinished map during initial streaming.
+ Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);
+ Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+ Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);
  ApplyModel();Arm->SetWorldRotation(FRotator(Pitch,GetActorRotation().Yaw,0));
+ UE_LOG(LogTemp,Display,TEXT("Rupture: waiting for startup ground, vehicles and region"));
+
 }
 void ARuptureDrivePawn::SetupPlayerInputComponent(UInputComponent* I){
  Super::SetupPlayerInputComponent(I);
@@ -70,9 +77,44 @@ float ARuptureDrivePawn::SpeedKmh()const{return Chassis->GetPhysicsLinearVelocit
 FString ARuptureDrivePawn::VehicleName()const{return Traffic&&Traffic->CarNames.IsValidIndex(CarIndex)?Traffic->CarNames[CarIndex]:TEXT("Prototype");}
 void ARuptureDrivePawn::ApplyModel(){if(Traffic)FitCar(Visual,Traffic->GetModel(CarIndex),-70,Traffic->ModelYawOffset);}
 void ARuptureDrivePawn::NextCar(){if(Traffic&&Traffic->CarModels.Num()>0&&SpeedKmh()<5){CarIndex=(CarIndex+1)%Traffic->CarModels.Num();ApplyModel();}}
-void ARuptureDrivePawn::Reset(){SetActorTransform(Respawn,false,nullptr,ETeleportType::TeleportPhysics);Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);Recenter();}
+void ARuptureDrivePawn::Reset(){Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);SetActorTransform(Respawn,false,nullptr,ETeleportType::TeleportPhysics);SpawnAnchor=GetActorLocation();bDriveReady=false;bLoadingError=false;LoadingSeconds=GroundStableSeconds=0;Recenter();}
+float ARuptureDrivePawn::LoadingProgress()const{
+ if(bDriveReady)return 1.f;
+ if(!Region)return .08f;
+ return FMath::Clamp(Region->LoadingProgress()+FMath::Min(.08f,GroundStableSeconds*.16f),0.f,.99f);
+}
+FString ARuptureDrivePawn::LoadingMessage()const{
+ if(bLoadingError)return TEXT("Chargement incomplet. Verifier le journal et l'import de la carte.");
+ if(!Region)return TEXT("Recherche du niveau regional");
+ if(!Traffic||!Traffic->GetModel(CarIndex))return TEXT("Verification de la bibliotheque automobile");
+ if(GroundStableSeconds>0)return TEXT("Stabilisation des collisions et position du vehicule");
+ return Region->LoadingStatus();
+}
+void ARuptureDrivePawn::CheckStartup(float Dt){
+ LoadingSeconds+=FMath::Min(Dt,.2f);
+ if(!Region)for(TActorIterator<ARuptureRegion> It(GetWorld());It;++It){Region=*It;break;}
+ if(!Traffic)for(TActorIterator<ARuptureTraffic> It(GetWorld());It;++It){Traffic=*It;ApplyModel();break;}
+ FVector Ground=SpawnAnchor;
+ // Completion is event/condition driven, not a cosmetic timer.
+ if(Region&&Region->IsIndexReady()&&Traffic&&Traffic->GetModel(CarIndex)&&Region->IsAreaReady(SpawnAnchor)&&RoadGround(GetWorld(),Ground,this)){
+  GroundStableSeconds+=FMath::Min(Dt,.2f);
+  if(GroundStableSeconds>=.5f){
+   Ground.Z+=86;SetActorLocation(Ground,false,nullptr,ETeleportType::TeleportPhysics);
+   Chassis->SetSimulatePhysics(true);Chassis->SetEnableGravity(true);Chassis->SetCenterOfMass(FVector(0,0,-12));
+   Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+   Respawn=GetActorTransform();bDriveReady=true;bLoadingError=false;
+   UE_LOG(LogTemp,Display,TEXT("Rupture: startup ready; terrain collision and vehicle validated"));
+  }
+ }else GroundStableSeconds=0;
+ if(!bDriveReady&&((Region&&Region->IsIndexFailed())||LoadingSeconds>120.f)){
+  if(!bLoadingError)UE_LOG(LogTemp,Error,TEXT("Rupture: startup incomplete; no usable regional ground or car"));
+  bLoadingError=true;
+ }
+}
 void ARuptureDrivePawn::Tick(float Dt){
- Super::Tick(Dt);if(Dt<=0||!Chassis->IsSimulatingPhysics())return;
+ Super::Tick(Dt);if(Dt<=0)return;
+ if(!bDriveReady){CheckStartup(Dt);return;}
+ if(!Chassis->IsSimulatingPhysics())return;
  ApplySuspension(FMath::Min(Dt,.05f));
  Orbit=FMath::UnwindDegrees(Orbit+LookX*100*Dt);Pitch=FMath::Clamp(Pitch+LookY*65*Dt,-55.f,5.f);
  const float Yaw=GetActorRotation().Yaw;Arm->SetWorldRotation(FRotator(Pitch,Yaw+Orbit,0));
@@ -194,6 +236,19 @@ void ARuptureHUD::DrawHUD(){
  Super::DrawHUD();if(!Canvas||!GEngine)return;
  APlayerController* PC=GetOwningPlayerController();const ARuptureDrivePawn* Car=PC?Cast<ARuptureDrivePawn>(PC->GetPawn()):nullptr;
  if(!Car)return;
+ if(Car->IsLoading()){
+  const float W=Canvas->ClipX,H=Canvas->ClipY;
+  DrawRect(FLinearColor(.018f,.024f,.035f,1),0,0,W,H);
+  const float BarW=FMath::Min(640.f,W*.72f),X=(W-BarW)*.5f,Y=H*.59f;
+  DrawText(TEXT("RUPTURE"),FLinearColor::White,X,H*.34f,GEngine->GetLargeFont(),2.0f);
+  DrawText(TEXT("BOURGOGNE - FRANCHE-COMTE"),FLinearColor(.72f,.78f,.85f,1),X,H*.43f,GEngine->GetSmallFont(),1.15f);
+  DrawText(Car->LoadingMessage(),Car->HasLoadingError()?FLinearColor(1,.48f,.38f,1):FLinearColor::White,X,Y-40,GEngine->GetSmallFont(),1.2f);
+  DrawRect(FLinearColor(.10f,.13f,.18f,1),X,Y,BarW,8);
+  DrawRect(FLinearColor(.40f,.68f,.9f,1),X,Y,BarW*Car->LoadingProgress(),8);
+  DrawText(FString::Printf(TEXT("%d %% - Relief / routes / details / collisions"),FMath::RoundToInt(Car->LoadingProgress()*100)),FLinearColor(.72f,.78f,.85f,1),X,Y+20,GEngine->GetSmallFont(),1);
+  if(Car->HasLoadingError())DrawText(TEXT("R : reessayer. Ne pas conduire sur une carte incomplete."),FLinearColor::White,X,Y+50,GEngine->GetSmallFont(),1);
+  return;
+ }
  DrawText(FString::Printf(TEXT("%s   %d km/h%s"),*Car->VehicleName(),FMath::RoundToInt(Car->SpeedKmh()),Car->IsDrifting()?TEXT("   DRIFT"):TEXT("")),FLinearColor::White,30,30,GEngine->GetLargeFont(),1);
  DrawText(TEXT("Z/W: gaz | S: frein/recul | Q/A,D: volant | Espace: frein a main | F: voiture a l'arret | R: reset | C: camera"),FLinearColor::White,30,Canvas->ClipY-50,GEngine->GetSmallFont(),1);
 }

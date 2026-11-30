@@ -12,6 +12,7 @@ class USpringArmComponent;
 class UCameraComponent;
 class UStaticMesh;
 class USkeletalMesh;
+class ARuptureRegion;
 
 USTRUCT(BlueprintType)
 struct FRupturePath {
@@ -61,12 +62,21 @@ public:
  float SpeedKmh() const;
  FString VehicleName() const;
  bool IsDrifting() const {return bHand;}
+ bool IsLoading() const {return !bDriveReady;}
+ bool HasLoadingError() const {return bLoadingError;}
+ float LoadingProgress() const;
+ FString LoadingMessage() const;
 private:
  UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> Chassis;
  UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Visual;
  UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> Arm;
  UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
  UPROPERTY() TObjectPtr<ARuptureTraffic> Traffic;
+ UPROPERTY() TObjectPtr<ARuptureRegion> Region;
+ bool bDriveReady=false,bLoadingError=false;
+ float LoadingSeconds=0,GroundStableSeconds=0;
+ FVector SpawnAnchor=FVector::ZeroVector;
+ void CheckStartup(float Dt);
  float Throttle=0,Reverse=0,Steering=0,LookX=0,LookY=0,Orbit=0,Pitch=-13,SteerAngle=0;
  bool bHand=false;
  int32 CarIndex=0;

@@ -24,6 +24,11 @@ public:
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TObjectPtr<UMaterialInterface> RoofMaterial;
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TObjectPtr<UMaterialInterface> GravelMaterial;
  UPROPERTY(EditAnywhere,BlueprintReadWrite) float PreloadMetres=1400;
+ bool IsIndexReady() const { return bIndexReady; }
+ bool IsIndexFailed() const { return bIndexFailed; }
+ bool IsAreaReady(const FVector& Position) const;
+ float LoadingProgress() const;
+ FString LoadingStatus() const;
  virtual void BeginPlay() override;
  virtual void Tick(float Dt) override;
  virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -33,7 +38,11 @@ private:
  TFuture<TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>> Pending;
  FIntPoint PendingKey=FIntPoint::ZeroValue;
  FString DataDirectory;
- bool bIndexReady=false;
+ bool bIndexReady=false,bIndexFailed=false;
+ bool bRefreshStarted=false;
+ FIntPoint CurrentKey=FIntPoint::ZeroValue;
+ FIntPoint PositionKey(const FVector& P) const;
+ bool HasGroundCollision(const FVector& Position) const;
  void Refresh(const FVector& Player);
  void Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>& Data);
  bool IsDetailed(FIntPoint Key)const;

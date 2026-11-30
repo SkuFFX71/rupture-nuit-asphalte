@@ -158,18 +158,52 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
 ARuptureRegion::ARuptureRegion(){PrimaryActorTick.bCanEverTick=true;PrimaryActorTick.TickInterval=.25f;SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));}
 void ARuptureRegion::BeginPlay(){
  Super::BeginPlay();DataDirectory=FPaths::ProjectContentDir()/TEXT("RuptureRegion");
- FString Json;if(!FFileHelper::LoadFileToString(Json,*(DataDirectory/TEXT("index.json")))){UE_LOG(LogTemp,Error,TEXT("Rupture: regional data not found: %s"),*DataDirectory);return;}
+ FString Json;if(!FFileHelper::LoadFileToString(Json,*(DataDirectory/TEXT("index.json")))){UE_LOG(LogTemp,Error,TEXT("Rupture: regional data not found: %s"),*DataDirectory);bIndexFailed=true;return;}
  TSharedPtr<FJsonObject> Root;auto Reader=TJsonReaderFactory<>::Create(Json);
- if(!FJsonSerializer::Deserialize(Reader,Root)||!Root.IsValid())return;
- const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;if(!Root->TryGetArrayField(TEXT("chunks"),Rows)||!Rows)return;
+ if(!FJsonSerializer::Deserialize(Reader,Root)||!Root.IsValid()){bIndexFailed=true;return;}
+ const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;if(!Root->TryGetArrayField(TEXT("chunks"),Rows)||!Rows){bIndexFailed=true;return;}
  for(const auto& Row:*Rows){const auto& O=Row->AsObject();if(O.IsValid())Available.Add(FIntPoint(O->GetIntegerField(TEXT("x")),O->GetIntegerField(TEXT("z"))));}
- bIndexReady=!Available.IsEmpty();UE_LOG(LogTemp,Display,TEXT("Rupture: %d regional chunks indexed"),Available.Num());
+ bIndexReady=!Available.IsEmpty();bIndexFailed=!bIndexReady;UE_LOG(LogTemp,Display,TEXT("Rupture: %d regional chunks indexed"),Available.Num());
+}
+FIntPoint ARuptureRegion::PositionKey(const FVector& P) const {
+ const double X=FVector::DotProduct(P,EastDirection)/100.+OriginMetres.X,Y=FVector::DotProduct(P,NorthDirection)/100.+OriginMetres.Y;
+ return FIntPoint(FMath::FloorToInt(X/Chunk),FMath::FloorToInt(Y/Chunk));
+}
+bool ARuptureRegion::HasGroundCollision(const FVector& Position) const {
+ FHitResult Hit;FCollisionQueryParams Query(SCENE_QUERY_STAT(RuptureLoadingGround),true);
+ if(APlayerController* PC=GetWorld()->GetFirstPlayerController())if(PC->GetPawn())Query.AddIgnoredActor(PC->GetPawn());
+ FCollisionObjectQueryParams Objects;Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+ return GetWorld()->LineTraceSingleByObjectType(Hit,Position+FVector(0,0,180000),Position-FVector(0,0,180000),Objects,Query)&&Hit.ImpactNormal.Z>.45;
+}
+bool ARuptureRegion::IsAreaReady(const FVector& Position) const {
+ if(!bIndexReady||!bRefreshStarted)return false;
+ const FIntPoint Key=PositionKey(Position);
+ if(!Available.Contains(Key))return false;
+ if(!IsDetailed(Key)&&!Loaded.Contains(Key))return false;
+ for(const FIntPoint& K:Desired)if(!Loaded.Contains(K))return false;
+ return HasGroundCollision(Position);
+}
+float ARuptureRegion::LoadingProgress()const{
+ if(!bIndexReady)return 0.f;if(!bRefreshStarted)return .1f;
+ int32 Count=0;for(const FIntPoint& K:Desired)if(Loaded.Contains(K))++Count;
+ return .15f+.75f*(Desired.IsEmpty()?1.f:float(Count)/Desired.Num());
+}
+FString ARuptureRegion::LoadingStatus()const{
+ if(bIndexFailed)return TEXT("Donnees regionales absentes ou invalides.");
+ if(!bIndexReady)return TEXT("Lecture de la carte regionale");
+ if(!bRefreshStarted)return TEXT("Localisation du secteur de depart");
+ if(!Available.Contains(CurrentKey))return TEXT("Position hors de la carte disponible");
+ for(const FIntPoint& K:Desired)if(Failed.Contains(K))return TEXT("Un secteur est illisible. Consulter le journal.");
+ int32 Count=0;for(const FIntPoint& K:Desired)if(Loaded.Contains(K))++Count;
+ if(Count<Desired.Num())return FString::Printf(TEXT("Relief, routes et batiments : %d / %d secteurs"),Count,Desired.Num());
+ return TEXT("Verification des collisions du terrain");
 }
 bool ARuptureRegion::IsDetailed(FIntPoint K)const{return DetailedTiles.Contains(FIntPoint(FMath::FloorToInt(K.X/2.),FMath::FloorToInt(K.Y/2.)));}
 FVector ARuptureRegion::ChunkPosition(FIntPoint K)const{return (EastDirection*(K.X*Chunk-OriginMetres.X)+NorthDirection*(K.Y*Chunk-OriginMetres.Y))*100.;}
 void ARuptureRegion::Refresh(const FVector& Player){
  const double X=FVector::DotProduct(Player,EastDirection)/100.+OriginMetres.X,Y=FVector::DotProduct(Player,NorthDirection)/100.+OriginMetres.Y;
  const int32 CX=FMath::FloorToInt(X/Chunk),CY=FMath::FloorToInt(Y/Chunk);
+ CurrentKey=FIntPoint(CX,CY);bRefreshStarted=true;
  Desired.Reset();
  // Always keep current and prefetch adjacent chunks near their boundaries, up to 4 at once.
  for(int32 DY=-1;DY<=1;++DY)for(int32 DX=-1;DX<=1;++DX){

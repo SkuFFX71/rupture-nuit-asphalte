@@ -28,3 +28,6 @@ Correctif lanceur : l'éditeur reste ouvert à la fin de l'import Python. Une ca
 
 ## Packaging Windows
 `Construire-Rupture-Windows.bat` compile le module avec une tâche à la fois, importe le niveau régional via UnrealEditor-Cmd et utilise BuildCookRun pour créer `Dist/Windows/RupturePC.exe`. Le résultat doit inclure l'ensemble des fichiers .rup ; vérification avant et après packaging. Le workflow `Unreal Windows executable` nécessite un runner Windows auto-hébergé portant le label `unreal`, avec Unreal et les outils de compilation installés. Il ne se lance pas automatiquement tant qu'aucun runner compatible n'est disponible. Le kit régional de données seul n'est pas un exécutable. Aucun build ni test gameplay Windows n'est affirmé tant que ces étapes n'ont pas réussi.
+
+## R0.5 — ecran de chargement reel
+Le HUD affiche une page de chargement avant la conduite. Le châssis reste sans simulation ni gravité jusqu'à ce que l'index régional, les secteurs proches, le modèle automobile et une collision de sol soient disponibles. La progression suit les secteurs effectivement publiés ; une stabilisation de collision de 0,5 s est requise. Une erreur de données ou un chargement incomplet prolongé est signalé, sans faire tomber le véhicule dans le vide. R relance la vérification. Cela ne remplace pas un test UE ni une compilation du jeu.
