@@ -6,7 +6,7 @@ const page=await browser.newPage({viewport:{width:1280,height:800},deviceScaleFa
 const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,200));if(/WebGLProgram|GL_INVALID|INVALID_VALUE/.test(m.text()))errors.push(m.text().slice(0,1000))});
 try {
  await page.addInitScript(()=>localStorage.setItem('rupture-bfc-career-v1',JSON.stringify({version:1,cash:1000,selected:'bmw-116i',cars:['bmw-116i'],results:{ouverture:{place:1,time:66,purse:1100}},parts:{},paints:{},properties:{}})));
- await page.goto('http://127.0.0.1:8768/bfc/?worldengine=1&v=1.4&createur=1',{timeout:90000,waitUntil:'domcontentloaded'});
+ await page.goto('http://127.0.0.1:8768/bfc/?worldengine=1&v=1.4.1&createur=1',{timeout:90000,waitUntil:'domcontentloaded'});
  await page.locator('#play').click({timeout:90000});
  await page.waitForFunction(()=>status==='racing'&&Boolean(detailedVehicle),{},{timeout:120000});
  await page.locator('#world-atlas').click({timeout:30000});
@@ -20,6 +20,7 @@ try {
   await page.waitForFunction(k=>status==='racing'&&bfcRegion.tiles.has(k),s.tile,{timeout:120000});
   await page.evaluate(()=>{status='roadkit-capture';bfcRegion.update(player.x,player.z,true)});
   await page.waitForTimeout(3000);
+  await page.waitForFunction(()=>bfcRegion.buildingMaterial?.userData?.worldPbr?.ready?.value===1&&bfcRegion.buildingMaterial.userData.worldPbr.layout.value.x===4,{},{timeout:20000});
   const capture=await page.evaluate(async s=>{
    let dx=s.tx-s.x,dz=s.tz-s.z,l=Math.hypot(dx,dz)||1,ex=s.x-dx/l*s.back,ez=s.z-dz/l*s.back;
    if(s.facade){const [a,b]=s.facade,building=bfcRegion.tiles.get(s.tile)?.buildings?.find(v=>v.id===s.buildingId);if(building){const cx=(a[0]+b[0])/2,cz=(a[1]+b[1])/2,length=Math.hypot(b[0]-a[0],b[1]-a[1]);let nx=-(b[1]-a[1])/length,nz=(b[0]-a[0])/length;if(nx*(cx-building.x)+nz*(cz-building.z)<0){nx=-nx;nz=-nz}ex=cx+nx*55;ez=cz+nz*55;s.tx=cx;s.tz=cz;}}
@@ -34,5 +35,5 @@ try {
   fs.writeFileSync(out+'/'+s.file,Buffer.from(capture.shot,'base64'));
   console.log(s.name,JSON.stringify({count:capture.count,generated:capture.generated,calls:capture.calls,triangles:capture.triangles,glError:capture.glError,environment:capture.environment}));
  }
- fs.writeFileSync(out+'/report.json',JSON.stringify({source:'Actual Rupture game WebGL canvas, worldengine=1, v1.4',errors},null,2));if(errors.length)throw Error(errors.join('\n'));
+ fs.writeFileSync(out+'/report.json',JSON.stringify({source:'Actual Rupture game WebGL canvas, worldengine=1, v1.4.1',errors},null,2));if(errors.length)throw Error(errors.join('\n'));
 } catch(e){await page.screenshot({path:out+'/diagnostic.png'}).catch(()=>{});throw e} finally{await browser.close()}

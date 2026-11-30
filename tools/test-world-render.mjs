@@ -34,7 +34,7 @@ try {
   const out={count:tile.buildings.length,generated:tile.buildings.filter(b=>b.worldGeneratedRoof).length,styles:tile.buildings.filter(b=>b.worldFacade).length,roadVertices:tile.road.positions.length/3,roadSurfaceLength:tile.road.surface.length,signs:tile.traffic?.signs?.length||0,expectedSigns:tm.tiles[key][1],calls,err,leafSource,leafVertices:leaves.attributes.position.count,environment:!!lightState.env,atlasColumns:material.userData.worldPbr.layout.value.x,atlasRows:material.userData.worldPbr.layout.value.y,materialCount:new Set(tile.buildingParts.flatMap(p=>Array.from(p.geometry.surfaceVariant).filter((_,i)=>i%2===0))).size};
   renderer.dispose();return out;
  });
- assert.ok(result.count>0&&result.generated>0&&result.styles>0);assert.equal(result.roadVertices,result.roadSurfaceLength);assert.equal(result.signs,result.expectedSigns);assert.ok(result.calls>=4);assert.equal(result.leafVertices,72*4);assert.ok(result.environment);assert.ok(result.materialCount>=6);assert.ok([3,4].includes(result.atlasColumns));assert.equal(result.err,0);assert.deepEqual(errors,[]);
+ assert.ok(result.count>0&&result.generated>0&&result.styles>0);assert.equal(result.roadVertices,result.roadSurfaceLength);assert.equal(result.signs,result.expectedSigns);assert.ok(result.calls>=4);assert.equal(result.leafVertices,72*4);assert.ok(result.environment);assert.ok(result.materialCount>=6);assert.equal(result.atlasColumns,4);assert.equal(result.atlasRows,3);assert.equal(result.err,0);assert.deepEqual(errors,[]);
  console.log('Real tile worker, mapped signs, foliage, radiance and WebGL shaders:',JSON.stringify(result));
  await page.screenshot({path:'world-render-test.png',fullPage:true});
 }finally{await browser.close()}
