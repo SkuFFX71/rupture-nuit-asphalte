@@ -15,6 +15,9 @@
 #include "Engine/World.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "Engine/GameUserSettings.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "EngineUtils.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
@@ -81,12 +84,75 @@ void ARuptureDrivePawn::SetupPlayerInputComponent(UInputComponent* I){
  I->BindAction("RuptureReset",IE_Pressed,this,&ARuptureDrivePawn::Reset);I->BindAction("RuptureNextCar",IE_Pressed,this,&ARuptureDrivePawn::NextCar);I->BindAction("RuptureRecenter",IE_Pressed,this,&ARuptureDrivePawn::Recenter);
  I->BindAction("RuptureDestination",IE_Pressed,this,&ARuptureDrivePawn::CycleDestination);
  I->BindAction("RuptureTravel",IE_Pressed,this,&ARuptureDrivePawn::TravelToDestination);
+ I->BindAction("RuptureMenu",IE_Pressed,this,&ARuptureDrivePawn::ToggleMenu).bExecuteWhenPaused=true;
+ I->BindAction("RuptureQualityLow",IE_Pressed,this,&ARuptureDrivePawn::QualityLow).bExecuteWhenPaused=true;
+ I->BindAction("RuptureQualityMedium",IE_Pressed,this,&ARuptureDrivePawn::QualityMedium).bExecuteWhenPaused=true;
+ I->BindAction("RuptureQualityHigh",IE_Pressed,this,&ARuptureDrivePawn::QualityHigh).bExecuteWhenPaused=true;
+ I->BindAction("RuptureQualityCycle",IE_Pressed,this,&ARuptureDrivePawn::CycleQuality).bExecuteWhenPaused=true;
+ I->BindAction("RuptureSave",IE_Pressed,this,&ARuptureDrivePawn::SaveProgress).bExecuteWhenPaused=true;
+ I->BindAction("RuptureQuit",IE_Pressed,this,&ARuptureDrivePawn::QuitGame).bExecuteWhenPaused=true;
 }
 float ARuptureDrivePawn::SpeedKmh()const{return Chassis->GetPhysicsLinearVelocity().Size2D()*.036f;}
 FString ARuptureDrivePawn::VehicleName()const{return Traffic&&Traffic->CarNames.IsValidIndex(CarIndex)?Traffic->CarNames[CarIndex]:TEXT("Prototype");}
 void ARuptureDrivePawn::ApplyModel(){if(Traffic)FitCar(Visual,Traffic->GetModel(CarIndex),-70,Traffic->ModelYawOffset);}
-void ARuptureDrivePawn::NextCar(){if(Traffic&&Traffic->CarModels.Num()>0&&SpeedKmh()<5){CarIndex=(CarIndex+1)%Traffic->CarModels.Num();ApplyModel();}}
-void ARuptureDrivePawn::Reset(){if(bTravelPending){Respawn=BeforeTravel;bTravelPending=false;}Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);SetActorTransform(Respawn,false,nullptr,ETeleportType::TeleportPhysics);SpawnAnchor=GetActorLocation();bDriveReady=false;bLoadingError=false;bStreamGuard=false;LoadingSeconds=GroundStableSeconds=0;if(Region)Region->RetryFailedSectors();Recenter();}
+void ARuptureDrivePawn::NextCar(){if(!bMenuOpen&&bDriveReady&&Traffic&&Traffic->CarModels.Num()>0&&SpeedKmh()<5){CarIndex=(CarIndex+1)%Traffic->CarModels.Num();ApplyModel();}}
+void ARuptureDrivePawn::Reset(){if(bMenuOpen)return;if(bTravelPending){Respawn=BeforeTravel;bTravelPending=false;}Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);SetActorTransform(Respawn,false,nullptr,ETeleportType::TeleportPhysics);SpawnAnchor=GetActorLocation();bDriveReady=false;bLoadingError=false;bStreamGuard=false;LoadingSeconds=GroundStableSeconds=0;if(Region)Region->RetryFailedSectors();Recenter();}
+void ARuptureDrivePawn::ToggleMenu(){
+ if(bSmokeTest)return;
+ bMenuOpen=!bMenuOpen;
+ Throttle=Reverse=Steering=LookX=LookY=0;bHand=false;
+ if(APlayerController* PC=Cast<APlayerController>(GetController()))PC->SetPause(bMenuOpen);
+}
+FString ARuptureDrivePawn::QualityLabel()const{
+ const UGameUserSettings* S=GEngine?GEngine->GetGameUserSettings():nullptr;
+ if(!S)return TEXT("Non disponible");
+ const int32 L=S->GetOverallScalabilityLevel();
+ return L==0?TEXT("Performance"):L==1?TEXT("Equilibre"):L>=2?TEXT("Qualite"):TEXT("Personnalise");
+}
+void ARuptureDrivePawn::ApplyQuality(int32 L){
+ if(bSmokeTest||!GEngine)return;
+ UGameUserSettings* S=GEngine->GetGameUserSettings();if(!S)return;
+ L=FMath::Clamp(L,0,3);
+ S->SetOverallScalabilityLevel(L);
+ // Keep source textures intact; change rendering resolution and quality at runtime.
+ S->SetResolutionScaleValueEx(L==0?65.f:L==1?80.f:100.f);
+ S->ApplySettings(false);S->SaveSettings();
+ MenuStatus=TEXT("Profil graphique enregistre : ")+QualityLabel();
+}
+void ARuptureDrivePawn::QualityLow(){ApplyQuality(0);}
+void ARuptureDrivePawn::QualityMedium(){ApplyQuality(1);}
+void ARuptureDrivePawn::QualityHigh(){ApplyQuality(3);}
+void ARuptureDrivePawn::CycleQuality(){
+ if(!bMenuOpen||!GEngine)return;
+ UGameUserSettings* S=GEngine->GetGameUserSettings();if(!S)return;
+ const int32 L=S->GetOverallScalabilityLevel();ApplyQuality(L<0||L>=2?0:L==0?1:3);
+}
+void ARuptureDrivePawn::SaveProgress(){
+ if(!bMenuOpen&&SaveClock>0)return;
+ if(bSmokeTest||!bDriveReady||!Region||!bHasSafeTransform){if(bMenuOpen)MenuStatus=TEXT("Sauvegarde indisponible pendant le chargement");return;}
+ if(!Region->IsTravelPositionAvailable(LastSafeTransform.GetLocation()))return;
+ URuptureSave* S=Cast<URuptureSave>(UGameplayStatics::CreateSaveGameObject(URuptureSave::StaticClass()));if(!S)return;
+ S->Position=LastSafeTransform.GetLocation();S->Yaw=LastSafeTransform.Rotator().Yaw;S->CarIndex=CarIndex;S->DestinationIndex=DestinationIndex;
+ const bool OK=UGameplayStatics::SaveGameToSlot(S,TEXT("RuptureFreeDrive"),0);
+ if(bMenuOpen)MenuStatus=OK?TEXT("Position et vehicule sauvegardes"):TEXT("Impossible de sauvegarder");
+}
+void ARuptureDrivePawn::RestoreProgress(){
+ if(bRestoreChecked||!Region||!Region->IsIndexReady()||!Traffic)return;
+ bRestoreChecked=true;
+ if(bSmokeTest||!UGameplayStatics::DoesSaveGameExist(TEXT("RuptureFreeDrive"),0))return;
+ const URuptureSave* S=Cast<URuptureSave>(UGameplayStatics::LoadGameFromSlot(TEXT("RuptureFreeDrive"),0));
+ if(!S||S->Version!=1||S->Position.ContainsNaN()||!FMath::IsFinite(S->Yaw)||!Region->IsTravelPositionAvailable(S->Position))return;
+ if(Traffic->CarModels.IsValidIndex(S->CarIndex)){CarIndex=S->CarIndex;ApplyModel();}
+ if(Region->GetDestinations().IsValidIndex(S->DestinationIndex))DestinationIndex=S->DestinationIndex;
+ BeforeTravel=GetActorTransform();bTravelPending=true;
+ SetActorLocationAndRotation(S->Position,FRotator(0,S->Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
+ SpawnAnchor=GetActorLocation();Respawn=GetActorTransform();LoadingSeconds=GroundStableSeconds=0;Recenter();
+}
+void ARuptureDrivePawn::QuitGame(){
+ if(!bMenuOpen||bSmokeTest)return;
+ SaveProgress();
+ UKismetSystemLibrary::QuitGame(this,Cast<APlayerController>(GetController()),EQuitPreference::Quit,false);
+}
 void ARuptureDrivePawn::CycleDestination(){
  if(Region&&Region->GetDestinations().Num()>0)DestinationIndex=(DestinationIndex+1)%Region->GetDestinations().Num();
 }
@@ -124,6 +190,7 @@ void ARuptureDrivePawn::CheckStartup(float Dt){
  LoadingSeconds+=FMath::Min(Dt,.2f);
  if(!Region)for(TActorIterator<ARuptureRegion> It(GetWorld());It;++It){Region=*It;break;}
  if(!Traffic)for(TActorIterator<ARuptureTraffic> It(GetWorld());It;++It){Traffic=*It;ApplyModel();break;}
+ RestoreProgress();
  FVector Ground=SpawnAnchor;
  // Completion is event/condition driven, not a cosmetic timer.
  if(Region&&Region->IsIndexReady()&&Traffic&&Traffic->GetModel(CarIndex)&&Region->IsAreaReady(SpawnAnchor)&&RoadGround(GetWorld(),Ground,this)){
@@ -176,6 +243,7 @@ void ARuptureDrivePawn::Tick(float Dt){
  if(bStreamGuard){
   Chassis->AddForce(-Velocity*1400.*3.0);
  }else ApplySuspension(FMath::Min(Dt,.05f));
+ SaveClock+=Dt;if(SaveClock>60.f){SaveClock=0;SaveProgress();}
  SafeClock+=Dt;
  if(SafeClock>.5f){
   SafeClock=0;FVector P=GetActorLocation();
@@ -316,6 +384,19 @@ void ARuptureHUD::DrawHUD(){
  Super::DrawHUD();if(!Canvas||!GEngine)return;
  APlayerController* PC=GetOwningPlayerController();const ARuptureDrivePawn* Car=PC?Cast<ARuptureDrivePawn>(PC->GetPawn()):nullptr;
  if(!Car)return;
+ if(Car->IsMenuOpen()){
+  const float W=Canvas->ClipX,H=Canvas->ClipY,X=W*.12f,Y=H*.16f;
+  DrawRect(FLinearColor(.015f,.025f,.04f,.96f),0,0,W,H);
+  DrawText(TEXT("RUPTURE / PAUSE"),FLinearColor::White,X,Y,GEngine->GetLargeFont(),1.7f);
+  DrawText(TEXT("Profil graphique : ")+Car->QualityLabel(),FLinearColor(.7f,.85f,1,1),X,Y+64,GEngine->GetLargeFont(),1);
+  DrawText(TEXT("F1 Performance   F2 Equilibre   F3 Qualite"),FLinearColor::White,X,Y+100,GEngine->GetSmallFont(),1.25f);
+  DrawText(TEXT("Croix bas : changer de profil"),FLinearColor::White,X,Y+132,GEngine->GetSmallFont(),1.2f);
+  DrawText(TEXT("F5 / X : sauvegarder la position"),FLinearColor::White,X,Y+166,GEngine->GetSmallFont(),1.2f);
+  DrawText(TEXT("Echap / Start : reprendre"),FLinearColor::White,X,Y+200,GEngine->GetSmallFont(),1.2f);
+  DrawText(TEXT("F10 / Y : sauvegarder et quitter"),FLinearColor::White,X,Y+234,GEngine->GetSmallFont(),1.2f);
+  DrawText(Car->GetMenuStatus(),FLinearColor(.7f,.9f,.75f,1),X,Y+280,GEngine->GetSmallFont(),1.1f);
+  return;
+ }
  if(Car->IsLoading()){
   const float W=Canvas->ClipX,H=Canvas->ClipY;
   DrawRect(FLinearColor(.018f,.024f,.035f,1),0,0,W,H);

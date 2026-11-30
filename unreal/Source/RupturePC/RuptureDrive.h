@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
+#include "GameFramework/SaveGame.h"
 #include "RuptureDrive.generated.h"
 class UBoxComponent;
 class UStaticMeshComponent;
@@ -54,6 +55,29 @@ private:
 };
 
 UCLASS()
+class RUPTUREPC_API URuptureSave : public USaveGame {
+ GENERATED_BODY()
+public:
+ UPROPERTY(SaveGame) int32 Version=1;
+ UPROPERTY(SaveGame) FVector Position=FVector::ZeroVector;
+ UPROPERTY(SaveGame) float Yaw=0;
+ UPROPERTY(SaveGame) int32 CarIndex=0;
+ UPROPERTY(SaveGame) int32 DestinationIndex=0;
+ bool bMenuOpen=false,bRestoreChecked=false;
+ float SaveClock=0;
+ FString MenuStatus;
+ void ToggleMenu();
+ void QualityLow();
+ void QualityMedium();
+ void QualityHigh();
+ void ApplyQuality(int32 Level);
+ void CycleQuality();
+ void SaveProgress();
+ void RestoreProgress();
+ void QuitGame();
+};
+
+UCLASS()
 class RUPTUREPC_API ARuptureDrivePawn : public APawn {
  GENERATED_BODY()
 public:
@@ -67,6 +91,9 @@ public:
  bool IsLoading() const {return !bDriveReady;}
  bool HasLoadingError() const {return bLoadingError;}
  bool IsStreamGuardActive() const {return bStreamGuard;}
+ bool IsMenuOpen() const {return bMenuOpen;}
+ FString QualityLabel() const;
+ FString GetMenuStatus() const {return MenuStatus;}
  FString DestinationLabel() const;
  float DestinationDistanceKm() const;
  float DestinationBearing() const;
