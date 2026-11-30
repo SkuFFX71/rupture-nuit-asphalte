@@ -1,3 +1,4 @@
+import {attachWorldAtmosphere} from './world-atmosphere.js?v=1.7';
 import {attachWorldReflections} from './world-reflections.js?v=1.6';
 import {WorldContactShadows} from './world-contact.js?v=1.5';
 import {installWorldLighting} from './world-lighting.js?v=1.3';
@@ -361,6 +362,7 @@ export class Region {
     this.THREE = THREE;
     this.scene = scene;
     this.worldLighting=installWorldLighting(THREE,scene);
+    this.atmosphere=attachWorldAtmosphere(THREE,scene,this.worldLighting,()=>typeof worldState!=='undefined'?worldState?.sky:null);
     // The existing classic game script exposes the active car as a global lexical binding.
     this.reflections=attachWorldReflections(THREE,scene,()=>typeof car!=='undefined'?car?.root:null,()=>this.buildingRevision);
     this.buildingLoader=roadKitLoader;
