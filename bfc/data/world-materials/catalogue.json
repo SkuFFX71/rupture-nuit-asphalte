@@ -1,9 +1,9 @@
 {
-  "version": 2,
+  "version": 3,
   "license": "CC0-1.0",
   "atlas": {
-    "width": 3072,
-    "height": 2048,
+    "width": 4096,
+    "height": 3072,
     "cell": 1024,
     "gutter": 16,
     "order": [
@@ -12,7 +12,13 @@
       "brick",
       "stone",
       "timber",
-      "plaster"
+      "plaster_clean",
+      "brick_old",
+      "stone_alt",
+      "slate",
+      "concrete",
+      "roof_aged",
+      "plaster_old"
     ]
   },
   "materials": {
@@ -40,6 +46,41 @@
       "asset": "Planks001",
       "label": "Bois",
       "method": "PBR externe"
+    },
+    "plaster_clean": {
+      "asset": "Plaster001",
+      "label": "Enduit extérieur clair",
+      "method": "PBR procédural"
+    },
+    "brick_old": {
+      "asset": "Bricks097",
+      "label": "Brique ancienne",
+      "method": "photogrammétrie"
+    },
+    "stone_alt": {
+      "asset": "Bricks099",
+      "label": "Pierre calcaire",
+      "method": "photogrammétrie"
+    },
+    "slate": {
+      "asset": "RoofingTiles001",
+      "label": "Couverture sombre façon ardoise",
+      "method": "PBR procédural"
+    },
+    "concrete": {
+      "asset": "Concrete035",
+      "label": "Béton gris",
+      "method": "approximation PBR"
+    },
+    "roof_aged": {
+      "asset": "RoofingTiles013C",
+      "label": "Tuiles vieillies",
+      "method": "PBR procédural"
+    },
+    "plaster_old": {
+      "asset": "Plaster007",
+      "label": "Enduit ancien",
+      "method": "photogrammétrie"
     }
   },
   "surfaces": {

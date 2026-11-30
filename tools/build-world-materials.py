@@ -24,12 +24,12 @@ def padded(im):
     return tile
 def build(cache):
     cfg=json.loads((OUT/'catalogue.json').read_text(encoding='utf-8'));cache.mkdir(parents=True,exist_ok=True)
-    order=cfg['atlas']['order'];maps={k:Image.new('RGB',(3072,2048)) for k in ('color','normal','rough')};images={}
+    order=cfg['atlas']['order'];maps={k:Image.new('RGB',(cfg['atlas']['width'],cfg['atlas']['height'])) for k in ('color','normal','rough')};images={}
     for name in sorted(set(order)):
         asset=cfg['materials'][name]['asset'];print('Import',name,asset,flush=True)
         with zipfile.ZipFile(get_zip(asset,cache)) as z: images[name]={k:padded(read_map(z,k)) for k in maps}
     for i,name in enumerate(order):
-        for k,atlas in maps.items():atlas.paste(images[name][k],((i%3)*1024,(i//3)*1024))
+        for k,atlas in maps.items():atlas.paste(images[name][k],((i%4)*1024,(i//4)*1024))
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
         for k,atlas in maps.items():atlas.save(pathlib.Path(tmp)/('atlas-'+k+'.jpg'),quality=92,subsampling=0,optimize=True)
         for name,spec in cfg['surfaces'].items():

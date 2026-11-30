@@ -1,3 +1,4 @@
+import {selectBuildingMaterials} from './world-building-materials.js?v=1.4';
 import {makeProfile} from './world-generation.js?v=1.1';
 import { resolveFacade, inferFacade } from './world-facades.js?v=0.2';
 import earcut from './vendor/earcut.js';
@@ -117,8 +118,8 @@ function rectangleRoof(building) {
 }
 
 export function buildingMesh(buildings, x0, z0, simplified=false) {
-  const positions = [], colors = [], normals = [], uv = [], indices = [], window = [];
-  let rx=0,rz=0,ux=1,uz=0,wallStyle=1;
+  const positions = [], colors = [], normals = [], uv = [], indices = [], window = [], surfaceVariant=[];
+  let rx=0,rz=0,ux=1,uz=0,wallStyle=1,materials={facade:1,roof:0,seed:0};
   const point = (x,z,y) => [x,y,z];
   const triangle = (a,b,c,color, roof, uvA=[0,0], uvB=[0,0], uvC=[0,0]) => {
     const u = b.map((v,i)=>v-a[i]), v = c.map((v,i)=>v-a[i]);
@@ -132,7 +133,7 @@ export function buildingMesh(buildings, x0, z0, simplified=false) {
         const x=p[0]-rx,z=p[2]-rz;
         uv.push((x*ux+z*uz)/2.45,(z*ux-x*uz)/2.40);
       }else uv.push(...tex);
-      window.push(roof?0:wallStyle);
+      window.push(roof?0:wallStyle);surfaceVariant.push(roof?materials.roof:wallStyle===0?-1:materials.facade,materials.seed);
     }
     indices.push(off,off+1,off+2);
   };
@@ -154,6 +155,7 @@ export function buildingMesh(buildings, x0, z0, simplified=false) {
     const paint=style?.color||(b.type===0?HOUSING[palette]:WALLS[b.type]||WALLS[0]);
     const tone=.89+(code%90)/380;
     wallStyle=usesCorrugatedCladding(b)?3:style?.wall??(b.type===0&&palette===5?2:1);
+    materials=selectBuildingMaterials(b,wallStyle,style);
     const roofColor=(style?.roof||(b.type<=1?ROOFS[Math.floor(code/19)%ROOFS.length]:[.33,.32,.29])).map(c=>c*(style?1:tone));
     const wallColor=(style?paint:wallStyle===3?[.67,.68,.69]:paint).map(channel=>channel*(style?1:tone));
     if(b.roofProfile){
@@ -227,7 +229,7 @@ export function buildingMesh(buildings, x0, z0, simplified=false) {
       }
     }
   }
-  return {positions:new Float32Array(positions),colors:new Float32Array(colors),normals:new Float32Array(normals),uv:new Float32Array(uv),window:new Float32Array(window),indices:new Uint32Array(indices)};
+  return {positions:new Float32Array(positions),colors:new Float32Array(colors),normals:new Float32Array(normals),uv:new Float32Array(uv),window:new Float32Array(window),surfaceVariant:new Float32Array(surfaceVariant),indices:new Uint32Array(indices)};
 }
 
 export function buildingChunks(buildings, x0, z0, lod) {

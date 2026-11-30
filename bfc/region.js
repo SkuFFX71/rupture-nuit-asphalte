@@ -3,7 +3,7 @@ import {photographicSurface,applyWorldGroundDetail} from './world-materials.js?v
 import {roadTextures,uniquePanels} from './world-roads.js?v=1.1';
 import { GameGPS } from './gps.js?v=1';
 import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=1.1-world-engine';
-import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=1.3-world-engine';
+import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=1.4-world-engine';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=1.3';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
@@ -191,6 +191,7 @@ function geometry(THREE, data) {
     result.setAttribute('roadDistance',new THREE.BufferAttribute(data.roadDistance,1));
   }
   if (data.window) result.setAttribute('facadeWall', new THREE.BufferAttribute(data.window, 1));
+  if(data.surfaceVariant)result.setAttribute('worldSurfaceData',new THREE.BufferAttribute(data.surfaceVariant,2));
   result.setIndex(new THREE.BufferAttribute(data.indices, 1));
   return result;
 }
@@ -338,7 +339,7 @@ export class Region {
     this.hedgeRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=1.1-world-engine', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=1.4-world-engine', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;

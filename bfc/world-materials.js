@@ -1,35 +1,47 @@
 import {visualQuality} from './world-nature.js?v=1.3';
 // Optional shared PBR atlas; procedural fallback when unavailable.
 export function worldPbr(THREE,fallback){
- const ready={value:0},maps={color:{value:fallback.color},normal:{value:fallback.normal},rough:{value:fallback.rough}};
+ const ready={value:0},layout={value:new THREE.Vector2(3,2)},maps={color:{value:fallback.color},normal:{value:fallback.normal},rough:{value:fallback.rough}};
  const base=new URL('./data/world-materials/',import.meta.url),loader=new THREE.TextureLoader();
  Promise.all(Object.keys(maps).map(name=>new Promise((resolve,reject)=>{
-  loader.load(new URL('atlas-'+name+'.jpg?v=1.2',base).href,t=>{
+  loader.load(new URL('atlas-'+name+'.jpg?v=1.4',base).href,t=>{
    if(visualQuality()==='mobile'&&t.image.width>1536){const c=document.createElement('canvas');c.width=t.image.width/2;c.height=t.image.height/2;c.getContext('2d').drawImage(t.image,0,0,c.width,c.height);t.image=c;}
    t.colorSpace=name==='color'?THREE.SRGBColorSpace:THREE.NoColorSpace;
    t.wrapS=t.wrapT=THREE.ClampToEdgeWrapping;t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;t.anisotropy=1;
    t.generateMipmaps=true;t.flipY=false;t.needsUpdate=true;resolve([name,t]);
   },undefined,reject);
- }))).then(entries=>{for(const [name,t] of entries)maps[name].value=t;ready.value=1;}).catch(()=>{});
- return {ready,maps};
+ }))).then(entries=>{const width=entries[0][1].image.width,height=entries[0][1].image.height;if(entries.some(([,t])=>t.image.width!==width||t.image.height!==height)){for(const [,t] of entries)t.dispose();return;}const ratio=width/height;layout.value.set(ratio<1.42?4:3,ratio<1.42?3:2);for(const [name,t] of entries)maps[name].value=t;ready.value=1;}).catch(()=>{});
+ return {ready,maps,layout};
 }
 export const atlasGLSL=`
-vec2 worldAtlasUV(vec2 uv,float wall) {
+float worldMaterialIndex(float wall) {
  float id=wall<.5?0.0:wall<1.5?1.0:wall<2.5?2.0:wall<4.5?3.0:4.0;
- vec2 cell=vec2(mod(id,3.0),floor(id/3.0));
- return (cell+vec2(.0166)+vec2(fract(uv.x),1.0-fract(uv.y))*.9668)/vec2(3.0,2.0);
+ return worldAtlasLayout.x>3.5&&worldSurface.x>=0.0?worldSurface.x:id;
 }
-vec2 worldMaterialUv(vec2 uv,float wall) {
- return uv*(wall>3.5&&wall<4.5?1.55:wall>4.5?1.15:1.0);
+float worldMetal(float wall){return max(step(2.5,wall)*(1.0-step(3.5,wall)),1.0-step(-1.5,worldSurface.x));}
+vec2 worldAtlasUV(vec2 uv,float id) {
+ vec2 cell=vec2(mod(id,worldAtlasLayout.x),floor(id/worldAtlasLayout.x));
+ return (cell+vec2(.0166)+vec2(fract(uv.x),1.0-fract(uv.y))*.9668)/worldAtlasLayout;
+}
+vec2 worldMaterialUv(vec2 uv,float wall,float id) {
+ vec2 scale=vec2(1.0);
+ if(wall<.5)scale=vec2(.85,.83);
+ if(wall>1.5&&wall<2.5)scale=id>5.5?vec2(2.0,2.1):vec2(2.33,2.06);
+ if(wall>3.5&&wall<4.5)scale=vec2(1.75,1.55);
+ if(wall>4.5)scale=vec2(1.15,1.0);
+ if(id==9.0)scale=vec2(1.5);
+ float seed=worldSurface.y;
+ return uv*scale*(.95+.10*seed)+vec2(seed,fract(seed*7.37));
 }
 vec4 worldAtlasSample(sampler2D tex,vec2 uv,float wall){
- vec2 p=worldMaterialUv(uv,wall);
- vec2 dx=dFdx(p)*vec2(.9668/3.0,-.9668/2.0),dy=dFdy(p)*vec2(.9668/3.0,-.9668/2.0);
- float m=max(length(dx*vec2(3.0,2.0)),length(dy*vec2(3.0,2.0)));
+ float id=worldMaterialIndex(wall);vec2 p=worldMaterialUv(uv,wall,id);
+ vec2 gradScale=vec2(.9668,-.9668)/worldAtlasLayout;
+ vec2 dx=dFdx(p)*gradScale,dy=dFdy(p)*gradScale;
+ float m=max(length(dx*worldAtlasLayout),length(dy*worldAtlasLayout));
  float safe=min(1.0,.012/max(m,.000001));
- return textureGrad(tex,worldAtlasUV(p,wall),dx*safe,dy*safe);
+ return textureGrad(tex,worldAtlasUV(p,id),dx*safe,dy*safe);
 }
-float worldPhoto(float wall) {return worldPbrReady*(1.0-step(2.5,wall)+step(3.5,wall));}
+float worldPhoto(float wall) {return worldPbrReady*(1.0-worldMetal(wall));}
 `;
 
 // Shared photograph-backed texture, with original image or neutral fallback until loaded.
