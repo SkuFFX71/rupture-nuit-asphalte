@@ -2,7 +2,7 @@
   "FileVersion": 3,
   "EngineAssociation": "5.6",
   "Category": "Games",
-  "Description": "Rupture PC Edition - BFC visual pilot",
+  "Description": "Rupture PC Edition - native driving prototype",
   "Plugins": [
     {
       "Name": "PythonScriptPlugin",
@@ -23,6 +23,13 @@
     {
       "Name": "ChaosVehiclesPlugin",
       "Enabled": true
+    }
+  ],
+  "Modules": [
+    {
+      "Name": "RupturePC",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
     }
   ]
 }

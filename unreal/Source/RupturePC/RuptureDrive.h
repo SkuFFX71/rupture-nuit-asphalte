@@ -1,0 +1,95 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/HUD.h"
+#include "RuptureDrive.generated.h"
+class UBoxComponent;
+class UStaticMeshComponent;
+class USkeletalMeshComponent;
+class USpringArmComponent;
+class UCameraComponent;
+class UStaticMesh;
+class USkeletalMesh;
+
+USTRUCT(BlueprintType)
+struct FRupturePath {
+ GENERATED_BODY()
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<FVector> Points;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) float SpeedKmh=40;
+};
+
+UCLASS()
+class RUPTUREPC_API ARuptureTraffic : public AActor {
+ GENERATED_BODY()
+public:
+ ARuptureTraffic();
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<TObjectPtr<UStaticMesh>> CarModels;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<FString> CarNames;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) TObjectPtr<USkeletalMesh> HumanModel;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<FRupturePath> CarPaths;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<FRupturePath> FootPaths;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) int32 TrafficLimit=24;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) int32 PedestrianLimit=8;
+ virtual void BeginPlay() override;
+ virtual void Tick(float Dt) override;
+ UStaticMesh* GetModel(int32 Index) const;
+private:
+ struct FAgent {
+  TWeakObjectPtr<AActor> Actor;
+  int32 Route=0, Segment=0;
+  float Along=0, Speed=0, Wait=0;
+  bool bPedestrian=false;
+ };
+ TArray<FAgent> Agents;
+ void SpawnAgents(bool bFoot);
+ bool Ground(FVector& P,AActor* Ignore) const;
+};
+
+UCLASS()
+class RUPTUREPC_API ARuptureDrivePawn : public APawn {
+ GENERATED_BODY()
+public:
+ ARuptureDrivePawn();
+ virtual void BeginPlay() override;
+ virtual void Tick(float Dt) override;
+ virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
+ float SpeedKmh() const;
+ FString VehicleName() const;
+ bool IsDrifting() const {return bHand;}
+private:
+ UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> Chassis;
+ UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Visual;
+ UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> Arm;
+ UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
+ UPROPERTY() TObjectPtr<ARuptureTraffic> Traffic;
+ float Throttle=0,Reverse=0,Steering=0,LookX=0,LookY=0,Orbit=0,Pitch=-13,SteerAngle=0;
+ bool bHand=false;
+ int32 CarIndex=0;
+ FTransform Respawn;
+ void Gas(float V){Throttle=FMath::Clamp(V,0.f,1.f);}
+ void Brake(float V){Reverse=FMath::Clamp(V,0.f,1.f);}
+ void Steer(float V){Steering=FMath::Clamp(V,-1.f,1.f);}
+ void OrbitX(float V){LookX=V;}
+ void OrbitY(float V){LookY=V;}
+ void HandOn(){bHand=true;}
+ void HandOff(){bHand=false;}
+ void Reset();
+ void NextCar();
+ void Recenter(){Orbit=0;Pitch=-13;}
+ void ApplyModel();
+ void ApplySuspension(float Dt);
+};
+
+UCLASS()
+class RUPTUREPC_API ARuptureHUD : public AHUD {
+ GENERATED_BODY()
+public: virtual void DrawHUD() override;
+};
+
+UCLASS()
+class RUPTUREPC_API ARuptureGameMode : public AGameModeBase {
+ GENERATED_BODY()
+public: ARuptureGameMode();
+};

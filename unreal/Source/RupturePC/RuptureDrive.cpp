@@ -1,0 +1,167 @@
+#include "RuptureDrive.h"
+#include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/InputComponent.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "EngineUtils.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace {
+void FitCar(UStaticMeshComponent* Mesh,UStaticMesh* Asset,float Bottom){
+ if(!Asset)return;
+ Mesh->SetStaticMesh(Asset);Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ const FBox Box=Asset->GetBoundingBox();const FVector Extent=Box.GetSize();
+ // glTF models are normalized nose +Z; Unreal importer typically aligns longest axis to X.
+ const bool bTurn=Extent.Y>Extent.X;
+ const FRotator Rotation(0,bTurn?90:0,0);
+ const double Length=FMath::Max(Extent.X,Extent.Y);
+ if(Length<1)return;
+ const double Scale=FMath::Clamp(445.0/Length,.01,100.0);
+ Mesh->SetRelativeRotation(Rotation);Mesh->SetRelativeScale3D(FVector(Scale));
+ const FVector Center=Rotation.RotateVector(FVector(Box.GetCenter().X,Box.GetCenter().Y,Box.Min.Z)*Scale);
+ Mesh->SetRelativeLocation(FVector(-Center.X,-Center.Y,Bottom-Center.Z));
+}
+bool RoadGround(UWorld* World,FVector& Position,AActor* Ignore){
+ FHitResult Hit;FCollisionQueryParams Params(SCENE_QUERY_STAT(RuptureGround),true,Ignore);
+ FCollisionObjectQueryParams Objects;Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+ const FVector A(Position.X,Position.Y,Position.Z+1200),B(Position.X,Position.Y,Position.Z-25000);
+ if(!World->LineTraceSingleByObjectType(Hit,A,B,Objects,Params)||Hit.ImpactNormal.Z<.55)return false;
+ Position.Z=Hit.ImpactPoint.Z;return true;
+}
+}
+ARuptureDrivePawn::ARuptureDrivePawn(){
+ PrimaryActorTick.bCanEverTick=true;PrimaryActorTick.TickGroup=TG_PrePhysics;
+ Chassis=CreateDefaultSubobject<UBoxComponent>(TEXT("Chassis"));SetRootComponent(Chassis);
+ Chassis->InitBoxExtent(FVector(205,85,29));Chassis->SetCollisionProfileName(TEXT("PhysicsActor"));
+ Chassis->SetSimulatePhysics(true);Chassis->SetMassOverrideInKg(NAME_None,1400,true);
+ Chassis->SetLinearDamping(.08f);Chassis->SetAngularDamping(1.8f);Chassis->SetEnableGravity(true);
+ Visual=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CarVisual"));Visual->SetupAttachment(Chassis);Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ static ConstructorHelpers::FObjectFinder<UStaticMesh> Fallback(TEXT("/Engine/BasicShapes/Cube.Cube"));
+ if(Fallback.Succeeded()){Visual->SetStaticMesh(Fallback.Object);Visual->SetRelativeScale3D(FVector(4.1,1.75,.65));}
+ Arm=CreateDefaultSubobject<USpringArmComponent>(TEXT("Orbit"));Arm->SetupAttachment(Chassis);Arm->SetUsingAbsoluteRotation(true);
+ Arm->TargetArmLength=620;Arm->TargetOffset=FVector(0,0,90);Arm->bDoCollisionTest=true;Arm->bEnableCameraLag=true;Arm->CameraLagSpeed=12;Arm->bEnableCameraRotationLag=true;Arm->CameraRotationLagSpeed=10;
+ Camera=CreateDefaultSubobject<UCameraComponent>(TEXT("ChaseCamera"));Camera->SetupAttachment(Arm,USpringArmComponent::SocketName);Camera->FieldOfView=80;
+}
+void ARuptureDrivePawn::BeginPlay(){
+ Super::BeginPlay();
+ for(TActorIterator<ARuptureTraffic> It(GetWorld());It;++It){Traffic=*It;break;}
+ FVector P=GetActorLocation();if(RoadGround(GetWorld(),P,this)){P.Z+=86;SetActorLocation(P,false,nullptr,ETeleportType::TeleportPhysics);}
+ Respawn=GetActorTransform();Chassis->SetCenterOfMass(FVector(0,0,-12));
+ ApplyModel();Arm->SetWorldRotation(FRotator(Pitch,GetActorRotation().Yaw,0));
+}
+void ARuptureDrivePawn::SetupPlayerInputComponent(UInputComponent* I){
+ Super::SetupPlayerInputComponent(I);
+ I->BindAxis("RuptureGas",this,&ARuptureDrivePawn::Gas);I->BindAxis("RuptureBrake",this,&ARuptureDrivePawn::Brake);I->BindAxis("RuptureSteer",this,&ARuptureDrivePawn::Steer);
+ I->BindAxis("RuptureLookX",this,&ARuptureDrivePawn::OrbitX);I->BindAxis("RuptureLookY",this,&ARuptureDrivePawn::OrbitY);
+ I->BindAction("RuptureHandbrake",IE_Pressed,this,&ARuptureDrivePawn::HandOn);I->BindAction("RuptureHandbrake",IE_Released,this,&ARuptureDrivePawn::HandOff);
+ I->BindAction("RuptureReset",IE_Pressed,this,&ARuptureDrivePawn::Reset);I->BindAction("RuptureNextCar",IE_Pressed,this,&ARuptureDrivePawn::NextCar);I->BindAction("RuptureRecenter",IE_Pressed,this,&ARuptureDrivePawn::Recenter);
+}
+float ARuptureDrivePawn::SpeedKmh()const{return Chassis->GetPhysicsLinearVelocity().Size2D()*.036f;}
+FString ARuptureDrivePawn::VehicleName()const{return Traffic&&Traffic->CarNames.IsValidIndex(CarIndex)?Traffic->CarNames[CarIndex]:TEXT("Prototype");}
+void ARuptureDrivePawn::ApplyModel(){if(Traffic)FitCar(Visual,Traffic->GetModel(CarIndex),-70);}
+void ARuptureDrivePawn::NextCar(){if(Traffic&&Traffic->CarModels.Num()>0&&SpeedKmh()<5){CarIndex=(CarIndex+1)%Traffic->CarModels.Num();ApplyModel();}}
+void ARuptureDrivePawn::Reset(){SetActorTransform(Respawn,false,nullptr,ETeleportType::TeleportPhysics);Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);Recenter();}
+void ARuptureDrivePawn::Tick(float Dt){
+ Super::Tick(Dt);if(Dt<=0||!Chassis->IsSimulatingPhysics())return;
+ ApplySuspension(FMath::Min(Dt,.05f));
+ Orbit=FMath::UnwindDegrees(Orbit+LookX*100*Dt);Pitch=FMath::Clamp(Pitch+LookY*65*Dt,-55.f,5.f);
+ const float Yaw=GetActorRotation().Yaw;Arm->SetWorldRotation(FRotator(Pitch,Yaw+Orbit,0));
+ if(GetActorLocation().Z<-15000)Reset();
+}
+void ARuptureDrivePawn::ApplySuspension(float Dt){
+ const FVector Up=GetActorUpVector(),Fwd=GetActorForwardVector(),Right=GetActorRightVector();
+ const FVector Velocity=Chassis->GetPhysicsLinearVelocity();const double ForwardSpeed=FVector::DotProduct(Velocity,Fwd);
+ const float Speed=FMath::Abs(ForwardSpeed)*.036f;
+ const float MaxSteer=FMath::Lerp(33.f,7.f,FMath::Clamp(Speed/125.f,0.f,1.f));
+ SteerAngle=FMath::FInterpTo(SteerAngle,Steering*MaxSteer,Dt,7.f);
+ const bool Braking=Reverse>.02f&&ForwardSpeed>70;
+ const float Demand=Throttle-(Braking?0:Reverse*.48f);
+ FCollisionQueryParams Params(SCENE_QUERY_STAT(RuptureWheel),true,this);FCollisionObjectQueryParams Objects;Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+ for(int32 I=0;I<4;++I){
+  const bool Front=I<2;const FVector Mount=GetActorTransform().TransformPosition(FVector(Front?137:-137,(I%2)?74:-74,-5));
+  FHitResult Hit;if(!GetWorld()->LineTraceSingleByObjectType(Hit,Mount,Mount-Up*100,Objects,Params))continue;
+  if(Hit.ImpactNormal.Z<.45)continue;
+  const FVector Normal=Hit.ImpactNormal;const FVector PointV=Chassis->GetPhysicsLinearVelocityAtPoint(Mount);
+  const double Spring=FMath::Clamp((84.-Hit.Distance)*21500.-FVector::DotProduct(PointV,Normal)*2100.,0.,950000.);
+  Chassis->AddForceAtLocation(Normal*Spring,Mount);
+  const FVector WheelF=FVector::VectorPlaneProject(Fwd.RotateAngleAxis(Front?SteerAngle:0,Up),Normal).GetSafeNormal();
+  const FVector WheelR=FVector::CrossProduct(Normal,WheelF).GetSafeNormal();
+  const FVector CV=Chassis->GetPhysicsLinearVelocityAtPoint(Hit.ImpactPoint);
+  const double Long=FVector::DotProduct(CV,WheelF),Lat=FVector::DotProduct(CV,WheelR);
+  double Fx=(Front?0:Demand*340000.)*FMath::Clamp(1.-Speed/220.,0.,1.);
+  Fx-=Long*28.;
+  if(Braking||(!Front&&bHand)){const double BrakeLimit=Braking?Reverse*Spring*.98:Spring*.9;Fx-=FMath::Clamp(Long*750.,-BrakeLimit,BrakeLimit);}
+  const double Grip=Spring*((!Front&&bHand)?.32:.98);const double Fy=FMath::Clamp(-Lat*(bHand&&!Front?210.:1000.),-Grip,Grip);
+  FVector Force=WheelF*Fx+WheelR*Fy;Force=Force.GetClampedToMaxSize(Grip);
+  Chassis->AddForceAtLocation(Force,Hit.ImpactPoint);
+ }
+ Chassis->AddForce(-Velocity*Velocity.Size()*.017);
+}
+ARuptureTraffic::ARuptureTraffic(){PrimaryActorTick.bCanEverTick=true;PrimaryActorTick.TickInterval=.05f;SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));}
+UStaticMesh* ARuptureTraffic::GetModel(int32 I)const{return CarModels.IsValidIndex(I)?CarModels[I].Get():nullptr;}
+bool ARuptureTraffic::Ground(FVector& P,AActor* Ignore)const{return RoadGround(GetWorld(),P,Ignore);}
+void ARuptureTraffic::BeginPlay(){Super::BeginPlay();SpawnAgents(false);SpawnAgents(true);}
+void ARuptureTraffic::SpawnAgents(bool bFoot){
+ const auto& Paths=bFoot?FootPaths:CarPaths;const int32 Limit=FMath::Min(bFoot?PedestrianLimit:TrafficLimit,Paths.Num());
+ if((bFoot&&!HumanModel)||(!bFoot&&CarModels.IsEmpty()))return;
+ for(int32 I=0;I<Limit;++I){
+  const FRupturePath& Path=Paths[I];if(Path.Points.Num()<2)continue;
+  FVector P=Path.Points[0];if(!Ground(P,nullptr))continue;P.Z+=bFoot?0:70;
+  const FRotator Rot=(Path.Points[1]-Path.Points[0]).Rotation();
+  FActorSpawnParameters Params;Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+  AActor* A=GetWorld()->SpawnActor<AActor>(AActor::StaticClass(),P,FRotator(0,Rot.Yaw,0),Params);if(!A)continue;
+  UBoxComponent* Root=NewObject<UBoxComponent>(A);A->SetRootComponent(Root);Root->InitBoxExtent(bFoot?FVector(20,20,80):FVector(202,85,28));Root->SetMobility(EComponentMobility::Movable);Root->SetCollisionProfileName(bFoot?TEXT("NoCollision"):TEXT("BlockAllDynamic"));Root->RegisterComponent();
+  A->SetActorLocationAndRotation(P,FRotator(0,Rot.Yaw,0));
+  if(bFoot){
+   USkeletalMeshComponent* Human=NewObject<USkeletalMeshComponent>(A);Human->SetupAttachment(Root);Human->SetSkeletalMesh(HumanModel);Human->SetCollisionEnabled(ECollisionEnabled::NoCollision);Human->RegisterComponent();
+  }else{
+   UStaticMeshComponent* Car=NewObject<UStaticMeshComponent>(A);Car->SetupAttachment(Root);Car->RegisterComponent();
+   FitCar(Car,GetModel(I%CarModels.Num()),-70);
+  }
+  FAgent Agent;Agent.Actor=A;Agent.Route=I;Agent.bPedestrian=bFoot;Agents.Add(Agent);
+ }
+}
+void ARuptureTraffic::Tick(float Dt){
+ Super::Tick(Dt);Dt=FMath::Min(Dt,.12f);
+ for(FAgent& A:Agents){
+  AActor* Actor=A.Actor.Get();if(!Actor)continue;const auto& Paths=A.bPedestrian?FootPaths:CarPaths;
+  if(!Paths.IsValidIndex(A.Route))continue;const auto& Route=Paths[A.Route];const auto& Points=Route.Points;
+  if(A.Segment+1>=Points.Num()){Actor->Destroy();continue;}
+  const FVector Start=Points[A.Segment],End=Points[A.Segment+1],Delta=End-Start;
+  const double Length=Delta.Size2D();if(Length<1){A.Segment++;A.Along=0;continue;}
+  const FVector Dir=Delta.GetSafeNormal2D();double Target=A.bPedestrian?135.:Route.SpeedKmh/0.036;
+  // Brake before obstacles, including the player's physical chassis and other traffic.
+  if(!A.bPedestrian){
+   FHitResult Obstacle;FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureTraffic),false,Actor);
+   const FVector Pos=Actor->GetActorLocation(),Ahead=Pos+Dir*FMath::Max(330.,A.Speed*1.25);
+   if(GetWorld()->SweepSingleByChannel(Obstacle,Pos,Ahead,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(55),Q))Target=0;
+  }
+  A.Speed=FMath::FInterpConstantTo(A.Speed,float(Target),Dt,Target<A.Speed?650.f:220.f);
+  const float Next=FMath::Min(float(Length),A.Along+A.Speed*Dt);
+  FVector P=FMath::Lerp(Start,End,Next/Length);if(!Ground(P,Actor)){A.Speed=0;continue;}
+  P.Z+=A.bPedestrian?0:70;FHitResult Hit;
+  const FRotator Want(0,Dir.Rotation().Yaw,0);
+  Actor->SetActorLocationAndRotation(P,FMath::RInterpTo(Actor->GetActorRotation(),Want,Dt,7),!A.bPedestrian,&Hit);
+  if(Hit.bBlockingHit){A.Speed=0;continue;}
+  A.Along=Next;
+  if(A.Along>=Length-.1){A.Segment++;A.Along=0;}
+ }
+ Agents.RemoveAll([](const FAgent& A){return !A.Actor.IsValid();});
+ // Keep a finite population; do not teleport cars back through the player.
+}
+ARuptureGameMode::ARuptureGameMode(){DefaultPawnClass=ARuptureDrivePawn::StaticClass();HUDClass=ARuptureHUD::StaticClass();}
+void ARuptureHUD::DrawHUD(){
+ Super::DrawHUD();if(!Canvas||!GEngine)return;
+ APlayerController* PC=GetOwningPlayerController();const ARuptureDrivePawn* Car=PC?Cast<ARuptureDrivePawn>(PC->GetPawn()):nullptr;
+ if(!Car)return;
+ DrawText(FString::Printf(TEXT("%s   %d km/h%s"),*Car->VehicleName(),FMath::RoundToInt(Car->SpeedKmh()),Car->IsDrifting()?TEXT("   DRIFT"):TEXT("")),FLinearColor::White,30,30,GEngine->GetLargeFont(),1);
+ DrawText(TEXT("Z/W: gaz | S: frein/recul | Q/A,D: volant | Espace: frein a main | F: voiture a l'arret | R: reset | C: camera"),FLinearColor::White,30,Canvas->ClipY-50,GEngine->GetSmallFont(),1);
+}
