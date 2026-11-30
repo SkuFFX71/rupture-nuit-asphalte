@@ -19,6 +19,7 @@ struct FRupturePath {
  GENERATED_BODY()
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<FVector> Points;
  UPROPERTY(EditAnywhere,BlueprintReadWrite) float SpeedKmh=40;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) FString RouteId;
 };
 
 UCLASS()
@@ -41,7 +42,8 @@ public:
 private:
  struct FAgent {
   TWeakObjectPtr<AActor> Actor;
-  int32 Route=0, Segment=0;
+  FRupturePath Path;
+  int32 Segment=0;
   float Along=0, Speed=0, Wait=0, WalkPhase=0;
   bool bPedestrian=false;
  };

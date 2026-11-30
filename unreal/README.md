@@ -31,3 +31,5 @@ Correctif lanceur : l'éditeur reste ouvert à la fin de l'import Python. Une ca
 
 ## R0.5 — ecran de chargement reel
 Le HUD affiche une page de chargement avant la conduite. Le châssis reste sans simulation ni gravité jusqu'à ce que l'index régional, les secteurs proches, le modèle automobile et une collision de sol soient disponibles. La progression suit les secteurs effectivement publiés ; une stabilisation de collision de 0,5 s est requise. Une erreur de données ou un chargement incomplet prolongé est signalé, sans faire tomber le véhicule dans le vide. R relance la vérification. Cela ne remplace pas un test UE ni une compilation du jeu.
+
+R0.5.1 : génération des trajets locaux par secteur sur le réseau carrossable et les chemins existants ; les agents sont limités en nombre autour du joueur et renouvelés lors des déplacements. Les itinéraires restent locaux, sans navigation interrégionale ni feux/priorités complets. La circulation dynamique attend la fin de l'écran de chargement.

@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Async/Future.h"
+#include "RuptureDrive.h"
 #include "RuptureRegion.generated.h"
 
 class UMaterialInterface;
@@ -27,6 +28,7 @@ public:
  bool IsIndexReady() const { return bIndexReady; }
  bool IsIndexFailed() const { return bIndexFailed; }
  bool IsAreaReady(const FVector& Position) const;
+ void GetNearbyTrafficPaths(const FVector& Position,bool bFoot,TArray<FRupturePath>& Out);
  float LoadingProgress() const;
  FString LoadingStatus() const;
  virtual void BeginPlay() override;
@@ -40,6 +42,8 @@ private:
  FString DataDirectory;
  bool bIndexReady=false,bIndexFailed=false;
  bool bRefreshStarted=false;
+ struct FLocalRoutes {TArray<FRupturePath> Cars,Feet;};
+ TMap<FIntPoint,FLocalRoutes> TrafficCache;
  FIntPoint CurrentKey=FIntPoint::ZeroValue;
  FIntPoint PositionKey(const FVector& P) const;
  bool HasGroundCollision(const FVector& Position) const;

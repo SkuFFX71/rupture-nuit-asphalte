@@ -198,6 +198,46 @@ FString ARuptureRegion::LoadingStatus()const{
  if(Count<Desired.Num())return FString::Printf(TEXT("Relief, routes et batiments : %d / %d secteurs"),Count,Desired.Num());
  return TEXT("Verification des collisions du terrain");
 }
+void ARuptureRegion::GetNearbyTrafficPaths(const FVector& Position,bool bFoot,TArray<FRupturePath>& Out){
+ if(!bIndexReady)return;
+ const FIntPoint Center=PositionKey(Position);
+ TSet<FIntPoint> Keep;
+ for(int32 DY=-1;DY<=1;++DY)for(int32 DX=-1;DX<=1;++DX){
+  FIntPoint K(Center.X+DX,Center.Y+DY);if(!Available.Contains(K))continue;
+  if(!IsDetailed(K)&&!Loaded.Contains(K))continue;
+  Keep.Add(K);
+  if(!TrafficCache.Contains(K)){
+   FLocalRoutes Local;FString Json;
+   if(FFileHelper::LoadFileToString(Json,*(DataDirectory/FString::Printf(TEXT("%d_%d.routes.json"),K.X,K.Y)))){
+    TSharedPtr<FJsonObject> Root;auto Reader=TJsonReaderFactory<>::Create(Json);
+    if(FJsonSerializer::Deserialize(Reader,Root)&&Root.IsValid()){
+     auto Read=[&](const TCHAR* Name,TArray<FRupturePath>& Paths){
+      const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;if(!Root->TryGetArrayField(Name,Rows)||!Rows)return;
+      int32 Index=0;
+      for(const auto& Row:*Rows){
+       const auto O=Row->AsObject();if(!O.IsValid())continue;
+       FRupturePath Path;Path.SpeedKmh=O->GetNumberField(TEXT("speed"));
+       Path.RouteId=FString::Printf(TEXT("%d_%d_%s_%d"),K.X,K.Y,Name,Index++);
+       const TArray<TSharedPtr<FJsonValue>>* Points=nullptr;if(!O->TryGetArrayField(TEXT("points"),Points)||!Points)continue;
+       for(const auto& Value:*Points){
+        const auto& P=Value->AsArray();if(P.Num()!=2)continue;
+        Path.Points.Add(ChunkPosition(K)+(EastDirection*P[0]->AsNumber()+NorthDirection*P[1]->AsNumber())*100.);
+       }
+       if(Path.Points.Num()>=2)Paths.Add(MoveTemp(Path));
+      }
+     };
+     Read(TEXT("cars"),Local.Cars);Read(TEXT("feet"),Local.Feet);
+    }
+   }
+   TrafficCache.Add(K,MoveTemp(Local));
+  }
+  const FLocalRoutes& Local=TrafficCache.FindChecked(K);
+  for(const FRupturePath& P:bFoot?Local.Feet:Local.Cars){
+   if(P.Points.Num()>1&&FVector::Dist2D(P.Points[0],Position)<160000)Out.Add(P);
+  }
+ }
+ for(auto It=TrafficCache.CreateIterator();It;++It)if(!Keep.Contains(It.Key()))It.RemoveCurrent();
+}
 bool ARuptureRegion::IsDetailed(FIntPoint K)const{return DetailedTiles.Contains(FIntPoint(FMath::FloorToInt(K.X/2.),FMath::FloorToInt(K.Y/2.)));}
 FVector ARuptureRegion::ChunkPosition(FIntPoint K)const{return (EastDirection*(K.X*Chunk-OriginMetres.X)+NorthDirection*(K.Y*Chunk-OriginMetres.Y))*100.;}
 void ARuptureRegion::Refresh(const FVector& Player){

@@ -162,14 +162,25 @@ UStaticMesh* ARuptureTraffic::GetModel(int32 I)const{return CarModels.IsValidInd
 bool ARuptureTraffic::Ground(FVector& P,AActor* Ignore)const{return RoadGround(GetWorld(),P,Ignore);}
 void ARuptureTraffic::BeginPlay(){Super::BeginPlay();SpawnAgents(false);SpawnAgents(true);}
 void ARuptureTraffic::SpawnAgents(bool bFoot){
- const auto& Paths=bFoot?FootPaths:CarPaths;const int32 Limit=FMath::Min(bFoot?PedestrianLimit:TrafficLimit,Paths.Num());
  if((bFoot&&!HumanModel)||(!bFoot&&CarModels.IsEmpty()))return;
- for(int32 I=0;I<Limit;++I){
-  if(Agents.ContainsByPredicate([I,bFoot](const FAgent& A){return A.Actor.IsValid()&&A.Route==I&&A.bPedestrian==bFoot;}))continue;
-  const FRupturePath& Path=Paths[I];if(Path.Points.Num()<2)continue;
+ APlayerController* PC=GetWorld()->GetFirstPlayerController();
+ ARuptureDrivePawn* Player=PC?Cast<ARuptureDrivePawn>(PC->GetPawn()):nullptr;
+ if(!Player||Player->IsLoading())return;
+ const FVector Position=Player->GetActorLocation();
+ TArray<FRupturePath> Paths=bFoot?FootPaths:CarPaths;
+ for(int32 I=0;I<Paths.Num();++I)if(Paths[I].RouteId.IsEmpty())Paths[I].RouteId=FString::Printf(TEXT("pilot_%d_%d"),bFoot?1:0,I);
+ for(TActorIterator<ARuptureRegion> It(GetWorld());It;++It){It->GetNearbyTrafficPaths(Position,bFoot,Paths);break;}
+ Paths.RemoveAll([](const FRupturePath& P){return P.Points.Num()<2;});
+ Paths.Sort([&](const FRupturePath& A,const FRupturePath& B){return FVector::DistSquared2D(A.Points[0],Position)<FVector::DistSquared2D(B.Points[0],Position);});
+ const int32 Limit=bFoot?PedestrianLimit:TrafficLimit;
+ int32 Count=0;for(const FAgent& A:Agents)if(A.Actor.IsValid()&&A.bPedestrian==bFoot)++Count;
+ for(int32 I=0;I<Paths.Num()&&Count<Limit;++I){
+  const FRupturePath& Path=Paths[I];
+  if(FVector::Dist2D(Path.Points[0],Position)>120000)continue;
+  if(Agents.ContainsByPredicate([&Path,bFoot](const FAgent& A){return A.Actor.IsValid()&&A.Path.RouteId==Path.RouteId&&A.bPedestrian==bFoot;}))continue;
   FVector P=Path.Points[0];if(!Ground(P,nullptr))continue;P.Z+=bFoot?0:70;
   const FRotator Rot=(Path.Points[1]-Path.Points[0]).Rotation();
-  APlayerController* PC=GetWorld()->GetFirstPlayerController();if(PC&&PC->GetPawn()&&FVector::Dist2D(P,PC->GetPawn()->GetActorLocation())<4500)continue;
+  if(FVector::Dist2D(P,Position)<4500)continue;
   if(Agents.ContainsByPredicate([&P](const FAgent& A){return A.Actor.IsValid()&&FVector::Dist2D(P,A.Actor->GetActorLocation())<650;}))continue;
   FActorSpawnParameters Params;Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
   AActor* A=GetWorld()->SpawnActor<AActor>(AActor::StaticClass(),P,FRotator(0,Rot.Yaw,0),Params);if(!A)continue;
@@ -181,14 +192,16 @@ void ARuptureTraffic::SpawnAgents(bool bFoot){
    UStaticMeshComponent* Car=NewObject<UStaticMeshComponent>(A);Car->SetupAttachment(Root);A->AddInstanceComponent(Car);Car->RegisterComponent();
    FitCar(Car,GetModel(I%CarModels.Num()),-70,ModelYawOffset);
   }
-  FAgent Agent;Agent.Actor=A;Agent.Route=I;Agent.bPedestrian=bFoot;Agents.Add(Agent);
+  FAgent Agent;Agent.Actor=A;Agent.Path=Path;Agent.bPedestrian=bFoot;Agents.Add(MoveTemp(Agent));++Count;
  }
 }
 void ARuptureTraffic::Tick(float Dt){
  Super::Tick(Dt);Dt=FMath::Min(Dt,.12f);
  for(FAgent& A:Agents){
-  AActor* Actor=A.Actor.Get();if(!Actor)continue;const auto& Paths=A.bPedestrian?FootPaths:CarPaths;
-  if(!Paths.IsValidIndex(A.Route))continue;const auto& Route=Paths[A.Route];const auto& Points=Route.Points;
+  AActor* Actor=A.Actor.Get();if(!Actor)continue;
+  APlayerController* PC=GetWorld()->GetFirstPlayerController();APawn* Pawn=PC?PC->GetPawn():nullptr;
+  if(Pawn&&FVector::Dist2D(Actor->GetActorLocation(),Pawn->GetActorLocation())>180000){Actor->Destroy();continue;}
+  const auto& Route=A.Path;const auto& Points=Route.Points;
   if(A.Segment+1>=Points.Num()){Actor->Destroy();continue;}
   const FVector Start=Points[A.Segment],End=Points[A.Segment+1],Delta=End-Start;
   const double Length=Delta.Size2D();if(Length<1){A.Segment++;A.Along=0;continue;}
@@ -228,7 +241,7 @@ void ARuptureTraffic::Tick(float Dt){
   if(A.Along>=Length-.1){A.Segment++;A.Along=0;}
  }
  Agents.RemoveAll([](const FAgent& A){return !A.Actor.IsValid();});
- PopulationClock+=Dt;if(PopulationClock>12){PopulationClock=0;SpawnAgents(false);SpawnAgents(true);}
+ PopulationClock+=Dt;if(PopulationClock>4){PopulationClock=0;SpawnAgents(false);SpawnAgents(true);}
  // Replenish completed routes away from the player; never teleport an active car.
 }
 ARuptureGameMode::ARuptureGameMode(){DefaultPawnClass=ARuptureDrivePawn::StaticClass();HUDClass=ARuptureHUD::StaticClass();}

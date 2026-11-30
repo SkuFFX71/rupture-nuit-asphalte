@@ -4,6 +4,7 @@ on:
     paths:
       - 'unreal/Tools/pack-region-runtime.mjs'
       - 'unreal/Tools/verify-region-runtime.py'
+      - 'unreal/Tools/build-region-traffic.py'
       - '.github/workflows/unreal-region-runtime.yml'
   workflow_dispatch:
 jobs:
@@ -19,6 +20,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: node --experimental-default-type=module unreal/Tools/pack-region-runtime.mjs --out /tmp/region
+      - run: python unreal/Tools/build-region-traffic.py /tmp/region
       - run: python unreal/Tools/verify-region-runtime.py /tmp/region
       - uses: actions/upload-artifact@v4
         with:
