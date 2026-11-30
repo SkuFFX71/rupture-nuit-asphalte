@@ -1,5 +1,5 @@
 import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.21';
-import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=0.5.19-cladding1';
+import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=0.5.19-sgb1';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.21';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
@@ -8,10 +8,11 @@ import { renderedHeight, zebraMesh } from './roadkit-layout.js?v=0.5.15-rc1';
 import { RoadKitModels } from './roadkit-models.js?v=0.5.17-boullerand';
 import { bridgeOffset } from './bridge-decks.js?v=0.5.15-bridge';
 import { RegionHedges } from './hedges.js?v=0.5.18-region';
-import { Landmarks, LandmarkSigns, LANDMARK_TYPES } from './landmarks.js?v=2';
+import { Landmarks, LandmarkSigns, LANDMARK_TYPES } from './landmarks.js?v=3';
 import { applyGardenGround } from './garden-ground.js?v=2';
 import { addCarrefour, carrefourPaved } from './carrefour-site.js?v=2';
 import { addCivic, civicPaved, CIVIC_PLACES } from './abergement-centre.js?v=1';
+import { addSgb, sgbPaved } from './saint-germain-site.js?v=1';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
@@ -230,7 +231,7 @@ export class Region {
       return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
     }).then(data=>{
       if(data.version!==1)throw Error('Format de catalogue inconnu.');
-      return region.landmarks=new Landmarks([...data.places,...CIVIC_PLACES]);
+      return region.landmarks=new Landmarks([...data.places.map(p=>p[0]==='n1270431356'?[...p.slice(0,4),'Mr.Bricolage Relais',...p.slice(5)]:p),...CIVIC_PLACES]);
     }).catch(error=>{console.warn(error.message);return null;});
     return region;
   }
@@ -254,7 +255,7 @@ export class Region {
     this.hedgeRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.19-cladding1', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.19-sgb1', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -459,7 +460,8 @@ export class Region {
     if(tile.lod<=2){const sidewalk=sidewalkLayer(THREE,tile,this.config);if(sidewalk){scene.add(sidewalk);tile.meshes.push(sidewalk);}}
     addCarrefour(this,tile,this.siteAsphaltTexture);
     addCivic(this,tile,this.siteAsphaltTexture);
-    if(tile.carrefourBlocks?.length||tile.civicBlocks?.length)this.refreshRoadsideIndex(tile);
+    addSgb(this,tile,this.siteAsphaltTexture);
+    if(tile.carrefourBlocks?.length||tile.civicBlocks?.length||tile.sgbBlocks?.length)this.refreshRoadsideIndex(tile);
     tile.terrain = tile.road = tile.buildingParts = tile.water = null;
     if(tile.bridges)tile.bridges.asphalt=tile.bridges.frame=tile.bridges.faces=null;
   }
@@ -541,7 +543,7 @@ export class Region {
   }
 
   refreshRoadsideIndex(tile) {
-    tile.roadsideIndex=indexRoadside([...(tile.roadsideBlocks||[]),...(tile.roadKitBlocks||[]),...(tile.modelBlocks||[]),...(tile.carrefourBlocks||[]),...(tile.civicBlocks||[])],tile.originX,tile.originZ);
+    tile.roadsideIndex=indexRoadside([...(tile.roadsideBlocks||[]),...(tile.roadKitBlocks||[]),...(tile.modelBlocks||[]),...(tile.carrefourBlocks||[]),...(tile.civicBlocks||[]),...(tile.sgbBlocks||[])],tile.originX,tile.originZ);
     this.sceneryRevision++;
   }
 
@@ -675,7 +677,7 @@ export class Region {
       match = {gap,point:{x:px,z:pz},yaw:Math.atan2(dx,dz),surface:STATES[(meta>>>16)&255]||'asphalt',
         kind,width:roadWidth(meta),deck:tile.deckIndex?.get(index),factor};
     });
-    if(!drivable&&match.gap>0&&(carrefourPaved(x,z)||civicPaved(x,z)))return {...match,gap:-.05,surface:'asphalt'};
+    if(!drivable&&match.gap>0&&(carrefourPaved(x,z)||civicPaved(x,z)||sgbPaved(x,z)))return {...match,gap:-.05,surface:'asphalt'};
     return match;
   }
 
