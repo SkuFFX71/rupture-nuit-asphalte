@@ -1,5 +1,5 @@
 """UE 5.6 editor only: generate the visual pilot map, never overwrite an existing level."""
-import json, os, pathlib, re, math, shutil, tempfile, traceback, unreal
+import json, os, pathlib, re, math, shutil, tempfile, traceback, datetime, unreal
 if os.environ.get('RUPTURE_HEADLESS')!='1':unreal.EditorPythonScripting.set_keep_python_script_alive(True)
 folder=pathlib.Path(os.environ.get('RUPTURE_EXPORT',str(pathlib.Path(unreal.Paths.project_dir())/'Generated'/'Pilot'))).resolve()
 statefile=folder/'unreal-import-state.json'
@@ -34,12 +34,19 @@ def main():
     base='/Game/Rupture/'+sector;level=base+'/Maps/'+('L_Abergement_Region' if sector=='Pilot' else sector+'_Region')
     if unreal.EditorAssetLibrary.does_asset_exist(level):
         marker=folder/'drive-import-complete.txt'
-        if not marker.is_file() or marker.read_text(encoding='utf-8').strip()!=level:
-            raise RuntimeError('Existing level may be incomplete. Rename it in Content Browser before importing again. No assets deleted.')
-        if not levels.load_level(level):raise RuntimeError('Existing level could not be opened')
-        unreal.log('Existing sector opened: '+level)
-        write_state('complete','Carte existante verifiee',level=level)
-        return
+        if marker.is_file() and marker.read_text(encoding='utf-8').strip()==level:
+            if not levels.load_level(level):raise RuntimeError('Existing level could not be opened')
+            existing=actors.get_all_level_actors()
+            if any(isinstance(a,unreal.RuptureRegion) for a in existing) and any(isinstance(a,unreal.RuptureTraffic) for a in existing) and any(isinstance(a,unreal.PlayerStart) for a in existing) and sum(isinstance(a,unreal.StaticMeshActor) for a in existing)>=len(m['assets']):
+                unreal.log('Existing sector opened: '+level)
+                write_state('complete','Carte existante verifiee',level=level)
+                return
+        # Preserve the failed generated map. Never delete or overwrite a user asset.
+        backup=level+'_Incomplete_'+datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+        if not unreal.EditorAssetLibrary.rename_asset(level,backup):
+            raise RuntimeError('Unable to preserve incomplete map at '+backup)
+        if marker.exists():marker.unlink()
+        unreal.log_warning('Previous incomplete level preserved: '+backup)
 
     for spec in m['assets']:
         if not (folder/spec['file']).is_file():raise RuntimeError('Missing mesh '+spec['file'])
@@ -58,6 +65,10 @@ def main():
             write_state('importing',message,step=completed,total=total)
         unreal.EditorAssetLibrary.make_directory(base+'/Maps')
         if not levels.new_level(level):raise RuntimeError('Could not create level')
+        # Default level templates may include a floor and lights unrelated to the geographic world.
+        for default_actor in actors.get_all_level_actors():
+            if isinstance(default_actor,(unreal.StaticMeshActor,unreal.DirectionalLight,unreal.SkyLight,unreal.SkyAtmosphere,unreal.ExponentialHeightFog,unreal.VolumetricCloud,unreal.PlayerStart)):
+                actors.destroy_actor(default_actor)
         report={'level':level,'imported':[],'vehicles':[],'warnings':[]}
         axis_mapping=None
         region_materials={}
@@ -179,7 +190,9 @@ def main():
             mat=next((region_materials[k] for k in choices if k in region_materials),None)
             if mat:region.set_editor_property(prop,mat)
             else:report['warnings'].append('Regional material absent '+prop)
-        height=m.get('spawn',[0,30,0])[1]*100
+        spawn_height=m.get('spawn',[0,30,0])[1]
+        if not isinstance(spawn_height,(int,float)) or not math.isfinite(spawn_height):spawn_height=30
+        height=spawn_height*100
         p=convert(*routes['spawn'],height/100+1)
         f=convert(*routes['heading'])
         yaw=math.degrees(math.atan2(f.y,f.x))

@@ -28,6 +28,8 @@ public:
  bool IsIndexReady() const { return bIndexReady; }
  bool IsIndexFailed() const { return bIndexFailed; }
  bool IsAreaReady(const FVector& Position) const;
+ bool IsPositionStreamed(const FVector& Position) const;
+ void RetryFailedSectors();
  void GetNearbyTrafficPaths(const FVector& Position,bool bFoot,TArray<FRupturePath>& Out);
  float LoadingProgress() const;
  FString LoadingStatus() const;

@@ -16,6 +16,12 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "EngineUtils.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace {
@@ -58,6 +64,7 @@ void ARuptureDrivePawn::BeginPlay(){
  for(TActorIterator<ARuptureTraffic> It(GetWorld());It;++It){Traffic=*It;break;}
  for(TActorIterator<ARuptureRegion> It(GetWorld());It;++It){Region=*It;break;}
  SpawnAnchor=GetActorLocation();Respawn=GetActorTransform();
+ bSmokeTest=FParse::Param(FCommandLine::Get(),TEXT("RuptureSmokeTest"));SmokeStart=FPlatformTime::Seconds();
  // No falling, accelerating or entering an unfinished map during initial streaming.
  Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);
  Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
@@ -77,7 +84,7 @@ float ARuptureDrivePawn::SpeedKmh()const{return Chassis->GetPhysicsLinearVelocit
 FString ARuptureDrivePawn::VehicleName()const{return Traffic&&Traffic->CarNames.IsValidIndex(CarIndex)?Traffic->CarNames[CarIndex]:TEXT("Prototype");}
 void ARuptureDrivePawn::ApplyModel(){if(Traffic)FitCar(Visual,Traffic->GetModel(CarIndex),-70,Traffic->ModelYawOffset);}
 void ARuptureDrivePawn::NextCar(){if(Traffic&&Traffic->CarModels.Num()>0&&SpeedKmh()<5){CarIndex=(CarIndex+1)%Traffic->CarModels.Num();ApplyModel();}}
-void ARuptureDrivePawn::Reset(){Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);SetActorTransform(Respawn,false,nullptr,ETeleportType::TeleportPhysics);SpawnAnchor=GetActorLocation();bDriveReady=false;bLoadingError=false;LoadingSeconds=GroundStableSeconds=0;Recenter();}
+void ARuptureDrivePawn::Reset(){Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);SetActorTransform(Respawn,false,nullptr,ETeleportType::TeleportPhysics);SpawnAnchor=GetActorLocation();bDriveReady=false;bLoadingError=false;bStreamGuard=false;LoadingSeconds=GroundStableSeconds=0;if(Region)Region->RetryFailedSectors();Recenter();}
 float ARuptureDrivePawn::LoadingProgress()const{
  if(bDriveReady)return 1.f;
  if(!Region)return .08f;
@@ -102,7 +109,7 @@ void ARuptureDrivePawn::CheckStartup(float Dt){
    Ground.Z+=86;SetActorLocation(Ground,false,nullptr,ETeleportType::TeleportPhysics);
    Chassis->SetSimulatePhysics(true);Chassis->SetEnableGravity(true);Chassis->SetCenterOfMass(FVector(0,0,-12));
    Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
-   Respawn=GetActorTransform();bDriveReady=true;bLoadingError=false;
+   Respawn=GetActorTransform();LastSafeTransform=Respawn;bHasSafeTransform=true;bDriveReady=true;bLoadingError=false;
    UE_LOG(LogTemp,Display,TEXT("Rupture: startup ready; terrain collision and vehicle validated"));
   }
  }else GroundStableSeconds=0;
@@ -111,14 +118,51 @@ void ARuptureDrivePawn::CheckStartup(float Dt){
   bLoadingError=true;
  }
 }
+void ARuptureDrivePawn::FinishSmoke(bool Passed,const FString& Reason){
+ if(bSmokeFinished)return;bSmokeFinished=true;
+ const FString Result=FString::Printf(TEXT("RUPTURE_SMOKE_%s %s speed=%.2f distance_cm=%.2f"),Passed?TEXT("PASS"):TEXT("FAIL"),*Reason,SmokeMaxSpeed,FVector::Dist2D(GetActorLocation(),SmokeOrigin));
+ UE_LOG(LogTemp,Display,TEXT("%s"),*Result);
+ FString ReportPath=FPaths::ProjectSavedDir()/TEXT("RuptureSmokeResult.txt");
+ FParse::Value(FCommandLine::Get(),TEXT("RuptureSmokeReport="),ReportPath);
+ FFileHelper::SaveStringToFile(Result,*ReportPath);
+ FPlatformMisc::RequestExitWithStatus(false,Passed?0:1);
+}
+void ARuptureDrivePawn::SmokeTick(){
+ if(!bSmokeTest||bSmokeFinished)return;
+ const double Now=FPlatformTime::Seconds();
+ if(Now-SmokeStart>240){FinishSmoke(false,TEXT("timeout"));return;}
+ if(!bDriveReady){if(bLoadingError)FinishSmoke(false,TEXT("startup failed"));return;}
+ if(SmokeDriveStart==0){SmokeDriveStart=Now;SmokeOrigin=GetActorLocation();}
+ const double Elapsed=Now-SmokeDriveStart;
+ Throttle=Elapsed<4.0?.65f:0.f;Reverse=Elapsed>=4.0?1.f:0.f;Steering=0;bHand=false;
+ SmokeMaxSpeed=FMath::Max(SmokeMaxSpeed,SpeedKmh());
+ if(Elapsed>=7.0){
+  const bool Passed=SmokeMaxSpeed>8.f&&FVector::Dist2D(GetActorLocation(),SmokeOrigin)>400.&&SpeedKmh()<SmokeMaxSpeed&&GetActorUpVector().Z>.4;
+  FinishSmoke(Passed,Passed?TEXT("startup, acceleration and braking"):TEXT("vehicle motion validation failed"));
+ }
+}
 void ARuptureDrivePawn::Tick(float Dt){
  Super::Tick(Dt);if(Dt<=0)return;
- if(!bDriveReady){CheckStartup(Dt);return;}
+ if(!bDriveReady){CheckStartup(Dt);SmokeTick();return;}
  if(!Chassis->IsSimulatingPhysics())return;
- ApplySuspension(FMath::Min(Dt,.05f));
+ SmokeTick();
+ const FVector Velocity=Chassis->GetPhysicsLinearVelocity();
+ const FVector Predicted=GetActorLocation()+Velocity.GetSafeNormal2D()*FMath::Max(350.,Velocity.Size2D()*2.0);
+ // A missing next sector is a temporary road closure, not an invitation to fall into the void.
+ bStreamGuard=Region&&Velocity.Size2D()>60.&&!Region->IsPositionStreamed(Predicted);
+ if(bStreamGuard){
+  Chassis->AddForce(-Velocity*1400.*3.0);
+ }else ApplySuspension(FMath::Min(Dt,.05f));
+ SafeClock+=Dt;
+ if(SafeClock>.5f){
+  SafeClock=0;FVector P=GetActorLocation();
+  if(Region&&Region->IsPositionStreamed(P)&&GetActorUpVector().Z>.65&&RoadGround(GetWorld(),P,this)&&FMath::Abs(GetActorLocation().Z-P.Z)<220.){
+   LastSafeTransform=GetActorTransform();bHasSafeTransform=true;
+  }
+ }
  Orbit=FMath::UnwindDegrees(Orbit+LookX*100*Dt);Pitch=FMath::Clamp(Pitch+LookY*65*Dt,-55.f,5.f);
  const float Yaw=GetActorRotation().Yaw;Arm->SetWorldRotation(FRotator(Pitch,Yaw+Orbit,0));
- if(GetActorLocation().Z<-15000)Reset();
+ if(bHasSafeTransform&&GetActorLocation().Z<LastSafeTransform.GetLocation().Z-2500){Respawn=LastSafeTransform;Reset();}
 }
 void ARuptureDrivePawn::ApplySuspension(float Dt){
  const FVector Up=GetActorUpVector(),Fwd=GetActorForwardVector(),Right=GetActorRightVector();
@@ -263,5 +307,6 @@ void ARuptureHUD::DrawHUD(){
   return;
  }
  DrawText(FString::Printf(TEXT("%s   %d km/h%s"),*Car->VehicleName(),FMath::RoundToInt(Car->SpeedKmh()),Car->IsDrifting()?TEXT("   DRIFT"):TEXT("")),FLinearColor::White,30,30,GEngine->GetLargeFont(),1);
+ if(Car->IsStreamGuardActive())DrawText(TEXT("Chargement du secteur suivant - ralentissement de securite"),FLinearColor(1,.75f,.2f,1),30,80,GEngine->GetSmallFont(),1);
  DrawText(TEXT("Z/W: gaz | S: frein/recul | Q/A,D: volant | Espace: frein a main | F: voiture a l'arret | R: reset | C: camera"),FLinearColor::White,30,Canvas->ClipY-50,GEngine->GetSmallFont(),1);
 }

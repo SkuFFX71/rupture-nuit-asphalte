@@ -66,6 +66,7 @@ public:
  bool IsDrifting() const {return bHand;}
  bool IsLoading() const {return !bDriveReady;}
  bool HasLoadingError() const {return bLoadingError;}
+ bool IsStreamGuardActive() const {return bStreamGuard;}
  float LoadingProgress() const;
  FString LoadingMessage() const;
 private:
@@ -75,7 +76,16 @@ private:
  UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
  UPROPERTY() TObjectPtr<ARuptureTraffic> Traffic;
  UPROPERTY() TObjectPtr<ARuptureRegion> Region;
- bool bDriveReady=false,bLoadingError=false;
+ bool bDriveReady=false,bLoadingError=false,bStreamGuard=false;
+ bool bSmokeTest=false,bSmokeFinished=false;
+ double SmokeStart=0,SmokeDriveStart=0;
+ FVector SmokeOrigin=FVector::ZeroVector;
+ float SmokeMaxSpeed=0;
+ void SmokeTick();
+ void FinishSmoke(bool bPassed,const FString& Reason);
+ FTransform LastSafeTransform;
+ float SafeClock=0;
+ bool bHasSafeTransform=false;
  float LoadingSeconds=0,GroundStableSeconds=0;
  FVector SpawnAnchor=FVector::ZeroVector;
  void CheckStartup(float Dt);

@@ -175,6 +175,11 @@ bool ARuptureRegion::HasGroundCollision(const FVector& Position) const {
  FCollisionObjectQueryParams Objects;Objects.AddObjectTypesToQuery(ECC_WorldStatic);
  return GetWorld()->LineTraceSingleByObjectType(Hit,Position+FVector(0,0,180000),Position-FVector(0,0,180000),Objects,Query)&&Hit.ImpactNormal.Z>.45;
 }
+bool ARuptureRegion::IsPositionStreamed(const FVector& Position) const {
+ const FIntPoint Key=PositionKey(Position);
+ return bIndexReady&&Available.Contains(Key)&&(IsDetailed(Key)||Loaded.Contains(Key));
+}
+void ARuptureRegion::RetryFailedSectors(){Failed.Reset();}
 bool ARuptureRegion::IsAreaReady(const FVector& Position) const {
  if(!bIndexReady||!bRefreshStarted)return false;
  const FIntPoint Key=PositionKey(Position);
@@ -273,7 +278,7 @@ void ARuptureRegion::Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,E
  USceneComponent* Root=NewObject<USceneComponent>(A);A->SetRootComponent(Root);A->AddInstanceComponent(Root);Root->RegisterComponent();A->SetActorLocation(ChunkPosition(Key));
  auto Add=[&](const FSection& S,UMaterialInterface* Material,bool Collision){
   if(S.I.IsEmpty())return;
-  UProceduralMeshComponent* M=NewObject<UProceduralMeshComponent>(A);A->AddInstanceComponent(M);M->SetupAttachment(Root);M->SetMobility(EComponentMobility::Movable);M->bUseAsyncCooking=true;M->bUseComplexAsSimpleCollision=true;
+  UProceduralMeshComponent* M=NewObject<UProceduralMeshComponent>(A);A->AddInstanceComponent(M);M->SetupAttachment(Root);M->SetMobility(EComponentMobility::Movable);M->bUseAsyncCooking=false;M->bUseComplexAsSimpleCollision=true;
   M->SetCollisionProfileName(Collision?TEXT("BlockAll"):TEXT("NoCollision"));M->SetCollisionObjectType(ECC_WorldStatic);M->RegisterComponent();
   M->CreateMeshSection_LinearColor(0,S.V,S.I,S.N,S.UV,S.Color,S.T,Collision);
   if(Material)M->SetMaterial(0,Material);
