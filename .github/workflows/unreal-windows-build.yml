@@ -16,7 +16,10 @@ jobs:
         run: cd unreal && call Construire-Rupture-Windows.bat
       - uses: actions/upload-artifact@v4
         with:
-          name: Rupture-Windows-R04
-          path: unreal/Dist/Windows/
+          name: Rupture-Windows-validated
+          path: |
+            unreal/Dist/Installer/Rupture_Installation.exe
+            unreal/Dist/Installer/SHA256.txt
+            unreal/Dist/RuptureSmokeResult.txt
           if-no-files-found: error
           retention-days: 7
