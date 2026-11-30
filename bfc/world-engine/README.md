@@ -1,4 +1,4 @@
-# Rupture World Engine 0.2
+# Rupture World Engine 0.3
 
 Ouvrir [World Engine](https://skuffx71.github.io/rupture-nuit-asphalte/bfc/world-engine/).
 Choisir une commune et un rayon, puis générer. Les huit familles de façade sont des estimations déterministes, fondées sur la morphologie et les codes disponibles, jamais une identification certaine du bâtiment réel.
@@ -8,3 +8,6 @@ Le ZIP contient les fichiers de toiture existants fusionnés et un dictionnaire 
 Pour appliquer: travailler sur une branche dédiée, vérifier que les fichiers sources n'ont pas changé depuis l'export, extraire le dossier bfc à la racine du dépôt, contrôler les différences des manifestes et profils, tester le jeu et ses collisions avant publication. Ne pas écraser un patch concurrent. Les données existantes conservent leurs licences; consulter bfc/Sources.html.
 
 Limites: génération de toits rectangulaires seulement; pas de téléchargement LiDAR ni de textures photographiques, pas de reconstruction fidèle des ouvertures réelles. Un rayon n'est pas un contour administratif. 
+
+## V0.3
+Le mode de prévisualisation `?worldengine=1` applique les familles automatiquement à la volée (sans écrire les tuiles). Les profils explicites restent prioritaires. Atlas couleur/normalGL/rugosité 1536 × 1024, cinq matériaux partagés, repli procédural si absent. Matériaux CC0, références dans le catalogue. Le shader ajoute des salissures et une humidité basse estimée. Import local : `python -m pip install Pillow`, puis `python tools/build-world-materials.py`. Un workflow GitHub tente également l'import ; vérifier son résultat et la publication Pages avant de considérer les images installées. Pour appliquer un ZIP sans écraser les profils existants : `python tools/apply-world-patch.py patch.zip` (simulation), puis ajouter `--apply`. Utiliser une branche dédiée et tester. Les modèles et routes ne sont pas reconstruits automatiquement par cette version.
