@@ -36,7 +36,7 @@ export function attachQuality(THREE,scene,region){
   if(region.reflections){region.reflections.interval=b.reflectionInterval;region.reflections.distance=b.reflectionDistance;}
   if(region.contactShadows){region.contactShadows.range=b.contact;region.contactShadows.budget=b.contactBudget;region.contactShadows.key=null;}
   if(region.buildingView)region.buildingView.revision=-1;
-  if(region.hedgeView)region.hedgeView.qualityRevision=-1;
+  if(region.hedgeView)region.hedgeView.revision=-1;
   region.buildingFocus=null;
  };
  const previous=scene.onBeforeRender;
