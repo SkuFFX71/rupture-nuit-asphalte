@@ -1,6 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+call "%CD%\Configurer-Rupture-Cache.bat" || (pause & exit /b 1)
 set "UE=%ProgramFiles%\Epic Games\UE_5.6\Engine\Binaries\Win64\UnrealEditor.exe"
 if not exist "%UE%" if exist "D:\Program Files\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" set "UE=D:\Program Files\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe"
 if not exist "%UE%" set /p "UE=Chemin complet vers UnrealEditor.exe : "
@@ -17,5 +18,6 @@ if not exist "Content\RuptureRegion\index.json" (echo Donnees regionales absente
 echo Compilation du module natif. Visual Studio 2022 avec C++ et Windows SDK requis.
 call "%UBT%" RupturePCEditor Win64 Development -Project="%CD%\RupturePC.uproject" -WaitMutex -NoHotReloadFromIDE -NoUBA -NoUbaLocal -MaxParallelActions=1
 if errorlevel 1 (echo Compilation echouee. Voir les messages ci-dessus. & pause & exit /b 1)
-echo Ouverture du projet. A la fin de l'import, cliquer sur Play.
+echo Ouverture du projet. Une progression d'import sera affichee.
+echo Ne pas cliquer sur Play avant le message de fin d'import.
 "%UE%" "%CD%\RupturePC.uproject" -ExecutePythonScript="%CD%\Tools\import-pilot.py"

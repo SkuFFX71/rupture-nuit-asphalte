@@ -1,6 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+call "%CD%\Configurer-Rupture-Cache.bat" || exit /b 1
 set "PROJECT=%CD%\RupturePC.uproject"
 set "RUPTURE_EXPORT=%CD%\Generated\Pilot"
 set "RUPTURE_SECTOR=Pilot"
