@@ -6,7 +6,7 @@ const page=await browser.newPage({viewport:{width:1280,height:800},deviceScaleFa
 const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,200));if(/WebGLProgram|GL_INVALID|INVALID_VALUE/.test(m.text()))errors.push(m.text().slice(0,1000))});
 try {
  await page.addInitScript(()=>localStorage.setItem('rupture-bfc-career-v1',JSON.stringify({version:1,cash:1000,selected:'bmw-116i',cars:['bmw-116i'],results:{ouverture:{place:1,time:66,purse:1100}},parts:{},paints:{},properties:{}})));
- await page.goto('http://127.0.0.1:8768/bfc/?worldengine=1&v=1.7&createur=1',{timeout:90000,waitUntil:'domcontentloaded'});
+ await page.goto('http://127.0.0.1:8768/bfc/?worldengine=1&v=1.8&createur=1',{timeout:90000,waitUntil:'domcontentloaded'});
  await page.locator('#play').click({timeout:90000});
  await page.waitForFunction(()=>status==='racing'&&Boolean(detailedVehicle),{},{timeout:120000});
  await page.locator('#world-atlas').click({timeout:30000});
@@ -33,11 +33,11 @@ try {
    if(!probe.update(renderer,car.root,bfcRegion.buildingRevision,{force:true}))throw Error('No reflected vehicle material in actual game');
    for(let i=0;i<5;i++){await new Promise(r=>requestAnimationFrame(r));renderer.render(bfcScene,camera)}
    const tile=bfcRegion.tiles.get(s.tile),shot=renderer.domElement.toDataURL('image/png').split(',')[1],count=tile?.buildings?.length||0,generated=tile?.buildings?.filter(b=>b.worldGeneratedRoof).length||0;
-   car.root.visible=old;return {shot,count,generated,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,glError:renderer.getContext().getError(),environment:!!bfcScene.environment,reflectionMaterials:probe.previous.size,reflectionCaptures:probe.captures,weather:atmosphere.preset,atmosphereFrames:atmosphere.frames};
+   car.root.visible=old;return {shot,count,generated,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,glError:renderer.getContext().getError(),environment:!!bfcScene.environment,reflectionMaterials:probe.previous.size,reflectionCaptures:probe.captures,weather:atmosphere.preset,atmosphereFrames:atmosphere.frames,details:Object.fromEntries(Object.entries(bfcRegion.buildingView.batches).map(([k,v])=>[k,v.count]))};
   },s);
   if(!capture.shot||!capture.count||!capture.calls)throw Error('Empty game capture '+s.name);if(capture.glError!==0)throw Error('WebGL '+capture.glError+' at '+s.name);
   fs.writeFileSync(out+'/'+s.file,Buffer.from(capture.shot,'base64'));
-  console.log(s.name,JSON.stringify({count:capture.count,generated:capture.generated,calls:capture.calls,triangles:capture.triangles,glError:capture.glError,environment:capture.environment,reflectionMaterials:capture.reflectionMaterials,reflectionCaptures:capture.reflectionCaptures,weather:capture.weather,atmosphereFrames:capture.atmosphereFrames}));
+  console.log(s.name,JSON.stringify({count:capture.count,generated:capture.generated,calls:capture.calls,triangles:capture.triangles,glError:capture.glError,environment:capture.environment,reflectionMaterials:capture.reflectionMaterials,reflectionCaptures:capture.reflectionCaptures,weather:capture.weather,atmosphereFrames:capture.atmosphereFrames,details:capture.details}));
  }
- fs.writeFileSync(out+'/report.json',JSON.stringify({source:'Actual Rupture game WebGL canvas, worldengine=1, v1.7',errors},null,2));if(errors.length)throw Error(errors.join('\n'));
+ fs.writeFileSync(out+'/report.json',JSON.stringify({source:'Actual Rupture game WebGL canvas, worldengine=1, v1.8',errors},null,2));if(errors.length)throw Error(errors.join('\n'));
 } catch(e){await page.screenshot({path:out+'/diagnostic.png'}).catch(()=>{});throw e} finally{await browser.close()}

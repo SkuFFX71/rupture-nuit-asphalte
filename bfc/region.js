@@ -6,7 +6,7 @@ import {photographicSurface,applyWorldGroundDetail} from './world-materials.js?v
 import {roadTextures,uniquePanels} from './world-roads.js?v=1.1';
 import { GameGPS } from './gps.js?v=1';
 import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=1.1-world-engine';
-import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=1.5-world-engine';
+import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=1.8-world-engine';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=1.3';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';

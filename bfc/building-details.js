@@ -1,9 +1,11 @@
+import {wallTop,finishingStyle} from './world-architecture.js?v=1.8';
+import {visualQuality} from './world-nature.js?v=1.3';
 import { worldPbr, atlasGLSL } from './world-materials.js?v=1.5';
 import { resolveFacade } from './world-facades.js?v=0.2';
 const DETAIL_DISTANCE = 150;
 const CANDIDATE_LIMIT = 180;
 const INDEX_CELL = 128;
-const CAPACITY = { frame: 7200, reveal: 2200, glass: 2200, sill: 2500, door: 220, handle:220, shutter: 1800, gutter: 650 };
+const CAPACITY = { frame: 7200, reveal: 2200, glass: 2200, sill: 2500, door: 220, handle:220, shutter: 1800, gutter: 650, plinth:1800, lintel:1600, downpipe:600, fascia:700, pilaster:500 };
 
 export function indexBuildings(buildings) {
   const cells = new Map();
@@ -173,7 +175,12 @@ function batch(THREE, scene, geometry, key, color, roughness, metalness=0) {
       `);
     };material.customProgramCacheKey=()=> 'world-window-depth-1.5';
   }
-  const mesh=new THREE.InstancedMesh(geometry,material,CAPACITY[key]);
+  if(key==='shutter'||key==='door'||key==='plinth'||key==='lintel'){
+    const pattern=key==='shutter'?`float slat=smoothstep(.04,.17,fract(finishUv.y*16.));diffuseColor.rgb*=mix(.67,1.,slat);`:key==='door'?`vec2 panel=abs(fract(finishUv*vec2(2.,2.))-.5);float rim=smoothstep(.39,.48,max(panel.x,panel.y));diffuseColor.rgb*=1.-rim*.18;`:`float speck=fract(sin(dot(floor(finishUv*vec2(130.,35.)),vec2(12.9898,78.233)))*43758.5453);diffuseColor.rgb*=.91+.13*speck;`;
+    material.onBeforeCompile=shader=>{shader.vertexShader='varying vec2 finishUv;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nfinishUv=uv;');shader.fragmentShader='varying vec2 finishUv;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+pattern);};
+    material.customProgramCacheKey=()=> 'world-finish-'+key+'-1.8';
+  }
+  const mesh=new THREE.InstancedMesh(geometry,material,CAPACITY[key]);mesh.receiveShadow=true;
   mesh.name=`Façades régionales · ${key}`;
   mesh.count=0;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -186,10 +193,11 @@ export class RegionBuildingDetails {
     this.region=region;
     this.pose=new THREE.Object3D();
     this.tint=new THREE.Color();this.batches={};
-    const geometry=new THREE.BoxGeometry(1,1,1);
+    this.mobile=visualQuality()==='mobile';
+    const geometry=new THREE.BoxGeometry(1,1,1),pipe=new THREE.CylinderGeometry(.5,.5,1,this.mobile?6:10),gutter=new THREE.CylinderGeometry(.5,.5,1,this.mobile?6:10).rotateZ(Math.PI/2);
     const paints={frame:[0xc5c1b6,.59],reveal:[0x33342f,.93],glass:[0x687d86,.19,.15],sill:[0xb8b2a2,.83],
-      door:[0x514139,.76],handle:[0x8c8a83,.26,.65],shutter:[0x556551,.77],gutter:[0x797c79,.52,.35]};
-    for(const [kind,tint] of Object.entries(paints))this.batches[kind]=batch(THREE,scene,geometry,kind,...tint);
+      door:[0x514139,.76],handle:[0x8c8a83,.26,.65],shutter:[0xffffff,.77],gutter:[0x797c79,.52,.35],plinth:[0x8c8980,.94],lintel:[0xffffff,.87],downpipe:[0x8b8b85,.58,.25],fascia:[0xa9a398,.82],pilaster:[0xffffff,.85]};
+    for(const [kind,tint] of Object.entries(paints))this.batches[kind]=batch(THREE,scene,kind==='downpipe'?pipe:kind==='gutter'?gutter:geometry,kind,...tint);
   }
 
   put(kind, x, y, z, width, height, depth, yaw, tint=0xffffff) {
@@ -207,7 +215,7 @@ export class RegionBuildingDetails {
     const end=building.rings[1]??polygon.length/2;
     if(end<3)return;
     const type=building.type,facade=resolveFacade(building.worldFacade),residential=facade?facade.kind==='house':type<=1;
-    const buildSeed=Number(building.id.slice(-5));
+    const buildSeed=Math.abs(Number(String(building.id).slice(-5))||0),fin=finishingStyle(building.worldFacade?.family,buildSeed);
     const road=this.region.nearest(x,z,60,true).point;
     let area=0;
     const edges=[];
@@ -220,16 +228,7 @@ export class RegionBuildingDetails {
     }
     const side=area>0?1:-1;
     const sufficient=edges.filter(e=>e.length>=3.25);
-    const roofSample=(dx,dz)=>{
-      const coords=building.roofProfile?.[1];
-      if(!coords)return building.y+building.h-building.roofRise;
-      let best=Infinity,top=building.y+building.h;
-      for(let j=0;j<coords.length;j+=3){
-        const d=(dx-coords[j]*.001)**2+(dz-coords[j+1]*.001)**2;
-        if(d<best){best=d;top=building.roofBase+coords[j+2]*.01;}
-      }
-      return top;
-    };
+    const roofSample=(dx,dz)=>wallTop(building,dx,dz);
     let front=null,score=-Infinity;
     for(const edge of sufficient){
       const {ax,az,bx,bz,length}=edge;
@@ -245,8 +244,30 @@ export class RegionBuildingDetails {
       const eave=roofSample(midX-x,midZ-z);
       const foot=this.region.height(midX,midZ);
       if(eave-foot<2.1)continue;
-      if(residential&&length>4.3&&Math.abs(roofSample(ax,az)-roofSample(bx,bz))<.26){
-        this.put('gutter',midX+nx*.072,eave-.023,midZ+nz*.072,length,.082,.095,yaw);
+      const aTop=roofSample(ax,az),bTop=roofSample(bx,bz),flatEave=Math.abs(aTop-bTop)<.26&&Math.abs(eave-(aTop+bTop)*.5)<.22;
+      if(residential||facade?.kind==='public'){
+        // Split base trim along the terrain, skip steep transitions instead of floating.
+        const pieces=Math.min(20,Math.ceil(length/3));
+        for(let k=0;k<pieces;k++){
+          const f=(k+.5)/pieces,px=x+ax+(bx-ax)*f,pz=z+az+(bz-az)*f;
+          const ground=this.region.height(px,pz),half=length/pieces*.48;
+          const lo=this.region.height(px-dx*half,pz-dz*half),hi=this.region.height(px+dx*half,pz+dz*half);
+          if(Math.abs(lo-hi)>.28||roofSample(px-x,pz-z)-ground<2.1)continue;
+          this.put('plinth',px+nx*.036,ground+fin.base*.5,pz+nz*.036,length/pieces+.025,fin.base,.075,yaw);
+        }
+      }
+      if(residential&&length>4.3&&flatEave){
+        this.put('gutter',midX+nx*.10,eave-.035,midZ+nz*.10,length,.10,.12,yaw);
+        this.put('fascia',midX+nx*.052,eave-.14,midZ+nz*.052,length,.13,.09,yaw);
+        const f=buildSeed%2?.065:.935,px=x+ax+(bx-ax)*f,pz=z+az+(bz-az)*f;
+        const ground=this.region.height(px,pz),top=roofSample(px-x,pz-z)-.13,height=top-ground-.12;
+        if(height>1.8&&height<22)this.put('downpipe',px+nx*.12,ground+.12+height*.5,pz+nz*.12,.09,height,.09,yaw);
+      }
+      if(fin.old&&residential&&edge===front&&length>5){
+        for(const f of [.025,.975]){
+          const px=x+ax+(bx-ax)*f,pz=z+az+(bz-az)*f,ground=this.region.height(px,pz),height=Math.min(roofSample(px-x,pz-z)-ground-.15,3.4);
+          if(height>2)this.put('pilaster',px+nx*.035,ground+height*.5,pz+nz*.035,.22,height,.08,yaw,fin.trim);
+        }
       }
       const rows=residential?Math.min(7,Math.max(1,Math.floor((eave-foot-.33)/2.72))):1;
       const count=Math.max(1,Math.min(14,Math.floor(length/(facade?.spacing??(residential?2.95:4.8)))));
@@ -257,7 +278,8 @@ export class RegionBuildingDetails {
         const mainDoor=edge===front&&i===Math.floor(count/2)&&length>=3.25;
         if(mainDoor&&peak-ground>=2.23){
           const width=Math.min(facade?.door??(residential?1.02:3.3),length/(count+1)*1.26);
-          this.put('door',px+nx*.057,ground+1.06,pz+nz*.057,width,2.12,.10,yaw);
+          this.put('door',px+nx*.057,ground+1.06,pz+nz*.057,width,2.12,.10,yaw,fin.door);
+          if(fin.old&&residential&&peak-ground>2.42)this.put('lintel',px+nx*.095,ground+2.23,pz+nz*.095,width+.23,.19,.15,yaw,fin.trim);
           if(residential){const side=width*.32;this.put('handle',px+dx*side+nx*.125,ground+1.03,pz+dz*side+nz*.125,.105,.035,.065,yaw);}
           this.put('sill',px+nx*.072,ground+.06,pz+nz*.072,width+.14,.115,.18,yaw);
         }
@@ -267,18 +289,22 @@ export class RegionBuildingDetails {
           const windowHeight=facade?.wh??(residential?1.08:.70);
           const y=ground+1.62+j*2.72;
           if(y+windowHeight*.5+.13>=peak)continue;
+          const frameNeeded=4+(residential&&width>.65?1+(buildSeed%3===0?1:0):0);
+          // Never emit half a window when a batch is full.
+          if(this.batches.frame.count+frameNeeded>CAPACITY.frame||this.batches.glass.count>=CAPACITY.glass||this.batches.reveal.count>=CAPACITY.reveal)continue;
           this.put('reveal',px+nx*.035,y,pz+nz*.035,width+.12,windowHeight+.12,.07,yaw);
           const glassTints=[0xc4d5e0,0x82939d,0xe3e2d4,0xa0b0b3,0x798486];
           this.put('glass',px+nx*.076,y,pz+nz*.076,width-.08,windowHeight-.08,.018,yaw,glassTints[(buildSeed+i*7+j*3)%glassTints.length]);
           const border=.065;
-          for(const k of [-1,1]){this.put('frame',px+dx*k*width*.5+nx*.095,y,pz+dz*k*width*.5+nz*.095,border,windowHeight+.10,.13,yaw);this.put('frame',px+nx*.095,y+k*windowHeight*.5,pz+nz*.095,width+.065,border,.13,yaw);}
-          if(residential&&width>.65){this.put('frame',px+nx*.105,y,pz+nz*.105,.042,windowHeight-.04,.045,yaw);if(buildSeed%3===0)this.put('frame',px+nx*.105,y+windowHeight*.16,pz+nz*.105,width-.04,.032,.045,yaw);}
+          for(const k of [-1,1]){this.put('frame',px+dx*k*width*.5+nx*.095,y,pz+dz*k*width*.5+nz*.095,border,windowHeight+.10,.13,yaw,fin.frame);this.put('frame',px+nx*.095,y+k*windowHeight*.5,pz+nz*.095,width+.065,border,.13,yaw,fin.frame);}
+          if(residential&&width>.65){this.put('frame',px+nx*.105,y,pz+nz*.105,.042,windowHeight-.04,.045,yaw,fin.frame);if(buildSeed%3===0)this.put('frame',px+nx*.105,y+windowHeight*.16,pz+nz*.105,width-.04,.032,.045,yaw,fin.frame);}
+          if((fin.old||fin.urban)&&y+windowHeight*.5+.26<peak)this.put('lintel',px+nx*.092,y+windowHeight*.5+.115,pz+nz*.092,width+.24,.15,.15,yaw,fin.trim);
           if(residential){
             this.put('sill',px+nx*.13,y-windowHeight*.5-.07,pz+nz*.13,width+.19,.095,.25,yaw);
             if((facade?.shutters??(buildSeed%3===0))&&length/(count+1)>width+.85){
               for(const sign of [-1,1]){
                 const along=sign*(width*.5+.23);
-                this.put('shutter',px+dx*along+nx*.05,y,pz+dz*along+nz*.05,.37,windowHeight+.09,.083,yaw);
+                this.put('shutter',px+dx*along+nx*.05,y,pz+dz*along+nz*.05,.37,windowHeight+.09,.083,yaw,fin.shutter);
               }
             }
           }
@@ -292,10 +318,11 @@ export class RegionBuildingDetails {
     if(this.ix===ix&&this.iz===iz&&this.revision===revision)return;
     this.ix=ix;this.iz=iz;this.revision=revision;
     for(const mesh of Object.values(this.batches))mesh.count=0;
-    const nearby=this.region.nearbyBuildings(x,z,DETAIL_DISTANCE).filter(b=>!b.customExterior&&!b.industrialCladding&&!b.belfry&&b.w>=2.8&&b.d>=2.8&&b.h>=2.4);
+    const range=this.mobile?95:DETAIL_DISTANCE;
+    const nearby=this.region.nearbyBuildings(x,z,range).filter(b=>!b.customExterior&&!b.industrialCladding&&!b.belfry&&b.w>=2.8&&b.d>=2.8&&b.h>=2.4);
     const distance=b=>Math.hypot(Math.max(0,Math.abs(x-b.x)-b.w*.5),Math.max(0,Math.abs(z-b.z)-b.d*.5));
-    const chosen=nearby.map(b=>({b,distance:distance(b)})).filter(entry=>entry.distance<DETAIL_DISTANCE)
-      .sort((a,b)=>a.distance-b.distance).slice(0,CANDIDATE_LIMIT);
+    const chosen=nearby.map(b=>({b,distance:distance(b)})).filter(entry=>entry.distance<range)
+      .sort((a,b)=>a.distance-b.distance).slice(0,this.mobile?85:CANDIDATE_LIMIT);
     for(const item of chosen)this.style(item.b);
     for(const mesh of Object.values(this.batches)){
       if(!mesh.count)continue;

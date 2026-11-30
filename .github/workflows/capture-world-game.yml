@@ -1,4 +1,4 @@
-name: Capture Rupture game V1.7
+name: Capture Rupture game V1.8
 on:
   workflow_dispatch:
   push:
@@ -24,5 +24,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rupture-v1.7-captures
+          name: rupture-v1.8-captures
           path: world-game-captures/
