@@ -2,6 +2,7 @@
 setlocal
 cd /d "%~dp0"
 set "UE=%ProgramFiles%\Epic Games\UE_5.6\Engine\Binaries\Win64\UnrealEditor.exe"
+if not exist "%UE%" if exist "D:\Program Files\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" set "UE=D:\Program Files\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe"
 if not exist "%UE%" set /p "UE=Chemin complet vers UnrealEditor.exe : "
 if not exist "%UE%" (echo Unreal Engine 5.6 introuvable. & pause & exit /b 1)
 for %%I in ("%UE%") do set "BIN=%%~dpI"
@@ -13,7 +14,7 @@ if not exist "%RUPTURE_EXPORT%\manifest.json" (echo Paquet de carte absent. Util
 if not exist "%RUPTURE_EXPORT%\vehicle-library.json" (echo Bibliotheque automobile absente. & pause & exit /b 1)
 if not exist "%RUPTURE_EXPORT%\traffic-routes.json" (echo Itineraires PNJ absents. & pause & exit /b 1)
 echo Compilation du module natif. Visual Studio 2022 avec C++ et Windows SDK requis.
-call "%UBT%" RupturePCEditor Win64 Development -Project="%CD%\RupturePC.uproject" -WaitMutex -NoHotReloadFromIDE
+call "%UBT%" RupturePCEditor Win64 Development -Project="%CD%\RupturePC.uproject" -WaitMutex -NoHotReloadFromIDE -NoUBA -NoUbaLocal -MaxParallelActions=1
 if errorlevel 1 (echo Compilation echouee. Voir les messages ci-dessus. & pause & exit /b 1)
 echo Ouverture du projet. A la fin de l'import, cliquer sur Play.
 "%UE%" "%CD%\RupturePC.uproject" -ExecutePythonScript="%CD%\Tools\import-pilot.py"
