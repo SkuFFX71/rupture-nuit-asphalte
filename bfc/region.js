@@ -15,6 +15,90 @@ const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
 const BUILDING_RANGE=2600;
 
+/* Sidewalk pilot: existing mapped pedestrian paths near paved local roads.
+ * The compact graph does not retain OSM footway=sidewalk, so these are inferred,
+ * not a surveyed sidewalk inventory. Distances and elevations are in metres.
+ */
+function sidewalkLayer(THREE,tile,config){
+  const cellSize=24,bins=new Map(),walks=new Map(),roads=tile.roads,scale=config.scale;
+  const key=(x,z)=>Math.floor(x/cellSize)+':'+Math.floor(z/cellSize);
+  const add=(map,row,pad)=>{
+    const [a,b,c,d]=row;
+    for(let j=Math.floor((Math.min(b,d)-pad)/cellSize);j<=Math.floor((Math.max(b,d)+pad)/cellSize);j++)
+      for(let i=Math.floor((Math.min(a,c)-pad)/cellSize);i<=Math.floor((Math.max(a,c)+pad)/cellSize);i++){
+        const k=i+':'+j;if(!map.has(k))map.set(k,[]);map.get(k).push(row);
+      }
+  };
+  const dist=(x,z,r)=>{
+    const [a,b,c,d]=r,u=c-a,v=d-b,l=u*u+v*v;
+    const t=Math.max(0,Math.min(1,((x-a)*u+(z-b)*v)/l));
+    return Math.hypot(x-a-u*t,z-b-v*t);
+  };
+  const paths=[];
+  for(let i=0;i<roads.length;i+=5){
+    const meta=roads[i+4],kind=meta&255,flags=meta>>>24;
+    if(flags&7||((meta>>>16)&255)!==0||tile.deckIndex?.has(i/5))continue;
+    const a=roads[i]/scale,b=roads[i+1]/scale,c=roads[i+2]/scale,d=roads[i+3]/scale;
+    const l=Math.hypot(c-a,d-b);if(l<.15)continue;
+    const row=[a,b,c,d,roadWidth(meta)/2,(c-a)/l,(d-b)/l,kind,l];
+    if(kind===9)paths.push(row);
+    else if(kind<=7)add(bins,row,row[4]+5);
+  }
+  const pos=[],col=[],idx=[];
+  const h=renderedHeight(tile.terrain,config,tile.lod,(x,z)=>localGridHeight(tile.detail,x,z)??gridHeight(tile.elevation,config,x,z));
+  const quad=(a,b,c,d,tint)=>{
+    const n=pos.length/3;pos.push(...a,...b,...c,...d);
+    for(let j=0;j<4;j++)col.push(...tint);
+    idx.push(n,n+1,n+2,n,n+2,n+3);
+  };
+  const clear=(x,z)=>!(bins.get(key(x,z))||[]).some(r=>dist(x,z,r)<r[4]+.03);
+  for(const p of paths){
+    const [a,b,c,d,half,dx,dz,,len]=p;
+    const w=Math.min(1.3,Math.max(.5,half)),nx=dz,nz=-dx;
+    const pieces=Math.ceil(len/(tile.lod===1?2:4));
+    for(let i=0;i<pieces;i++){
+      const s=len*i/pieces,t=len*(i+1)/pieces,m=(s+t)/2;
+      const x=a+dx*m,z=b+dz*m;
+      const candidates=bins.get(key(x,z))||[];
+      let near=Infinity;
+      for(const r of candidates){
+        if(r[7]<2||r[7]>7||Math.abs(dx*r[5]+dz*r[6])<.90)continue;
+        const gap=dist(x,z,r)-r[4];
+        if(gap>=w-.05&&gap<=w+2.2)near=Math.min(near,gap);
+      }
+      if(!Number.isFinite(near))continue;
+      const corners=[[a+dx*s+nx*w,b+dz*s+nz*w],[a+dx*t+nx*w,b+dz*t+nz*w],
+        [a+dx*t-nx*w,b+dz*t-nz*w],[a+dx*s-nx*w,b+dz*s-nz*w]];
+      // Never run a raised kerb across a carriageway or a driveway.
+      if(!corners.every(([u,v])=>clear(u,v))||!clear(x+nx*w,z+nz*w)||!clear(x-nx*w,z-nz*w))continue;
+      const top=corners.map(([u,v])=>[u,h(u,v)+.22,v]);
+      const low=corners.map(([u,v])=>[u,h(u,v)+.085,v]);
+      const shade=.35+.035*Math.sin((x+tile.originX)*.73+(z+tile.originZ)*.41);
+      quad(top[0],top[1],top[2],top[3],[shade,shade*.99,shade*.96]);
+      quad(low[0],low[1],top[1],top[0],[.45,.44,.41]);
+      quad(low[2],low[3],top[3],top[2],[.45,.44,.41]);
+      // Keep height sampling local, in the same footprint used for rendering.
+      add(walks,[a+dx*s,b+dz*s,a+dx*t,b+dz*t,w,dx,dz],w);
+    }
+  }
+  if(!idx.length)return null;
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();
+  const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.94,side:THREE.DoubleSide});
+  material.userData.localRoadside=true;
+  const mesh=new THREE.Mesh(g,material);mesh.name='Trottoirs procéduraux (tracés piétons rapprochés)';
+  mesh.position.set(tile.originX,0,tile.originZ);mesh.receiveShadow=true;
+  tile.sidewalkAt=(x,z)=>{
+    for(const r of walks.get(key(x,z))||[]){
+      const [a,b,c,d,w,dx,dz]=r,s=(x-a)*dx+(z-b)*dz;
+      if(s>=0&&s<=Math.hypot(c-a,d-b)&&Math.abs((x-a)*dz-(z-b)*dx)<=w)return (localGridHeight(tile.detail,x,z)??gridHeight(tile.elevation,config,x,z))+.22;
+    }
+  };
+  return mesh;
+}
+
+
 function geometry(THREE, data) {
   const result = new THREE.BufferGeometry();
   result.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
@@ -369,6 +453,7 @@ export class Region {
     }
     tile.hedges=null;
     if(tile.roadsideIndex||tile.buildings.length||tile.bridges)this.sceneryRevision++;
+    if(tile.lod<=2){const sidewalk=sidewalkLayer(THREE,tile,this.config);if(sidewalk){scene.add(sidewalk);tile.meshes.push(sidewalk);}}
     tile.terrain = tile.road = tile.buildingParts = tile.water = null;
     if(tile.bridges)tile.bridges.asphalt=tile.bridges.frame=tile.bridges.faces=null;
   }
@@ -481,7 +566,8 @@ export class Region {
     }
     if(!tile)return 180;
     const dx=x-tile.originX,dz=z-tile.originZ;
-    return localGridHeight(tile.detail,dx,dz) ?? gridHeight(tile.elevation,this.config,dx,dz);
+    const ground=localGridHeight(tile.detail,dx,dz) ?? gridHeight(tile.elevation,this.config,dx,dz);
+    return Math.max(ground,tile.sidewalkAt?.(dx,dz)??ground);
   }
 
   eachRoad(x, z, radius, visit) {
