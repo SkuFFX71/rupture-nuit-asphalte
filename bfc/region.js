@@ -11,6 +11,7 @@ import { RegionHedges } from './hedges.js?v=0.5.18-region';
 import { Landmarks, LandmarkSigns, LANDMARK_TYPES } from './landmarks.js?v=2';
 import { applyGardenGround } from './garden-ground.js?v=2';
 import { addCarrefour, carrefourPaved } from './carrefour-site.js?v=2';
+import { addCivic, civicPaved, CIVIC_PLACES } from './abergement-centre.js?v=1';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
@@ -229,7 +230,7 @@ export class Region {
       return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
     }).then(data=>{
       if(data.version!==1)throw Error('Format de catalogue inconnu.');
-      return region.landmarks=new Landmarks(data.places);
+      return region.landmarks=new Landmarks([...data.places,...CIVIC_PLACES]);
     }).catch(error=>{console.warn(error.message);return null;});
     return region;
   }
@@ -457,7 +458,8 @@ export class Region {
     if(tile.roadsideIndex||tile.buildings.length||tile.bridges)this.sceneryRevision++;
     if(tile.lod<=2){const sidewalk=sidewalkLayer(THREE,tile,this.config);if(sidewalk){scene.add(sidewalk);tile.meshes.push(sidewalk);}}
     addCarrefour(this,tile,this.siteAsphaltTexture);
-    if(tile.carrefourBlocks?.length)this.refreshRoadsideIndex(tile);
+    addCivic(this,tile,this.siteAsphaltTexture);
+    if(tile.carrefourBlocks?.length||tile.civicBlocks?.length)this.refreshRoadsideIndex(tile);
     tile.terrain = tile.road = tile.buildingParts = tile.water = null;
     if(tile.bridges)tile.bridges.asphalt=tile.bridges.frame=tile.bridges.faces=null;
   }
@@ -539,7 +541,7 @@ export class Region {
   }
 
   refreshRoadsideIndex(tile) {
-    tile.roadsideIndex=indexRoadside([...(tile.roadsideBlocks||[]),...(tile.roadKitBlocks||[]),...(tile.modelBlocks||[]),...(tile.carrefourBlocks||[])],tile.originX,tile.originZ);
+    tile.roadsideIndex=indexRoadside([...(tile.roadsideBlocks||[]),...(tile.roadKitBlocks||[]),...(tile.modelBlocks||[]),...(tile.carrefourBlocks||[]),...(tile.civicBlocks||[])],tile.originX,tile.originZ);
     this.sceneryRevision++;
   }
 
@@ -673,7 +675,7 @@ export class Region {
       match = {gap,point:{x:px,z:pz},yaw:Math.atan2(dx,dz),surface:STATES[(meta>>>16)&255]||'asphalt',
         kind,width:roadWidth(meta),deck:tile.deckIndex?.get(index),factor};
     });
-    if(!drivable&&match.gap>0&&carrefourPaved(x,z))return {...match,gap:-.05,surface:'asphalt'};
+    if(!drivable&&match.gap>0&&(carrefourPaved(x,z)||civicPaved(x,z)))return {...match,gap:-.05,surface:'asphalt'};
     return match;
   }
 

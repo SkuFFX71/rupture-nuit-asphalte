@@ -1,4 +1,5 @@
 export const LANDMARK_TYPES = {
+  townhall:['Mairie','#d5d9ff'], community:['Salle des fêtes','#ffcfa2'],
   bakery:['Boulangerie','#ffbf72'], tobacco:['Tabac','#ff8f87'], church:['Église ou chapelle','#d7baff'],
   grocery:['Commerce alimentaire','#a3e8a0'], shop:['Magasin','#9dd8ff'], food:['Bar ou restaurant','#ffc4e5'],
   fuel:['Station-service','#9be4f3'], pharmacy:['Pharmacie','#8decbd'], marketplace:['Marché','#f4dc91'],
@@ -129,7 +130,7 @@ export class LandmarkSigns {
     this.key=key;
     const distance=place=>(place.x-x)**2+(place.z-z)**2;
     const nearby=this.region.landmarks.nearby(x,z,FACADE_RANGE)
-      .filter(place=>place.hasName&&place.type!=='church'&&place.type!=='marketplace')
+      .filter(place=>place.hasName&&place.type!=='church'&&place.type!=='marketplace'&&place.type!=='townhall'&&place.type!=='community')
       .sort((a,b)=>distance(a)-distance(b));
     const keep=new Set();
     for(const place of nearby){
