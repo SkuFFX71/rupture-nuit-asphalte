@@ -66,7 +66,7 @@ const terrainMaterials=new WeakSet();
 export function applyWorldGroundDetail(material){
  if(terrainMaterials.has(material))return material;terrainMaterials.add(material);
  const inherited=material.onBeforeCompile.bind(material),key=material.customProgramCacheKey();
- material.customProgramCacheKey=()=>key+'|world-ground-1.3';
+ material.customProgramCacheKey=()=>key+'|world-ground-2.0';
  material.onBeforeCompile=shader=>{
   inherited(shader);
   shader.vertexShader='varying vec2 worldGroundPos;\n'+shader.vertexShader;
@@ -78,8 +78,12 @@ export function applyWorldGroundDetail(material){
     vec2 uv1=p*.65,uv2=mat2(.8,-.6,.6,.8)*p*.24+vec2(.31,.67);
     float blend=smoothstep(-.75,.75,sin(p.x*.11+p.y*.037)+.58*sin(p.y*.067-p.x*.023));
     vec3 a=texture2D(map,uv1).rgb,b=texture2D(map,uv2).rgb;
-    float macro=.96+.035*sin(p.x*.037+p.y*.069)+.022*cos(p.y*.19-p.x*.084);
-    diffuseColor.rgb*=mix(a,b,blend)*macro;
+    float macro=.99+.075*sin(p.x*.037+p.y*.069)+.045*cos(p.y*.19-p.x*.084);
+    vec3 surface=mix(a,b,blend);
+    // Texture is a grayscale detail map, not another dark albedo layer.
+    vec3 detail=clamp((surface-.52)*1.8+.91,.62,1.22);
+    float distanceFade=1.0-smoothstep(45.0,170.0,length(vViewPosition));
+    diffuseColor.rgb*=mix(vec3(.94),detail,distanceFade)*macro;
    #endif
   `);
  };

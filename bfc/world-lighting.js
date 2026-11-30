@@ -21,9 +21,9 @@ export function installWorldLighting(THREE,scene){
  const dir=sun?sun.position.clone().sub(sun.target.position).normalize():new THREE.Vector3(-150,230,94).normalize();
  // Keep the existing sky and sun alignment and shadow system; don't replace explicit environment maps.
  const env=scene.environment||skyRadiance(THREE,dir);
- const owned=!scene.environment;if(owned){scene.environment=env;scene.environmentIntensity=.58;}
+ const owned=!scene.environment;if(owned){scene.environment=env;scene.environmentIntensity=.76;}
  const result={owned,env,sun,dir,hemispheres:scene.children.filter(o=>o.isHemisphereLight).map(o=>({light:o,intensity:o.intensity,color:o.color.clone(),ground:o.groundColor.clone()}))};
  // A modest neutral fill, not a second sun. Existing light states are kept for night/interiors.
- for(const item of result.hemispheres){item.light.color.lerp(new THREE.Color(0xe6f1ff),.32);item.light.groundColor.lerp(new THREE.Color(0x8c806a),.35);item.light.intensity*=.86;}
+ for(const item of result.hemispheres){item.light.color.lerp(new THREE.Color(0xe6f1ff),.32);item.light.groundColor.lerp(new THREE.Color(0x8c806a),.35);item.light.intensity*=.98;}
  state.set(scene,result);return result;
 }

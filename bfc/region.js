@@ -1,13 +1,13 @@
-import {attachQuality} from './world-quality.js?v=1.9';
+import {attachQuality} from './world-quality.js?v=2.0';
 import {attachWorldAtmosphere} from './world-atmosphere.js?v=1.7';
 import {attachWorldReflections} from './world-reflections.js?v=1.9';
 import {WorldContactShadows} from './world-contact.js?v=1.9';
-import {installWorldLighting} from './world-lighting.js?v=1.3';
-import {photographicSurface,applyWorldGroundDetail} from './world-materials.js?v=1.3.1';
+import {installWorldLighting} from './world-lighting.js?v=2.0';
+import {photographicSurface,applyWorldGroundDetail} from './world-materials.js?v=2.0';
 import {roadTextures,uniquePanels} from './world-roads.js?v=1.1';
 import { GameGPS } from './gps.js?v=1';
 import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=1.1-world-engine';
-import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=1.9-world-engine';
+import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=2.0-world-engine';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=1.3';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
@@ -343,7 +343,7 @@ export class Region {
     this.hedgeRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=1.4-world-engine', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=2.0-world-engine', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;

@@ -14,6 +14,7 @@ export class QualityController{
  }
  get level(){return LEVELS[this.index]}
  get budget(){return QUALITY[this.level]}
+ setMode(mode){if(mode!=='auto'&&!Object.hasOwn(QUALITY,mode))return false;this.mode=mode;this.index=mode==='auto'?(this.mobile?0:1):LEVELS.indexOf(mode);this.samples=[];this.bad=this.good=0;this.last=null;this.lastChange=-Infinity;this.revision++;this.apply?.();return true;}
  sample(now){
   const dt=this.last===null?null:now-this.last;this.last=now;
   if(this.mode!=='auto'||dt===null)return false;

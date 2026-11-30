@@ -1,3 +1,4 @@
+import {roofNormals} from './world-roof-shading.js?v=2.0';
 import {selectBuildingMaterials} from './world-building-materials.js?v=1.4';
 import {makeProfile} from './world-generation.js?v=1.1';
 import { resolveFacade, inferFacade } from './world-facades.js?v=0.2';
@@ -121,14 +122,14 @@ export function buildingMesh(buildings, x0, z0, simplified=false) {
   const positions = [], colors = [], normals = [], uv = [], indices = [], window = [], surfaceVariant=[];
   let rx=0,rz=0,ux=1,uz=0,wallStyle=1,materials={facade:1,roof:0,seed:0};
   const point = (x,z,y) => [x,y,z];
-  const triangle = (a,b,c,color, roof, uvA=[0,0], uvB=[0,0], uvC=[0,0]) => {
+  const triangle = (a,b,c,color, roof, uvA=[0,0], uvB=[0,0], uvC=[0,0],smooth=null) => {
     const u = b.map((v,i)=>v-a[i]), v = c.map((v,i)=>v-a[i]);
     let nx=u[1]*v[2]-u[2]*v[1],ny=u[2]*v[0]-u[0]*v[2],nz=u[0]*v[1]-u[1]*v[0];
-    if (roof && ny<0) { [b,c]=[c,b];[uvB,uvC]=[uvC,uvB];nx*=-1;ny*=-1;nz*=-1; }
+    if (roof && ny<0) { [b,c]=[c,b];[uvB,uvC]=[uvC,uvB];if(smooth)smooth=[smooth[0],smooth[2],smooth[1]];nx*=-1;ny*=-1;nz*=-1; }
     const h = Math.hypot(nx,ny,nz)||1;
     const off = positions.length/3;
-    for (const [p,tex] of [[a,uvA],[b,uvB],[c,uvC]]) {
-      positions.push(...p);colors.push(...color);normals.push(nx/h,ny/h,nz/h);
+    for (const [j,[p,tex]] of [[a,uvA],[b,uvB],[c,uvC]].entries()) {
+      positions.push(...p);colors.push(...color);normals.push(...(smooth?.[j]??[nx/h,ny/h,nz/h]));
       if(roof){
         const x=p[0]-rx,z=p[2]-rz;
         uv.push((x*ux+z*uz)/2.45,(z*ux-x*uz)/2.40);
@@ -171,9 +172,10 @@ export function buildingMesh(buildings, x0, z0, simplified=false) {
         if(tower&&Math.hypot(px-tx,pz-tz)<3.8)y=Math.min(y,tower.ground+9.25);
         top.push([px,y,pz]);
       }
+      const shading=b.roofProfile[0]!==0&&!tower?roofNormals(top,faces):null;
       for(let i=0;i<faces.length;i+=3){
         const a=top[faces[i]],c=top[faces[i+1]],d=top[faces[i+2]];
-        triangle(a,c,d,tiles,true);
+        triangle(a,c,d,tiles,true,[0,0],[0,0],[0,0],shading?.[i/3]??null);
       }
       for(let i=0;i<walls.length;i+=2){
         const e=top[walls[i]],c=top[walls[i+1]],a=point(e[0],e[2],b.y),d=point(c[0],c[2],b.y);

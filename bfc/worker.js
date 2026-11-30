@@ -1,6 +1,6 @@
 import { readTile, buildTerrainMesh, gridHeight, localGridHeight, MapGen } from './mapgen.js?v=1.1-world-engine';
 import { buildBridgeDecks } from './bridge-decks.js?v=0.5.15-bridge';
-import { unpackBuildings, buildingMesh, buildingChunks } from './building-mesh.js?v=1.4-world-engine';
+import { unpackBuildings, buildingMesh, buildingChunks } from './building-mesh.js?v=2.0-world-engine';
 import { buildWaterMesh } from './water.js?v=0.5.12';
 import { renderedHeight } from './roadkit-layout.js?v=0.5.15-rc1';
 import { unpackHedges } from './hedges.js?v=0.5.18-region';

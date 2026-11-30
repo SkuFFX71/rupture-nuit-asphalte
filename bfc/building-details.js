@@ -1,6 +1,6 @@
 import {wallTop,finishingStyle} from './world-architecture.js?v=1.8';
 import {visualQuality} from './world-nature.js?v=1.3';
-import { worldPbr, atlasGLSL } from './world-materials.js?v=1.5';
+import { worldPbr, atlasGLSL } from './world-materials.js?v=2.0';
 import { resolveFacade } from './world-facades.js?v=0.2';
 const DETAIL_DISTANCE = 150;
 const CANDIDATE_LIMIT = 180;
@@ -90,7 +90,7 @@ export function regionalBuildingMaterial(THREE) {
   const material=new THREE.MeshStandardMaterial({map:walls.color,normalMap:walls.normal,roughnessMap:walls.rough,
     roughness:1,vertexColors:true,side:THREE.DoubleSide});
   const pbr=worldPbr(THREE,walls);
-  material.normalScale.set(.42,.42);
+  material.normalScale.set(.34,.34);
   material.defaultAttributeValues={...material.defaultAttributeValues,worldSurfaceData:[-1,0]};material.userData.worldPbr=pbr;
   material.onBeforeCompile=shader=>{
     shader.uniforms.worldPbrReady=pbr.ready;shader.uniforms.worldAtlasLayout=pbr.layout;
@@ -112,7 +112,10 @@ export function regionalBuildingMaterial(THREE) {
       float tintMax=max(.2,max(tint.r,max(tint.g,tint.b)));
       vec3 calibration=mix(vec3(1.0),tint/tintMax,.23)*(.87+.16*worldSurface.y);
       if(wall<.5)calibration=mix(vec3(1.0),tint/tintMax,.12)*(.76+.23*worldSurface.y);
-      diffuseColor.rgb=mix(tint*cladding.rgb,sampled.rgb*calibration,photo*.96);
+      vec3 natural=sampled.rgb*calibration;
+      // Restrained lift of dark masonry, with no change to the original texture hue.
+      if(wall>3.5&&wall<4.5)natural=mix(natural,sqrt(max(natural,vec3(0.0))),.13);
+      diffuseColor.rgb=mix(tint*cladding.rgb,natural,photo*.96);
       float patina=worldNoise(vMapUv*vec2(1.7,1.2)+worldSurface.y*23.0);
       float grain=worldNoise(vMapUv*vec2(12.0,16.0)+worldSurface.y*9.0);
       diffuseColor.rgb*=.94+.08*patina+.035*grain;
