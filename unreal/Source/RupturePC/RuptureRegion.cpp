@@ -195,12 +195,12 @@ void ARuptureRegion::Refresh(const FVector& Player){
  Pending=Async(EAsyncExecution::ThreadPool,[File,Co](){return BuildChunk(File,Co);});
 }
 void ARuptureRegion::Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>& Data){
- AActor* A=GetWorld()->SpawnActor<AActor>();if(!A)return;
+ AActor* A=GetWorld()->SpawnActor<AActor>(AActor::StaticClass(),FVector::ZeroVector,FRotator::ZeroRotator);if(!A)return;
  USceneComponent* Root=NewObject<USceneComponent>(A);A->SetRootComponent(Root);A->AddInstanceComponent(Root);Root->RegisterComponent();A->SetActorLocation(ChunkPosition(Key));
  auto Add=[&](const FSection& S,UMaterialInterface* Material,bool Collision){
   if(S.I.IsEmpty())return;
   UProceduralMeshComponent* M=NewObject<UProceduralMeshComponent>(A);A->AddInstanceComponent(M);M->SetupAttachment(Root);M->SetMobility(EComponentMobility::Movable);M->bUseAsyncCooking=true;M->bUseComplexAsSimpleCollision=true;
-  M->SetCollisionObjectType(ECC_WorldStatic);M->SetCollisionProfileName(Collision?TEXT("BlockAll"):TEXT("NoCollision"));M->RegisterComponent();
+  M->SetCollisionProfileName(Collision?TEXT("BlockAll"):TEXT("NoCollision"));M->SetCollisionObjectType(ECC_WorldStatic);M->RegisterComponent();
   M->CreateMeshSection_LinearColor(0,S.V,S.I,S.N,S.UV,S.Color,S.T,Collision);
   if(Material)M->SetMaterial(0,Material);
  };

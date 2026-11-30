@@ -1,6 +1,6 @@
 """UE 5.6 editor only: generate the visual pilot map, never overwrite an existing level."""
 import json, os, pathlib, re, math, unreal
-unreal.EditorPythonScripting.set_keep_python_script_alive(True)
+if os.environ.get('RUPTURE_HEADLESS')!='1':unreal.EditorPythonScripting.set_keep_python_script_alive(True)
 folder=pathlib.Path(os.environ.get('RUPTURE_EXPORT',str(pathlib.Path(unreal.Paths.project_dir())/'Generated'/'Pilot'))).resolve()
 m=json.loads((folder/'manifest.json').read_text(encoding='utf-8'))
 lib=json.loads((folder/'vehicle-library.json').read_text(encoding='utf-8'))
@@ -38,9 +38,7 @@ for spec in m['assets']:
         if spec['kind']=='buildings':
             settings=meshes.get_nanite_settings(mesh);settings.set_editor_property('enabled',True);meshes.set_nanite_settings(mesh,settings,True)
         if spec['collision']:
-            try:
-                if not unreal.RuptureTraffic.configure_world_collision(mesh):raise RuntimeError('No collision body')
-            except Exception as e:report['warnings'].append('Collision '+mesh.get_name()+': '+str(e))
+            if not unreal.RuptureTraffic.configure_world_collision(mesh):raise RuntimeError('No collision body: '+mesh.get_name())
         actor=spawn(unreal.StaticMeshActor);actor.set_actor_label(spec['name']+'_'+mesh.get_name())
         comp=actor.static_mesh_component;comp.set_static_mesh(mesh)
         comp.set_collision_profile_name('BlockAll' if spec['collision'] else 'NoCollision')
@@ -127,9 +125,11 @@ director.set_editor_property('car_paths',paths(routes['cars']))
 director.set_editor_property('foot_paths',paths(routes['feet']))
 region=spawn(unreal.RuptureRegion)
 region.set_actor_label('Rupture - streaming regional 4 km')
-region.set_editor_property('east_direction',convert(1,0)/100.0)
-region.set_editor_property('north_direction',convert(0,1)/100.0)
+east=convert(1,0);north=convert(0,1)
+region.set_editor_property('east_direction',unreal.Vector(east.x/100,east.y/100,0))
+region.set_editor_property('north_direction',unreal.Vector(north.x/100,north.y/100,0))
 region.set_editor_property('origin_metres',unreal.Vector(*m['origin']))
+report['region_streaming']=True
 region.set_editor_property('detailed_tiles',[unreal.IntPoint(*map(int,t['key'].split('_'))) for t in m['tiles']])
 for prop,choices in {'ground_material':['grass','terrain'],'road_material':['asphalt','roads'],'gravel_material':['gravel','asphalt','roads'],'wall_material':['pbr_1','pbr_5','buildings'],'roof_material':['pbr_0','buildings']}.items():
     mat=next((region_materials[k] for k in choices if k in region_materials),None)

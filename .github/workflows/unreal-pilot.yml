@@ -36,14 +36,16 @@ jobs:
           retention-days: 7
       - if: matrix.resolution == '2K'
         run: |
-          mkdir -p /tmp/drive-kit/Generated/Pilot
-          cp -r unreal/Source unreal/Config unreal/RupturePC.uproject unreal/Ouvrir-Rupture-Conduite.bat unreal/README.md /tmp/drive-kit/
+          mkdir -p /tmp/drive-kit/Generated/Pilot /tmp/drive-kit/Content/RuptureRegion
+          node --experimental-default-type=module unreal/Tools/pack-region-runtime.mjs --out /tmp/drive-kit/Content/RuptureRegion
+          python unreal/Tools/verify-region-runtime.py /tmp/drive-kit/Content/RuptureRegion
+          cp -r unreal/Source unreal/Config unreal/RupturePC.uproject unreal/Ouvrir-Rupture-Conduite.bat unreal/Construire-Rupture-Windows.bat unreal/README.md /tmp/drive-kit/
           rsync -a --exclude node_modules unreal/Tools/ /tmp/drive-kit/Tools/
           rsync -a --exclude cache /tmp/rupture-pilot/ /tmp/drive-kit/Generated/Pilot/
       - if: matrix.resolution == '2K'
         uses: actions/upload-artifact@v4
         with:
-          name: rupture-unreal-conduite-2K
+          name: rupture-unreal-region-R04-source-2K
           path: /tmp/drive-kit/
           retention-days: 7
 
