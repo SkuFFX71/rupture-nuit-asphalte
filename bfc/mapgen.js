@@ -1,3 +1,4 @@
+import {surfaceCode} from './world-roads.js?v=1.1';
 import { Terrain } from './city-tour/terrain.js';
 import { CityTourMath } from './city-tour/math.js';
 
@@ -149,7 +150,7 @@ function clipRoadPolygon(poly, signedDistance) {
 }
 
 export function buildRoadMesh(roads, hAt, config, lod = 1, ground = null, motorway = null, bridges = null) {
-  const positions = [], colors = [], normals = [], uv = [], line = [], indices = [];
+  const positions = [], colors = [], normals = [], uv = [], line = [], surfaceKinds=[], indices = [];
   const layout = [], marks = [];
   // Use exactly the triangles that the renderer draws, including the LOD border fans.
   const mesh = ground || buildTerrainMesh(hAt, config, 0, 0, lod);
@@ -171,7 +172,7 @@ export function buildRoadMesh(roads, hAt, config, lod = 1, ground = null, motorw
     const len = Math.hypot(bx-ax, bz-az);
     if (!len || width < .5) continue;
     const dx = (bx-ax)/len, dz = (bz-az)/len, w = width/2;
-    const surface = (meta >>> 16) & 255, flags = meta >>> 24;
+    const surface = surfaceCode(meta), flags = meta >>> 24;
     const shade = surface === 1 ? [.51,.423,.31] : surface === 2 ? [.37,.415,.262] : COLORS[klass];
     const paint = klass < 4 && surface === 0 && !(flags & 2) ? 1 : 0;
     const roadLayout=paint?motorway?.get(i/5):null;
@@ -190,7 +191,7 @@ export function buildRoadMesh(roads, hAt, config, lod = 1, ground = null, motorw
       for (const v of poly) {
         const [x,y,z] = v;
         positions.push(x,(sampleOutside ? hAt(x,z) : y)+lift,z);
-        normals.push(0,1,0); colors.push(...shade); line.push(paint);
+        normals.push(0,1,0); colors.push(...shade); line.push(paint);surfaceKinds.push(surface);
         uv.push(Math.max(0,Math.min(1,(lateral(v)/w+1)*.5)),(Math.max(0,Math.min(len,along(v)))+offset)/width);
         if(motorway){
           layout.push(roadLayout?.[1]||0,roadLayout?.[4]||0,roadLayout?.[5]||0,roadLayout?.[3]||1);
@@ -234,7 +235,7 @@ export function buildRoadMesh(roads, hAt, config, lod = 1, ground = null, motorw
       }
     }
   }
-  const result={positions:new Float32Array(positions),normals:new Float32Array(normals),colors:new Float32Array(colors),uv:new Float32Array(uv),line:new Float32Array(line),indices:new Uint32Array(indices)};
+  const result={positions:new Float32Array(positions),normals:new Float32Array(normals),colors:new Float32Array(colors),uv:new Float32Array(uv),line:new Float32Array(line),surface:new Float32Array(surfaceKinds),indices:new Uint32Array(indices)};
   if(motorway){result.roadLayout=new Float32Array(layout);result.roadDistance=new Float32Array(marks);}
   return result;
 }

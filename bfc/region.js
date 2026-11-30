@@ -1,6 +1,7 @@
+import {roadTextures,uniquePanels} from './world-roads.js?v=1.1';
 import { GameGPS } from './gps.js?v=1';
-import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.21';
-import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=0.5.23-world-engine';
+import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=1.1-world-engine';
+import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=1.1-world-engine';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.21';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
@@ -182,6 +183,7 @@ function geometry(THREE, data) {
   result.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
   result.setAttribute('uv', new THREE.BufferAttribute(data.uv, 2));
   if (data.line) result.setAttribute('roadMark', new THREE.BufferAttribute(data.line, 1));
+  if(data.surface)result.setAttribute('roadSurface',new THREE.BufferAttribute(data.surface,1));
   if(data.roadLayout){
     result.setAttribute('roadLayout',new THREE.BufferAttribute(data.roadLayout,4));
     result.setAttribute('roadDistance',new THREE.BufferAttribute(data.roadDistance,1));
@@ -238,18 +240,22 @@ function localGroundMaterial(THREE, base, sharedBase, source, specification) {
   return material;
 }
 
-function roadMaterial(THREE, roadTexture) {
+export function roadMaterial(THREE, roadTexture,auto=true) {
   const material = new THREE.MeshStandardMaterial({map: roadTexture, vertexColors: true, roughness: .86,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2});
-  material.defaultAttributeValues={roadLayout:[0,0,0,1],roadDistance:[0]};
+  material.defaultAttributeValues={...material.defaultAttributeValues,roadLayout:[0,0,0,1],roadDistance:[0],roadSurface:[0],roadMark:[0]};
+  const [dirtMap,grassMap]=auto?roadTextures(THREE):[roadTexture,roadTexture];
   material.onBeforeCompile = shader => {
-    const varying='varying float roadPaint; varying vec4 laneLayout; varying float laneMetres; varying vec2 asphaltUv;\n';
-    shader.vertexShader = 'attribute float roadMark; attribute vec4 roadLayout; attribute float roadDistance;\n'+varying+shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nroadPaint=roadMark; laneLayout=roadLayout; laneMetres=roadDistance; asphaltUv=position.xz*.25;');
-    shader.fragmentShader = varying + shader.fragmentShader;
+    const varying='varying float roadPaint; varying vec4 laneLayout; varying float laneMetres; varying vec2 asphaltUv; varying float roadSurfaceKind;\n';
+    shader.vertexShader = 'attribute float roadMark; attribute vec4 roadLayout; attribute float roadDistance; attribute float roadSurface;\n'+varying+shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nroadPaint=roadMark; laneLayout=roadLayout; laneMetres=roadDistance; asphaltUv=position.xz*.25; roadSurfaceKind=roadSurface;');
+    shader.uniforms.worldDirtMap={value:dirtMap};shader.uniforms.worldGrassMap={value:grassMap};shader.uniforms.worldAutoRoad={value:auto?1:0};
+    shader.fragmentShader = 'uniform sampler2D worldDirtMap,worldGrassMap; uniform float worldAutoRoad;\n'+varying + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
       #ifdef USE_MAP
-      if(laneLayout.x>.5){
+      if(worldAutoRoad>.5&&roadSurfaceKind>.5){
+        diffuseColor*=roadSurfaceKind<1.5?texture2D(worldDirtMap,asphaltUv*2.0):texture2D(worldGrassMap,asphaltUv*2.0);
+      }else if(laneLayout.x>.5||worldAutoRoad>.5){
         diffuseColor*=texture2D(map,asphaltUv);
       }else{
         #include <map_fragment>
@@ -281,7 +287,7 @@ export class Region {
   static async create(base) {
     const region = new Region(base, await MapGen.generate(base));
     const files = ['roadside/manifest.json','buildings/manifest.json?v=0.5.20-maison','neighbor-regions.json','forest/manifest.json?v=0.5.18-region',
-      'roofs/manifest.json?v=0.5.13','communes-detail.json?v=0.5.12','roadkit/manifest.json?v=0.5.15-bridge','traffic/manifest.json?v=1','bridges/manifest.json?v=1','parcels/manifest.json?v=1','hedges/manifest.json'];
+      'roofs/manifest.json?v=1.1','communes-detail.json?v=0.5.12','roadkit/manifest.json?v=0.5.15-bridge','traffic/manifest.json?v=1','bridges/manifest.json?v=1','parcels/manifest.json?v=1','hedges/manifest.json'];
     const [roadside,buildings,neighbors,forest,roofs,communes,roadKit,traffic,bridges,parcels,hedges] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
       .then(response=>response.ok?response.json():null).catch(()=>null)));
     region.roadsideConfig = roadside;
@@ -329,7 +335,7 @@ export class Region {
     this.hedgeRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.23-world-engine', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=1.1-world-engine', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -353,7 +359,7 @@ export class Region {
     if(this.forestConfig)this.forestView = new RegionForest(THREE,scene,this);
     if(this.parcelConfig)this.cropView = new RegionCrops(THREE,scene,this);
     if(this.hedgeConfig)this.hedgeView=new RegionHedges(THREE,scene,this);
-    this.roadMaterial = roadMaterial(THREE, asphaltTexture);
+    this.roadMaterial = roadMaterial(THREE, asphaltTexture,new URLSearchParams(location.search).get('worldengine')!=='0');
     this.siteAsphaltTexture=asphaltTexture;
     this.bridgeMaterial=new THREE.MeshStandardMaterial({color:0xa5a29a,roughness:.88,side:THREE.DoubleSide});
     if((this.roadKitConfig||this.trafficConfig)&&roadKitLoader){
@@ -386,7 +392,7 @@ export class Region {
       this.requests.set(requestId, {resolve, reject});
       const {grid, scale, tileSize} = this.config;
       const buildingConfig = lod <= 2 && this.buildingsConfig?.tiles[tileId] ? {pad:this.buildingsConfig.pad,scale:this.buildingsConfig.scale,
-        worldPreview:new URLSearchParams(location.search).get('worldengine')==='1',models:this.buildingsConfig.models?.[tileId]} : null;
+        worldAuto:new URLSearchParams(location.search).get('worldengine')!=='0',models:this.buildingsConfig.models?.[tileId]} : null;
       const hasRoadside=lod<=2&&Boolean(this.roadsideConfig?.tiles[tileId]);
       const hasHedges=lod<=2&&Boolean(this.hedgeConfig?.tiles[tileId]);
       const forestSide=this.forestConfig?.tiles[tileId]?this.forestConfig.side:0;
@@ -513,7 +519,7 @@ export class Region {
         });
       }) : baseRails;
       const data={rails:[...rails,...(tile.bridges?.rails||[])],pillars:tile.bridges?.pillars,
-        signs:[...(tile.roadside?.signs||[]),...(tile.roadKit?.signs||[]),...(tile.traffic?.panels||[])]};
+        signs:uniquePanels([...(tile.roadside?.signs||[]),...(tile.roadKit?.signs||[]),...(tile.traffic?.panels||[])])};
       const {meshes,blocks}=roadsideMeshes(THREE,data,height,tile.lod,roadAt,tile.roadKit?.joints);
       const zebras=zebraMesh(THREE,tile.roadKit?.zebras,height);
       if(zebras)meshes.push(zebras);

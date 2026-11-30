@@ -1,3 +1,4 @@
+import {makeProfile} from './world-generation.js?v=1.1';
 import { resolveFacade, inferFacade } from './world-facades.js?v=0.2';
 import earcut from './vendor/earcut.js';
 
@@ -73,7 +74,13 @@ export function unpackBuildings(raw, cfg, x0, z0, height, profiles) {
     if (!roofFaces.length) continue;
     const polygon = points.map((p,j) => p - (j%2 ? cz : cx));
     const building={id,type,x:x0+cx,z:z0+cz,y:low-.35,h:high+h-low+.35,w,d,roof,polygon,rings,roofFaces};
-    const profile=profiles?.[id];
+    const protectedBuilding=id===SAINT_MARTIN.id||usesCorrugatedCladding(building)||(Array.isArray(cfg.models)?cfg.models:[]).some(spec=>spec.parts?.some(part=>String(part)===id));
+    const auto=cfg.worldAuto===true||cfg.worldPreview===true;
+    const nominal={...building,h:h+.35};
+    const storedProfile=profiles?.[id];
+    const generatedProfile=auto&&!protectedBuilding&&!storedProfile?makeProfile(nominal):null;
+    const profile=storedProfile||generatedProfile;
+    if(generatedProfile)building.worldGeneratedRoof=true;
     if(profile){
       const base=height(cx,cz), vertices=profile[1];
       let peak=0;
@@ -89,8 +96,8 @@ export function unpackBuildings(raw, cfg, x0, z0, height, profiles) {
     }
     building.roofRise=profile?0:roof||inferredRoofRise(building);
     if(['127653708288','127654144512','127653701632'].includes(id))building.industrialCladding=true;
-    if(!building.belfry&&!usesCorrugatedCladding(building)&&!(Array.isArray(cfg.models)?cfg.models:[]).some(spec=>spec.parts?.includes(id))){
-      const spec=profiles?.__facades?.[id]??(cfg.worldPreview?inferFacade(building):null);if(resolveFacade(spec))building.worldFacade=spec;
+    if(!protectedBuilding&&!building.belfry){
+      const explicit=profiles?.__facades?.[id];const spec=resolveFacade(explicit)?explicit:auto?inferFacade(nominal):null;if(resolveFacade(spec))building.worldFacade=spec;
     }
     buildings.push(building);
   }
