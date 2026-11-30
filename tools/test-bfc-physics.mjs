@@ -83,10 +83,13 @@ function tractionRun({surface=()=>'grass', height=()=>0, seconds=4, throttle=1, 
   const vehicle=new P.Vehicle(R,cfg,{height,surface});
   for(let tick=0;tick<P.HZ;tick++)vehicle.step(input);
   const origin=vehicle.body.translation(), contacted=new Set();
-  let peakSlip=0,peakRpm=0;
+  let peakSlip=0,timeTo50=Infinity,timeTo80=Infinity;
   for(let tick=0;tick<P.HZ*seconds;tick++){
     vehicle.step({...input,throttle,steer:tick<P.HZ?0:steer,reverse});
-    peakRpm=Math.max(peakRpm,vehicle.engine.omega*P.RPM);
+    const speed=vehicle.body.linvel();
+    const kmh=Math.hypot(speed.x,speed.z)*3.6;
+    if(kmh>=50&&timeTo50===Infinity)timeTo50=(tick+1)/P.HZ;
+    if(kmh>=80&&timeTo80===Infinity)timeTo80=(tick+1)/P.HZ;
     for(const wheel of vehicle.wheels){
       if(!wheel.hit||wheel.load<300)continue;
       contacted.add(wheel.surface);
@@ -97,19 +100,25 @@ function tractionRun({surface=()=>'grass', height=()=>0, seconds=4, throttle=1, 
   const heading=P.rotate(vehicle.body.rotation(),P.v(0,0,1));
   vehicle.dispose();
   return {kmh:Math.hypot(velocity.x,velocity.z)*3.6,x:position.x-origin.x,z:position.z-origin.z,
-    yaw:Math.atan2(heading.x,heading.z),peakSlip,peakRpm,contacted};
+    yaw:Math.atan2(heading.x,heading.z),peakSlip,timeTo50,timeTo80,contacted};
 }
 
-const grassLaunch=tractionRun({seconds:3});
+const roadLaunch=tractionRun({surface:()=>'asphalt',seconds:6});
+const grassLaunch=tractionRun({seconds:6});
 const hill=tractionRun({height:(x,z)=>.16*z+.08*x});
 const grassTurn=tractionRun({throttle:.65,steer:.38});
 const grassReverse=tractionRun({throttle:.6,reverse:true,seconds:2});
 const crossing=tractionRun({surface:(x,z)=>z<7?'grass':'asphalt',throttle:.67});
-assert(grassLaunch.kmh>37&&grassLaunch.kmh<46&&grassLaunch.peakRpm<6200,'Grass launch must progress without bouncing on the limiter');
+assert(grassLaunch.timeTo50>roadLaunch.timeTo50&&grassLaunch.timeTo50<roadLaunch.timeTo50*1.11,
+  'On level grass, reaching 50 km/h should take nearly the same time as on level asphalt');
+assert(grassLaunch.timeTo80>roadLaunch.timeTo80&&grassLaunch.timeTo80<roadLaunch.timeTo80*1.12&&grassLaunch.peakSlip<.25,
+  'Grass acceleration should stay close to asphalt through the first gear change without sustained slip');
 assert(hill.kmh>24&&hill.z>11&&hill.peakSlip<.35,'The car must climb a grassy slope from rest');
 assert(grassTurn.x>3&&grassTurn.yaw>.35&&grassTurn.yaw<1.5,'Steering must remain effective on grass');
 assert(grassReverse.z<-2.7&&grassReverse.peakSlip<.35,'Reverse must develop traction on grass');
 assert(crossing.contacted.has('grass')&&crossing.contacted.has('asphalt')&&crossing.peakSlip<.40,
   'Returning to asphalt with the throttle pressed must avoid a large surge in rear-wheel slip');
-console.log(`Grass traction: ${grassLaunch.kmh.toFixed(1)} km/h after 3 s (peak ${grassLaunch.peakRpm.toFixed(0)} rpm), `+
-  `${hill.kmh.toFixed(1)} km/h after 4 s on a 16% climb, ${(crossing.peakSlip*100).toFixed(0)}% peak rear slip through the transition.`);
+console.log(`0–50 km/h: ${roadLaunch.timeTo50.toFixed(2)} s on asphalt, ${grassLaunch.timeTo50.toFixed(2)} s on grass. `+
+  `0–80 km/h: ${roadLaunch.timeTo80.toFixed(2)} s on asphalt, ${grassLaunch.timeTo80.toFixed(2)} s on grass.`);
+console.log(`Grass traction: ${hill.kmh.toFixed(1)} km/h after 4 s on a 16% climb, `+
+  `${(crossing.peakSlip*100).toFixed(0)}% peak rear slip through the transition.`);

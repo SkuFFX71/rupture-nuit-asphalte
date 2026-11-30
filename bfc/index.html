@@ -6528,7 +6528,7 @@ const detailedRapier = (() => {const exports = {};"use strict";Object.defineProp
 //# sourceMappingURL=rapier.cjs.map
 
 return exports;})();
-</script><script src="physics.js?v=0.5.23-herbe"></script><script src="damage-visual.js?v=0.5.14"></script><script>
+</script><script src="physics.js?v=0.5.24-herbe"></script><script src="damage-visual.js?v=0.5.14"></script><script>
 
 const detailedCarConfig = {
   "id": "m3-e46",
@@ -6574,7 +6574,8 @@ const detailedCarConfig = {
     "frontLateral": { "b": 10.6, "c": 1.35, "e": 0.53 },
     "rearLateral": { "b": 10.8, "c": 1.38, "e": 0.55 },
     "surface": { "asphalt": 1, "wet": 0.67, "dirt": 0.71, "grass": 0.74 },
-    "rollingResistance": { "asphalt": 0.014, "wet": 0.016, "dirt": 0.032, "grass": 0.027 },
+    "driveSurface": { "grass": 0.99 },
+    "rollingResistance": { "asphalt": 0.014, "wet": 0.016, "dirt": 0.032, "grass": 0.019 },
     "gripResponseSeconds": 0.085,
     "combinedSlideStart": 0.20,
     "combinedSlideFull": 0.84,
@@ -6617,7 +6618,23 @@ const detailedCarConfig = {
     "upshiftMinimumCoupling": 0.86,
     "downshiftRpm": 1950,
     "looseTractionFraction": 0.87,
-    "grassTraction": { "torqueFraction": 0.95, "engineResponseSeconds": 0.12, "rpmHeadroom": 380 },
+    "grassTraction": {
+      "torqueFraction": 0.995, "engineResponseSeconds": 0.12, "rpmHeadroom": 380, "launchBlendKmh": 55,
+      "catalogue": {
+        "m2-f87": { "launchTorqueFraction": 0.60, "torqueFraction": 0.97 },
+        "m4-g82": { "launchTorqueFraction": 0.60 },
+        "m3-e92": { "launchTorqueFraction": 0.70 },
+        "m5-f90": { "launchTorqueFraction": 0.60 },
+        "golf-r20": { "launchTorqueFraction": 0.74, "torqueFraction": 0.90 },
+        "rs3-8y": { "launchTorqueFraction": 0.70, "torqueFraction": 0.94 },
+        "c63-s": { "launchTorqueFraction": 0.60 },
+        "a110-s": { "launchTorqueFraction": 0.74 },
+        "supra-a90": { "launchTorqueFraction": 0.65 },
+        "mustang-dh": { "launchTorqueFraction": 0.60, "torqueFraction": 0.94 },
+        "corvette-c8": { "launchTorqueFraction": 0.65, "torqueFraction": 0.97 },
+        "458-italia": { "launchTorqueFraction": 0.70, "torqueFraction": 0.86 }
+      }
+    },
     "differential": { "type": "limited-slip", "preload": 24, "viscosity": 9, "lockFraction": 0.36, "torqueBias": 2.7 }
   },
   "brakes": {
@@ -7399,6 +7416,8 @@ function physicsForCatalogue(car){
   cfg.engine.redlineRpm=car.red;
   cfg.engine.torqueCurve=[...new Set(points)].sort((a,b)=>a-b).map(rpm=>[rpm,rpm>0?engineTorque(car,rpm):0]);
   Object.assign(cfg.transmission,{forwardRatios:car.gears,finalDrive:car.final,frontShare:car.frontDrive,clutchCapacity:car.torque*1.25,upshiftRpm:car.red*.955});
+  const grass=cfg.transmission.grassTraction;
+  Object.assign(grass,grass.catalogue[car.id]);
   cfg.brakes.maxTorque*=mass;
   Object.assign(cfg.aero,{dragArea:car.dragArea,frontDownforceArea:car.frontAero-.035,rearDownforceArea:car.rearAero-.052});
   return cfg;

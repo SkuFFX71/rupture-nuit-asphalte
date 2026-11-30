@@ -99,7 +99,10 @@
           const tires = car.config.tires;
           wheel.surface = car.ground.surface(point.x, point.z,onDeck);
           const grip = tires.surface[wheel.surface] ?? tires.surface.asphalt;
-          wheel.grip = (wheel.grip ?? grip) + (grip - (wheel.grip ?? grip)) * (1 - Math.exp(-dt / tires.gripResponseSeconds));
+          const driveGrip = tires.driveSurface?.[wheel.surface] ?? grip;
+          const response = 1 - Math.exp(-dt / tires.gripResponseSeconds);
+          wheel.grip = (wheel.grip ?? grip) + (grip - (wheel.grip ?? grip)) * response;
+          wheel.driveGrip = (wheel.driveGrip ?? driveGrip) + (driveGrip - (wheel.driveGrip ?? driveGrip)) * response;
         }
       }
       for (let axle = 0; axle < car.wheels.length; axle += 2) {
@@ -121,11 +124,11 @@
     return Math.sin(c * Math.atan(scaled - e * (scaled - Math.atan(scaled))));
   }
 
-  function tireGrip(wheel, cfg) {
+  function tireGrip(wheel, cfg, surface = wheel.grip) {
     const loadFactor = (Math.max(cfg.minLoadForSensitivity, wheel.load) / cfg.referenceLoad) ** -cfg.loadSensitivity;
     const temp = Math.abs(wheel.temperature - cfg.optimalTemperature) / cfg.temperatureGripWidth;
     const tempFactor = 1 - Math.min(cfg.maximumTemperatureGripLoss, temp * temp * cfg.temperatureGripGain);
-    return wheel.load * wheel.grip * loadFactor * tempFactor * (1 - cfg.wornGripLoss * wheel.wear);
+    return wheel.load * surface * loadFactor * tempFactor * (1 - cfg.wornGripLoss * wheel.wear);
   }
 
   function wheelOmega(previous, drive, brake, inertia, dt, radius, groundOmega, force) {
@@ -185,9 +188,11 @@
           const serviceGrip = service > 0 && (wheel.front || !input.handbrake)
             ? 1 + ((brakes?.brakingGrip?.[kind] ?? 1) - 1) * brakingGripBlend
             : 1;
+          const powered = input.throttle > 0 && car.engine?.reaction > 0 && !service && !input.handbrake;
+          const driveGrip = powered && wheel.grip > 0 ? wheel.driveGrip / wheel.grip : 1;
           const force = omega => {
             const x = rawX(omega);
-            const gripScale = x * longitudinal < 0 ? serviceGrip : 1;
+            const gripScale = powered && x * wheel.drive > 0 ? driveGrip : x * longitudinal < 0 ? serviceGrip : 1;
             return maxX * gripScale * x / Math.max(1, Math.hypot(x, rawY(omega)));
           };
           let brake=wheel.brake;
@@ -278,14 +283,13 @@
     right.drive = total * .5 + correction;
   }
 
-  function grassAxleBudgets(left, right, fraction, car) {
-    const tune = car.config.transmission.grassTraction;
-    if (!tune || !fraction || (left.surface !== 'grass' && right.surface !== 'grass')) return null;
+  function grassAxleBudgets(left, right, fraction, car, traction) {
+    if (traction === undefined || !fraction || (left.surface !== 'grass' && right.surface !== 'grass')) return null;
     const tires = car.config.tires;
     return [left, right].map(wheel => {
       if (!wheel.hit || wheel.load < 1) return 0;
       const lateral = magic(wheel.slipAngle, wheel.front ? tires.frontLateral : tires.rearLateral);
-      return tires.muX * tireGrip(wheel, tires) * wheel.radius / Math.hypot(1, lateral) * tune.torqueFraction;
+      return tires.muX * tireGrip(wheel, tires, wheel.driveGrip) * wheel.radius / Math.hypot(1, lateral) * traction;
     });
   }
 
@@ -346,8 +350,14 @@
       let frontBudgets, rearBudgets;
       if (eng.reaction > 0 && input.throttle > 0) {
         const frontShare = cfg.frontShare, rearShare = 1 - frontShare;
-        frontBudgets = grassAxleBudgets(fl, fr, frontShare, car);
-        rearBudgets = grassAxleBudgets(rl, rr, rearShare, car);
+        const grass = cfg.grassTraction;
+        let traction = grass?.torqueFraction;
+        if (grass?.launchTorqueFraction !== undefined) {
+          const blend = clamp(Math.abs(v) * 3.6 / grass.launchBlendKmh, 0, 1);
+          traction = grass.launchTorqueFraction + (traction - grass.launchTorqueFraction) * blend;
+        }
+        frontBudgets = grassAxleBudgets(fl, fr, frontShare, car, traction);
+        rearBudgets = grassAxleBudgets(rl, rr, rearShare, car, traction);
         const frontLimit = frontBudgets ? grassAxleLimit(frontBudgets, frontShare, cfg.differential) : looseAxleBudget(fl, fr, frontShare, car);
         const rearLimit = rearBudgets ? grassAxleLimit(rearBudgets, rearShare, cfg.differential) : looseAxleBudget(rl, rr, rearShare, car);
         const available = Math.min(frontLimit, rearLimit) / Math.abs(ratio * cfg.efficiency);
