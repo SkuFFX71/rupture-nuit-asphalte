@@ -7100,8 +7100,8 @@ function startBfcDrive() {
     set.fog = new THREE.FogExp2(0x95aeb5, .00030);
     set.environment = scene.environment;
     worldState.sky = makeRegionSky();
-    set.add(worldState.sky, new THREE.HemisphereLight(0xe4f2ff, 0x78805f, 1.9));
-    const sun = new THREE.DirectionalLight(0xffe1c2, 1.65);
+    set.add(worldState.sky, new THREE.HemisphereLight(0xdcecff, 0x82775c, 1.22));
+    const sun = (()=>{const l=new THREE.DirectionalLight(0xffefda, 2.45);l.userData.ruptureSolar=true;return l;})();
     sun.position.set(-150, 230, 94);
     set.add(sun);
     bfcRegion.attach(THREE, set, terrainDetail(), roadTexture, new GLTFLoader());
@@ -8919,7 +8919,73 @@ function world(){
 let lampGlow;
 function init(){
  const touchDevice=matchMedia('(any-pointer:coarse)').matches;
- const render=new THREE.WebGLRenderer({antialias:!touchDevice,powerPreference:'high-performance'});renderer=render;renderer.domElement.className='world';document.body.prepend(renderer.domElement);renderer.setPixelRatio(Math.min(devicePixelRatio,touchDevice?1.2:1.5));renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.38;
+ const render=new (class extends THREE.WebGLRenderer {constructor(...args){super(...args);const renderer=this;
+/* rupture-solar-shadows-v1 */
+{
+ const originalRender=renderer.render;
+ const shadowCache=new WeakMap();
+ const mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints>1 && /Macintosh/.test(navigator.userAgent));
+ const resolution=Math.min(mobile?1024:2048,renderer.capabilities.maxTextureSize||2048);
+ const half=mobile?55:85;
+ renderer.shadowMap.enabled=true;
+ renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+ renderer.render=function(scene,cam){
+  let state=shadowCache.get(scene);
+  if(!state){
+   const lights=scene.children.filter(l=>l.isDirectionalLight&&l.userData.ruptureSolar);
+   const light=lights[0];
+   if(light){
+    const direction=light.position.clone().sub(light.target.position).normalize();
+    light.castShadow=true;
+    light.shadow.mapSize.set(resolution,resolution);
+    const sc=light.shadow.camera;
+    sc.left=-half;sc.right=half;sc.top=half;sc.bottom=-half;sc.near=1;sc.far=half*5;
+    sc.updateProjectionMatrix();
+    light.shadow.bias=-.00015;light.shadow.normalBias=.035;light.shadow.radius=2;
+    if(!light.target.parent)scene.add(light.target);
+    state={light,direction,lastScan:-Infinity,seen:new WeakSet()};
+   }else state={light:null};
+   shadowCache.set(scene,state);
+  }
+  if(!state.light)return originalRender.call(this,scene,cam);
+  const {light,direction}=state;
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  const step=2*half/resolution;
+  const pos=cam.getWorldPosition(new THREE.Vector3());
+  pos.set(Math.round(pos.x/step)*step,Math.round(pos.y/step)*step,Math.round(pos.z/step)*step);
+  light.target.position.copy(pos);
+  light.position.copy(pos).addScaledVector(direction,half*2);
+  light.target.updateMatrixWorld();
+  light.updateMatrixWorld();
+  const now=performance.now();
+  if(now-state.lastScan>700){
+   state.lastScan=now;
+   scene.traverse(o=>{
+    if(!o.isMesh||state.seen.has(o))return;
+    state.seen.add(o);
+    const mats=Array.isArray(o.material)?o.material:[o.material];
+    if(!mats.some(m=>m&&(m.isMeshStandardMaterial||m.isMeshPhysicalMaterial||m.isMeshPhongMaterial||m.isMeshLambertMaterial)))return;
+    if(mats.some(m=>m&&m.transparent&&m.opacity<.95&&!m.alphaTest))return;
+    o.receiveShadow=true;
+    const named=/b.ti|building|maison|tronc|feuillu|conif.re|arbre|tree|forest|voiture|vehicle|car|fa.ade|hedge|haie/i.test(o.name);
+    if(named){o.castShadow=true;return;}
+    if(o.isInstancedMesh||!o.geometry)return;
+    const g=o.geometry;
+    if(!g.boundingBox)g.computeBoundingBox();
+    if(!g.boundingBox)return;
+    const d=g.boundingBox.getSize(new THREE.Vector3());
+    // Avoid casting from entire terrain tiles, roads and large background meshes.
+    if(d.y>.08&&Math.max(d.x,d.z)<45)o.castShadow=true;
+   });
+  }
+  const oldExposure=this.toneMappingExposure;
+  this.toneMappingExposure=1.13;
+  try{return originalRender.call(this,scene,cam);}
+  finally{this.toneMappingExposure=oldExposure;}
+ };
+}
+}})({antialias:!touchDevice,powerPreference:'high-performance'});renderer=render;renderer.domElement.className='world';document.body.prepend(renderer.domElement);renderer.setPixelRatio(Math.min(devicePixelRatio,touchDevice?1.2:1.5));renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.38;
  scene=new THREE.Scene();scene.background=new THREE.Color(0x30394b);scene.fog=new THREE.FogExp2(0x30394b,.0065);
  camera=new THREE.PerspectiveCamera(59,1,.12,600);resize();
  course=new THREE.CatmullRomCurve3(coords.map(([x,z])=>new THREE.Vector3(x,0,z)),true,'centripetal');course.arcLengthDivisions=2000;course.updateArcLengths();
@@ -10102,13 +10168,13 @@ function makeRegionSky(){
    void main(){
     vec3 d=normalize(ray);
     float horizon=1.-smoothstep(-.10,.68,d.y);
-    vec3 zenith=vec3(.094,.221,.333),haze=vec3(.364,.455,.476);
+    vec3 zenith=vec3(.065,.195,.39),haze=vec3(.33,.46,.57);
     vec3 color=mix(zenith,haze,horizon);
     vec2 cloudCoords=d.xz*5.0/max(.13,d.y+.29);
     float f=pattern(cloudCoords)*.55+pattern(cloudCoords*2.03)*.30+pattern(cloudCoords*4.11)*.15;
     float cloud=smoothstep(.51,.79,f)*smoothstep(.05,.22,d.y)*.74;
-    vec3 sun=normalize(vec3(-.61,.29,.52));float glow=pow(max(0.,dot(d,sun)),16.);
-    color=mix(color,vec3(.56,.62,.63),cloud)+vec3(.48,.25,.105)*glow;
+    vec3 sun=normalize(vec3(-150.,230.,94.));float mu=max(0.,dot(d,sun));float glow=pow(mu,18.);float disc=smoothstep(.99993,.99998,mu);
+    color=mix(color,vec3(.65,.70,.74),cloud)+vec3(.55,.38,.20)*glow+vec3(7.,5.8,4.4)*disc;
     gl_FragColor=vec4(color,1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -10130,7 +10196,7 @@ function terrainDetail(){
   g.putImageData(image,0,0);
  });
  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
- tex.anisotropy=Math.min(6,renderer.capabilities.getMaxAnisotropy());
+ tex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
  return tex;
 }
 
@@ -10142,8 +10208,8 @@ function makeOpenWorld(){
  set.add(terrainMesh());
  const sea=new THREE.Mesh(new THREE.PlaneGeometry(MAP_HALF*2.4,MAP_HALF*2.4),material(0x3d696e,.42,{metalness:.22}));
  sea.rotation.x=-Math.PI/2;sea.position.y=SEA_LEVEL;set.add(sea);
- const ambient=new THREE.HemisphereLight(0xe3f3ff,0x807262,1.8);
- const sun=new THREE.DirectionalLight(0xffe2b6,1.65);sun.position.set(-150,240,80);set.add(ambient,sun);
+ const ambient=new THREE.HemisphereLight(0xdcecff,0x82775c,1.22);
+ const sun=(()=>{const l=new THREE.DirectionalLight(0xffefda,2.45);l.userData.ruptureSolar=true;return l;})();sun.position.set(-150,230,94);set.add(ambient,sun);
  const asphalt=material(0x737c82,.58,{map:roadTexture,side:THREE.DoubleSide});
  const paint=material(0xf2e3bb,.78,{side:THREE.DoubleSide});
  const border=material(0xb5b4a7,.87,{side:THREE.DoubleSide});
