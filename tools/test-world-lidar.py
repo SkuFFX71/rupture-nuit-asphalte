@@ -8,4 +8,7 @@ assert p is not None and len(p[1])==18 and len(p[2])==12,p
 assert m.fit_profile(pts,lambda xy:np.full(len(xy),np.nan),100) is None
 q=m.fit_profile(pts,lambda xy:np.full(len(xy),106.),100)
 assert q is not None and len(q[1])==12,q
-print('Synthetic gable, flat and missing coverage tests passed')
+assert m.fit_profile(pts[::-1],lambda xy:100+5+2*(1-2*abs(xy[:,1]/8-.5)),100) is not None
+assert m.fit_profile(pts[:3],lambda xy:np.full(len(xy),106.),100) is None
+assert m.fit_profile(pts,lambda xy:np.full(len(xy),106.),float('nan')) is None
+print('Synthetic gable, flat, reversed winding, invalid and missing coverage tests passed')

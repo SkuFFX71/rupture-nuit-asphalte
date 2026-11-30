@@ -3,14 +3,33 @@ on:
   push:
     paths:
       - 'bfc/world-engine/**'
-      - 'tools/fit-world-lidar.py'
-      - 'tools/test-world-studio.mjs'
+      - 'tools/*world*.py'
+      - 'tools/test-world-*.mjs'
       - '.github/workflows/test-world-engine.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  checks:
+  geometry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tools/test-world-studio.mjs
+  lidar-and-patches:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m py_compile tools/fit-world-lidar.py tools/fetch-world-sources.py tools/apply-world-patch.py
+      - run: python -m pip install numpy rasterio
+      - run: python tools/test-world-lidar.py
+      - run: python tools/test-world-patch.py
+  browser:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,10 +39,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: node tools/test-world-studio.mjs
-      - run: python -m py_compile tools/fit-world-lidar.py tools/fetch-world-sources.py tools/apply-world-patch.py
-      - run: python -m pip install numpy rasterio
-      - run: python tools/test-world-lidar.py
       - run: npm install --no-save playwright
       - run: npx playwright install --with-deps chromium
       - run: |

@@ -18,10 +18,13 @@ def footprints(path,scale,pad,ox,oz):
         if kind<=1 and len(parts)==1 and len(parts[0])==4:yield str(ident),parts[0],h*.1
 def fit_profile(pts,sample,ground):
     # Reject irregular rectangles and weak raster coverage rather than inventing measurements.
-    p=np.asarray(pts,dtype=float);edges=np.roll(p,-1,axis=0)-p;l=np.linalg.norm(edges,axis=1)
+    p=np.asarray(pts,dtype=float)
+    if p.shape!=(4,2) or not np.isfinite(p).all() or not np.isfinite(ground):return None
+    edges=np.roll(p,-1,axis=0)-p;l=np.linalg.norm(edges,axis=1)
     if min(l)<4 or max(l)>60 or max(abs(np.sum(edges*np.roll(edges,-1,axis=0),axis=1)/(l*np.roll(l,-1))))>.12:return None
     if abs(l[0]-l[2])>.12*max(l) or abs(l[1]-l[3])>.12*max(l):return None
-    if np.cross(p[1]-p[0],p[2]-p[0])>0:p=p[::-1]
+    a2,b2=p[1]-p[0],p[2]-p[0]
+    if a2[0]*b2[1]-a2[1]*b2[0]>0:p=p[::-1]
     if np.linalg.norm(p[1]-p[0])<np.linalg.norm(p[2]-p[1]):p=np.roll(p,-1,axis=0)
     a,b,d,e=p;u=b-a;v=e-a;center=(p.min(axis=0)+p.max(axis=0))/2
     uv=np.array([(i,j) for i in np.linspace(.12,.88,9) for j in np.linspace(.12,.88,9)])
@@ -35,6 +38,7 @@ def fit_profile(pts,sample,ground):
     eave,rise=np.linalg.lstsq(X[mask],z[mask],rcond=None)[0]
     flat=float(np.median(z[mask]));err=float(np.sqrt(np.mean((z[mask]-flat)**2)));ferr=float(np.sqrt(np.mean((z[mask]-X[mask]@[eave,rise])**2)))
     if ferr>1.1 and err>.65:return None
+    if not np.isfinite([eave,rise,flat,err,ferr]).all():return None
     if .45<rise<6 and eave>2 and ferr<err*.85:
         vertices=[[*q,eave] for q in p]+[[*((a+e)/2),eave+rise],[*((b+d)/2),eave+rise]]
         faces=[0,1,5,0,5,4,3,4,5,3,5,2];walls=[0,1,1,5,5,2,2,3,3,4,4,0]
