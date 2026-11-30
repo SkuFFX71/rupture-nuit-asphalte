@@ -74,3 +74,6 @@ Trois budgets visuels (`quality=low`, `balanced`, `high`) et mode automatique pa
 
 ## V2.0 RC1 — validation et corrections visuelles
 Inspection des captures réelles V1.9 : toits LiDAR facettés, maçonneries sombres, terrain peu texturé. Normales des profils mesurés lissées uniquement entre faces d'orientation proche (seuil cosinus .93), arêtes franches conservées ; sommets et collisions inchangés. Relief des textures légèrement adouci, maçonnerie et lumière ambiante calibrées, détail photographique du terrain plus contrasté à courte distance. Le mode de qualité peut être changé par `region.quality.setMode` pour les contrôles comparatifs. Validation de trois lieux en jeu, comparaison des budgets low/high, tests physiques et shader. Ce jalon ne garantit ni la fidélité photographique de chaque bâtiment ni un débit d'images sur un appareil donné.
+
+## Correctif démarrage iOS 2.0.1
+Profil `safe=1` (automatique sur iPhone/iPad), `safe=0` pour rétablir les effets. Préchargement de la tuile principale uniquement, puis tuiles voisines près des limites ; plus de 25 tuiles demandées simultanément. Matériaux de secours, pas d'atlas PBR lourd, nuages, reflets locaux, ombres de contact ou cultures détaillées. Géométrie, routes et physique conservées. Test de démarrage navigateur mobile émulé ; un appareil iOS physique reste nécessaire pour validation finale.

@@ -1,13 +1,14 @@
-import {attachQuality} from './world-quality.js?v=2.0';
+import {safeStartup} from './world-safe.js?v=2.0.1';
+import {attachQuality} from './world-quality.js?v=2.0.1';
 import {attachWorldAtmosphere} from './world-atmosphere.js?v=1.7';
 import {attachWorldReflections} from './world-reflections.js?v=1.9';
 import {WorldContactShadows} from './world-contact.js?v=1.9';
 import {installWorldLighting} from './world-lighting.js?v=2.0';
-import {photographicSurface,applyWorldGroundDetail} from './world-materials.js?v=2.0';
+import {photographicSurface,applyWorldGroundDetail} from './world-materials.js?v=2.0.1';
 import {roadTextures,uniquePanels} from './world-roads.js?v=1.1';
 import { GameGPS } from './gps.js?v=1';
 import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=1.1-world-engine';
-import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=2.0-world-engine';
+import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=2.0.1-world-engine';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=1.3';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
@@ -326,6 +327,7 @@ export class Region {
 
   constructor(base, manifest) {
     this.config = manifest;
+    this.safeStartup=safeStartup();
     this.osmWaterTiles = new Set(manifest.osmWaterTiles||[]);
     this.size = manifest.tileSize;
     this.base = base;
@@ -362,18 +364,20 @@ export class Region {
   attach(THREE, scene, terrainTexture, asphaltTexture, roadKitLoader) {
     this.THREE = THREE;
     this.scene = scene;
-    this.worldLighting=installWorldLighting(THREE,scene);
-    this.atmosphere=attachWorldAtmosphere(THREE,scene,this.worldLighting,()=>typeof worldState!=='undefined'?worldState?.sky:null);
+    if(!this.safeStartup){
+      this.worldLighting=installWorldLighting(THREE,scene);
+      this.atmosphere=attachWorldAtmosphere(THREE,scene,this.worldLighting,()=>typeof worldState!=='undefined'?worldState?.sky:null);
+    }
     // The existing classic game script exposes the active car as a global lexical binding.
-    this.reflections=attachWorldReflections(THREE,scene,()=>typeof car!=='undefined'?car?.root:null,()=>this.buildingRevision);
+    if(!this.safeStartup)this.reflections=attachWorldReflections(THREE,scene,()=>typeof car!=='undefined'?car?.root:null,()=>this.buildingRevision);
     this.buildingLoader=roadKitLoader;
-    const groundDetail=photographicSurface(THREE,'grass-detail',terrainTexture,4);
-    const asphaltPhoto=photographicSurface(THREE,'asphalt',asphaltTexture);
+    const groundDetail=this.safeStartup?terrainTexture:photographicSurface(THREE,'grass-detail',terrainTexture,4);
+    const asphaltPhoto=this.safeStartup?asphaltTexture:photographicSurface(THREE,'asphalt',asphaltTexture);
     this.terrainMaterial = new THREE.MeshStandardMaterial({map:groundDetail,vertexColors:true,roughness:.99});
     if(this.forestConfig)this.forestView = new RegionForest(THREE,scene,this);
-    if(this.parcelConfig)this.cropView = new RegionCrops(THREE,scene,this);
+    if(this.parcelConfig&&!this.safeStartup)this.cropView = new RegionCrops(THREE,scene,this);
     if(this.hedgeConfig)this.hedgeView=new RegionHedges(THREE,scene,this);
-    this.roadMaterial = roadMaterial(THREE, asphaltPhoto,new URLSearchParams(location.search).get('worldengine')!=='0');
+    this.roadMaterial = roadMaterial(THREE, asphaltPhoto,!this.safeStartup&&new URLSearchParams(location.search).get('worldengine')!=='0');
     this.siteAsphaltTexture=asphaltPhoto;
     this.bridgeMaterial=new THREE.MeshStandardMaterial({color:0xa5a29a,roughness:.88,side:THREE.DoubleSide});
     if((this.roadKitConfig||this.trafficConfig)&&roadKitLoader){
@@ -386,7 +390,7 @@ export class Region {
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:THREE.DoubleSide});
     this.buildingMaterial=regionalBuildingMaterial(THREE);
     this.buildingView=new RegionBuildingDetails(THREE,scene,this);
-    this.contactShadows=new WorldContactShadows(THREE,scene,this);
+    if(!this.safeStartup)this.contactShadows=new WorldContactShadows(THREE,scene,this);
     this.landmarkSigns=new LandmarkSigns(THREE,scene,this);
     this.quality=attachQuality(THREE,scene,this);this.quality.apply();
     if(!this.gps)this.gps=new GameGPS(this);
@@ -458,7 +462,7 @@ export class Region {
     if(tile.parcels&&tile.terrain?.indices.length)terrainMaterial=parcelGroundMaterial(THREE,terrainMaterial,tile.parcels,this.parcelConfig);
     const ground=this.config.localGround?.[id(tile.x,tile.z)];
     if(ground?.asset&&tile.lod<=2&&tile.terrain?.indices.length)terrainMaterial=localGroundMaterial(THREE,terrainMaterial,this.terrainMaterial,this.base,ground);
-    applyWorldGroundDetail(terrainMaterial);
+    if(!this.safeStartup)applyWorldGroundDetail(terrainMaterial);
     for (const [layer, material] of [[tile.terrain,terrainMaterial],[tile.water,this.waterMaterial],[tile.road,this.roadMaterial],
       [tile.bridges?.asphalt,this.roadMaterial]]) {
       if (!layer?.indices.length) continue;
@@ -616,8 +620,12 @@ export class Region {
     if (key === this.focus && !force) return;
     this.focus = key;
     const priorities = [];
-    for (let dz = -2; dz <= 2; dz++) {
-      for (let dx = -2; dx <= 2; dx++) priorities.push([Math.max(Math.abs(dx), Math.abs(dz)), dx, dz]);
+    const radius=this.safeStartup?1:2;
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dx = -radius; dx <= radius; dx++){
+        if(this.safeStartup&&(dx!==0&&dx!==edgeX||dz!==0&&dz!==edgeZ))continue;
+        priorities.push([Math.max(Math.abs(dx), Math.abs(dz)), dx, dz]);
+      }
     }
     priorities.sort((a, b) => a[0] - b[0]);
     this.targets = new Set(priorities.map(([,dx,dz]) => id(i + dx, j + dz)));
@@ -662,7 +670,7 @@ export class Region {
     try {
       const data = await this.request(i, j, 1,true);
       if (!data) throw new Error('Ce secteur est hors de la région.');
-      if(!data.remote)await Promise.all(neighbors.filter(([a,b])=>Object.hasOwn(this.config.tiles,id(a,b))).map(([a,b]) => this.request(a,b,2)));
+      if(!data.remote&&!this.safeStartup)await Promise.all(neighbors.filter(([a,b])=>Object.hasOwn(this.config.tiles,id(a,b))).map(([a,b]) => this.request(a,b,2)));
     } finally { this.pins.clear(); }
   }
 

@@ -1,3 +1,4 @@
+import {safeStartup} from './world-safe.js?v=2.0.1';
 // World Engine 1.9: quality budgets affect visuals only.
 import {visualQuality} from './world-nature.js?v=1.3';
 export const QUALITY=Object.freeze({
@@ -30,7 +31,7 @@ export class QualityController{
  }
 }
 export function attachQuality(THREE,scene,region){
- const q=new QualityController({mode:new URLSearchParams(location.search).get('quality')||'auto',mobile:visualQuality()==='mobile'});
+ const q=new QualityController({mode:safeStartup()?'low':new URLSearchParams(location.search).get('quality')||'auto',mobile:visualQuality()==='mobile'});
  const apply=()=>{
   const b=q.budget;
   if(region.atmosphere)region.atmosphere.material.uniforms.detail.value=b.clouds;

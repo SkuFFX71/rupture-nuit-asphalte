@@ -1,6 +1,7 @@
+import {safeStartup} from './world-safe.js?v=2.0.1';
 import {wallTop,finishingStyle} from './world-architecture.js?v=1.8';
 import {visualQuality} from './world-nature.js?v=1.3';
-import { worldPbr, atlasGLSL } from './world-materials.js?v=2.0';
+import { worldPbr, atlasGLSL } from './world-materials.js?v=2.0.1';
 import { resolveFacade } from './world-facades.js?v=0.2';
 const DETAIL_DISTANCE = 150;
 const CANDIDATE_LIMIT = 180;
@@ -87,6 +88,10 @@ function surfaceMaps(THREE, roof, corrugated=false) {
 
 export function regionalBuildingMaterial(THREE) {
   const walls=surfaceMaps(THREE,false),roof=surfaceMaps(THREE,true),metal=surfaceMaps(THREE,false,true);
+  if(safeStartup()){
+    const material=new THREE.MeshStandardMaterial({map:walls.color,vertexColors:true,roughness:.88,side:THREE.DoubleSide});
+    material.userData.worldPbr={ready:{value:0},layout:{value:new THREE.Vector2(3,2)}};return material;
+  }
   const material=new THREE.MeshStandardMaterial({map:walls.color,normalMap:walls.normal,roughnessMap:walls.rough,
     roughness:1,vertexColors:true,side:THREE.DoubleSide});
   const pbr=worldPbr(THREE,walls);

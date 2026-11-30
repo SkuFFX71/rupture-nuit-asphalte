@@ -1,7 +1,9 @@
+import {safeStartup} from './world-safe.js?v=2.0.1';
 import {visualQuality} from './world-nature.js?v=1.3';
 // Optional shared PBR atlas; procedural fallback when unavailable.
 export function worldPbr(THREE,fallback){
  const ready={value:0},layout={value:new THREE.Vector2(3,2)},maps={color:{value:fallback.color},normal:{value:fallback.normal},rough:{value:fallback.rough}};
+ if(safeStartup())return {ready,maps,layout};
  const base=new URL('./data/world-materials/',import.meta.url),loader=new THREE.TextureLoader();
  Promise.all(Object.keys(maps).map(name=>new Promise((resolve,reject)=>{
   loader.load(new URL('atlas-'+name+'.jpg?v=1.4',base).href,t=>{
