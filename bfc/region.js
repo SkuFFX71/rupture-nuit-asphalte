@@ -41,14 +41,20 @@ function sidewalkLayer(THREE,tile,config){
     return Math.hypot(x-a-u*t,z-b-v*t);
   };
   const paths=[];
+  // Paved pedestrian links mapped in the centre of L'Abergement-Sainte-Colombe.
+  // These are existing graph coordinates, not synthetic roadside offsets.
+  const civicPath=(x,z)=>tile.x===0&&tile.z===-5&&x>=3229&&x<=3249&&z>=-39994&&z<=-39967;
+  let metres=0, civicMetres=0;
+  tile.sidewalkAt=undefined;
   for(let i=0;i<roads.length;i+=5){
     const meta=roads[i+4],kind=meta&255,flags=meta>>>24;
-    if(flags&7||((meta>>>16)&255)!==0||tile.deckIndex?.has(i/5))continue;
+    if(flags&3||tile.deckIndex?.has(i/5))continue;
+    if(kind===9&&((meta>>>16)&255)!==0)continue;
     const a=roads[i]/scale,b=roads[i+1]/scale,c=roads[i+2]/scale,d=roads[i+3]/scale;
     const l=Math.hypot(c-a,d-b);if(l<.15)continue;
     const row=[a,b,c,d,roadWidth(meta)/2,(c-a)/l,(d-b)/l,kind,l];
     if(kind===9)paths.push(row);
-    else if(kind<=7)add(bins,row,row[4]+5);
+    else if(kind<=7&&!(flags&4))add(bins,row,row[4]+5);
   }
   const pos=[],col=[],idx=[];
   const h=renderedHeight(tile.terrain,config,tile.lod,(x,z)=>localGridHeight(tile.detail,x,z)??gridHeight(tile.elevation,config,x,z));
@@ -68,11 +74,12 @@ function sidewalkLayer(THREE,tile,config){
       const candidates=bins.get(key(x,z))||[];
       let near=Infinity;
       for(const r of candidates){
-        if(r[7]<2||r[7]>7||Math.abs(dx*r[5]+dz*r[6])<.90)continue;
+        if(r[7]<2||r[7]>7||Math.abs(dx*r[5]+dz*r[6])<.85)continue;
         const gap=dist(x,z,r)-r[4];
         if(gap>=w-.05&&gap<=w+2.2)near=Math.min(near,gap);
       }
-      if(!Number.isFinite(near))continue;
+      const civic=civicPath(x+tile.originX,z+tile.originZ);
+      if(!Number.isFinite(near)&&!civic)continue;
       const corners=[[a+dx*s+nx*w,b+dz*s+nz*w],[a+dx*t+nx*w,b+dz*t+nz*w],
         [a+dx*t-nx*w,b+dz*t-nz*w],[a+dx*s-nx*w,b+dz*s-nz*w]];
       // Never run a raised kerb across a carriageway or a driveway.
@@ -80,20 +87,22 @@ function sidewalkLayer(THREE,tile,config){
       const top=corners.map(([u,v])=>[u,h(u,v)+.22,v]);
       const low=corners.map(([u,v])=>[u,h(u,v)+.085,v]);
       const shade=.35+.035*Math.sin((x+tile.originX)*.73+(z+tile.originZ)*.41);
-      quad(top[0],top[1],top[2],top[3],[shade,shade*.99,shade*.96]);
+      quad(top[3],top[2],top[1],top[0],[shade,shade*.99,shade*.96]);
       quad(low[0],low[1],top[1],top[0],[.45,.44,.41]);
       quad(low[2],low[3],top[3],top[2],[.45,.44,.41]);
       // Keep height sampling local, in the same footprint used for rendering.
       add(walks,[a+dx*s,b+dz*s,a+dx*t,b+dz*t,w,dx,dz],w);
+      metres+=t-s;if(civic)civicMetres+=t-s;
     }
   }
+  tile.sidewalkStats={metres,civicMetres,triangles:idx.length/3};
   if(!idx.length)return null;
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
   g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();
   const material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.94,side:THREE.DoubleSide});
   material.userData.localRoadside=true;
-  const mesh=new THREE.Mesh(g,material);mesh.name='Trottoirs procéduraux (tracés piétons rapprochés)';
+  const mesh=new THREE.Mesh(g,material);mesh.name='Trottoirs procéduraux · tracés piétons';
   mesh.position.set(tile.originX,0,tile.originZ);mesh.receiveShadow=true;
   tile.sidewalkAt=(x,z)=>{
     for(const r of walks.get(key(x,z))||[]){
