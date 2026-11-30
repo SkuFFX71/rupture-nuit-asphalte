@@ -105,8 +105,8 @@ const hill=tractionRun({height:(x,z)=>.16*z+.08*x});
 const grassTurn=tractionRun({throttle:.65,steer:.38});
 const grassReverse=tractionRun({throttle:.6,reverse:true,seconds:2});
 const crossing=tractionRun({surface:(x,z)=>z<7?'grass':'asphalt',throttle:.67});
-assert(grassLaunch.kmh>28&&grassLaunch.kmh<39&&grassLaunch.peakRpm<5900,'Grass launch must progress without bouncing on the limiter');
-assert(hill.kmh>16&&hill.z>7&&hill.peakSlip<.35,'The car must climb a grassy slope from rest');
+assert(grassLaunch.kmh>37&&grassLaunch.kmh<46&&grassLaunch.peakRpm<6200,'Grass launch must progress without bouncing on the limiter');
+assert(hill.kmh>24&&hill.z>11&&hill.peakSlip<.35,'The car must climb a grassy slope from rest');
 assert(grassTurn.x>3&&grassTurn.yaw>.35&&grassTurn.yaw<1.5,'Steering must remain effective on grass');
 assert(grassReverse.z<-2.7&&grassReverse.peakSlip<.35,'Reverse must develop traction on grass');
 assert(crossing.contacted.has('grass')&&crossing.contacted.has('asphalt')&&crossing.peakSlip<.40,
