@@ -45,5 +45,6 @@ begin
 end;
 function ShouldInstallPrereqs(): Boolean;
 begin
+  if WizardSilent then begin Result := False; Exit; end;
   Result := MsgBox('Installer les composants Windows nécessaires (Visual C++ et DirectX) ?', mbConfirmation, MB_YESNO) = IDYES;
 end;
