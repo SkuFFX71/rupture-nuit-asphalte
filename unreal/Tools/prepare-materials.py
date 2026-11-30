@@ -18,12 +18,13 @@ def store(name,im,rough=False):
     im.convert('RGB').save(dst/(name+'.jpg'),quality=95,subsampling=0)
     return 'textures/'+name+'.jpg'
 def download(asset):
-    filename=f'{asset}_{a.resolution}-JPG.zip';cache=a.out/'cache'/filename;cache.parent.mkdir(exist_ok=True)
+    filename=f'{asset}_{a.resolution}-JPG.zip';print('Import original PBR',filename,flush=True);cache=a.out/'cache'/filename;cache.parent.mkdir(exist_ok=True)
     if not cache.exists():
         url='https://ambientcg.com/get?'+urllib.parse.urlencode({'file':filename})
         for attempt in range(3):
             try:
-                with urllib.request.urlopen(url,timeout=120) as r: raw=r.read(150_000_001)
+                req=urllib.request.Request(url,headers={'User-Agent':'RuptureWorldEngine/0.3'})
+                with urllib.request.urlopen(req,timeout=120) as r: raw=r.read(150_000_001)
                 if len(raw)>150_000_000:raise ValueError('Texture archive too large')
                 with zipfile.ZipFile(io.BytesIO(raw)) as z:
                     if z.testzip():raise ValueError('Invalid texture archive')
