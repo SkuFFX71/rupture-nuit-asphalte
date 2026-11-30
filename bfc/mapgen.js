@@ -268,7 +268,7 @@ export function roadOffsets(tile, x, z, radius) {
 }
 
 export async function generate(base) {
-  const url = new URL('data/manifest.json?v=0.5.18-region', base);
+  const url = new URL('data/manifest.json?v=0.5.21', base);
   const reply = await fetch(url);
   if (!reply.ok) throw new Error(`Données régionales indisponibles (${reply.status}).`);
   return reply.json();

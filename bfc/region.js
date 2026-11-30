@@ -1,7 +1,7 @@
-import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.18-region';
+import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.21';
 import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=0.5.19-landmarks';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
-import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.10';
+import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.21';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
 import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.19-landmarks';
 import { renderedHeight, zebraMesh } from './roadkit-layout.js?v=0.5.15-rc1';
@@ -9,6 +9,7 @@ import { RoadKitModels } from './roadkit-models.js?v=0.5.17-boullerand';
 import { bridgeOffset } from './bridge-decks.js?v=0.5.15-bridge';
 import { RegionHedges } from './hedges.js?v=0.5.18-region';
 import { Landmarks, LandmarkSigns, LANDMARK_TYPES } from './landmarks.js?v=1';
+import { applyGardenGround } from './garden-ground.js?v=2';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
@@ -73,6 +74,7 @@ function localGroundMaterial(THREE, base, sharedBase, source, specification) {
       if(photoMix>0.0)diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(localPhoto,photoUV).rgb,photoMix);
     `);
   };
+  if(specification.garden)applyGardenGround(THREE,material,source,specification.garden);
   return material;
 }
 
@@ -380,11 +382,12 @@ export class Region {
     for (const mesh of tile.meshes || []) {
       mesh.removeFromParent();
       mesh.geometry.dispose();
-      const {forestTexture,parcelTexture,localGroundTexture}=mesh.material.userData;
+      const {forestTexture,parcelTexture,localGroundTexture,gardenTextures}=mesh.material.userData;
       if(forestTexture||parcelTexture||localGroundTexture){
         forestTexture?.dispose();
         parcelTexture?.dispose();
         localGroundTexture?.dispose();
+        gardenTextures?.forEach(texture=>texture.dispose());
         mesh.material.dispose();
       }
       if(mesh.material.userData.localRoadside){

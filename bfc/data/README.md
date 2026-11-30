@@ -28,6 +28,12 @@ Le lot `rue-boullerand.glb` complète le pilote avec 49 autres bâtiments jusqu�
 blender -b -P tools/build-bfc-street.py -- tools/bfc-boullerand-street.json rue-boullerand.glb
 ```
 
+Le jardin local est déclaré dans `localGround` pour la tuile `0_-6`. Les positions utilisent les mètres de la tuile. Le masque du jardin mélange la pelouse et le gravier aux abords d’après la vue aérienne. Les textures de couleur et les normales dérivent de [Grass 005](https://ambientcg.com/a/Grass005) et [Gravel 022](https://ambientcg.com/a/Gravel022) sous [CC0 1.0](https://docs.ambientcg.com/license/). Avec Pillow et les archives officielles 1K-JPG, reconstruis ces fichiers depuis la racine du dépôt.
+
+```sh
+python tools/build-bfc-boullerand-garden.py Gravel022_1K-JPG.zip Grass005_1K-JPG.zip bfc/data/ground/boullerand-garden
+```
+
 `buildings/` contient les empreintes des bâtiments importées à partir des mêmes extraits OSM et redistribuées sous ODbL 1.0. Les anneaux intérieurs représentent les cours. Les hauteurs sont prises dans les tags OSM quand elles sont disponibles, puis estimées à partir du nombre de niveaux ou du type de bâtiment. `neighbor-regions.json` décrit les zones qui chargent leurs routes OpenStreetMap via OpenFreeMap et leur relief Mapzen sur Internet. `career-races.json` contient les départs et les parcours sélectionnés dans la couche routière locale.
 
 Les volumes régionaux sont regroupés en secteurs de 512 ou 768 m. Les façades des bâtiments proches reçoivent des fenêtres, encadrements, volets, portes et gouttières instanciés. Les toits à pans sans relevé sont estimés à partir de l’emprise et de la hauteur de bâtiments résidentiels rectangulaires. Les profils LiDAR disponibles et les modèles détaillés du hameau de Boullerand restent prioritaires. Les matériaux PBR de cette couche sont générés par le jeu.
