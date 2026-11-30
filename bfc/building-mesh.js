@@ -10,7 +10,7 @@ const SAINT_MARTIN={id:'159850797056',x:3146.35,z:-39954.1,yaw:-.15,peak:15.35};
 // The existing supermarket landmark anchors the pilot; other industrial buildings
 // can opt in using industrialCladding once their classification is verified.
 export function usesCorrugatedCladding(b) {
-  if(b.industrialCladding===true)return true;
+  if(b.industrialCladding===true||['127653708288','127654144512','127653701632'].includes(b.id))return true;
   const x=3550-b.x,z=-39770-b.z;
   if(b.w*b.d<80||Math.abs(x)>b.w*.5+2.5||Math.abs(z)>b.d*.5+2.5)return false;
   const a=b.polygon,n=b.rings[1]??a.length/2;
@@ -87,6 +87,7 @@ export function unpackBuildings(raw, cfg, x0, z0, height, profiles) {
       }
     }
     building.roofRise=profile?0:roof||inferredRoofRise(building);
+    if(['127653708288','127654144512','127653701632'].includes(id))building.industrialCladding=true;
     buildings.push(building);
   }
   return buildings;
