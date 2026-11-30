@@ -1,12 +1,13 @@
+import {attachQuality} from './world-quality.js?v=1.9';
 import {attachWorldAtmosphere} from './world-atmosphere.js?v=1.7';
-import {attachWorldReflections} from './world-reflections.js?v=1.6';
-import {WorldContactShadows} from './world-contact.js?v=1.5';
+import {attachWorldReflections} from './world-reflections.js?v=1.9';
+import {WorldContactShadows} from './world-contact.js?v=1.9';
 import {installWorldLighting} from './world-lighting.js?v=1.3';
 import {photographicSurface,applyWorldGroundDetail} from './world-materials.js?v=1.3.1';
 import {roadTextures,uniquePanels} from './world-roads.js?v=1.1';
 import { GameGPS } from './gps.js?v=1';
 import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=1.1-world-engine';
-import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=1.8-world-engine';
+import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=1.9-world-engine';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=1.3';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
@@ -14,7 +15,7 @@ import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.
 import { renderedHeight, zebraMesh } from './roadkit-layout.js?v=0.5.15-rc1';
 import { RoadKitModels } from './roadkit-models.js?v=0.5.17-boullerand';
 import { bridgeOffset } from './bridge-decks.js?v=0.5.15-bridge';
-import { RegionHedges } from './hedges.js?v=1.3';
+import { RegionHedges } from './hedges.js?v=1.9';
 import { Landmarks, LandmarkSigns, LANDMARK_TYPES } from './landmarks.js?v=5';
 import { applyGardenGround } from './garden-ground.js?v=2';
 import { addCarrefour, carrefourPaved } from './carrefour-site.js?v=2';
@@ -387,6 +388,7 @@ export class Region {
     this.buildingView=new RegionBuildingDetails(THREE,scene,this);
     this.contactShadows=new WorldContactShadows(THREE,scene,this);
     this.landmarkSigns=new LandmarkSigns(THREE,scene,this);
+    this.quality=attachQuality(THREE,scene,this);this.quality.apply();
     if(!this.gps)this.gps=new GameGPS(this);
     for (const tile of this.tiles.values()) this.draw(tile);
   }
@@ -634,7 +636,10 @@ export class Region {
 
   cullBuildings(tile,x,z) {
     for(const part of tile.buildingViews||[]){
-      part.mesh.visible=(part.x-x)**2+(part.z-z)**2<=BUILDING_RANGE**2;
+      const range=this.quality?.budget.buildings??BUILDING_RANGE;
+      const distance=(part.x-x)**2+(part.z-z)**2;
+      part.mesh.visible=distance<=(range+(part.mesh.visible?90:0))**2;
+      part.mesh.castShadow=distance<=380**2;
     }
   }
 

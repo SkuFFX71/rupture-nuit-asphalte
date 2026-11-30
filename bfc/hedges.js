@@ -62,10 +62,11 @@ export class RegionHedges {
     if(this.i===i&&this.j===j&&this.revision===revision)return;
     this.i=i;this.j=j;this.revision=revision;
     const distance=b=>(b.x-x)**2+(b.z-z)**2;
-    const items=this.region.nearbyHedges(x,z,RANGE).filter(b=>distance(b)<=RANGE**2)
+    const budget=this.region.quality?.budget,range=budget?.hedges??RANGE;
+    const items=this.region.nearbyHedges(x,z,range).filter(b=>distance(b)<=range**2)
       .sort((a,b)=>distance(a)-distance(b));
     const {plants,pose,color}=this;
-    plants.count=Math.min(items.length,LIMIT);
+    plants.count=Math.min(items.length,budget?.hedgeLimit??LIMIT);
     for(let k=0;k<plants.count;k++){
       const b=items[k];
       pose.position.set(b.x,b.y,b.z);

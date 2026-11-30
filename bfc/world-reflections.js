@@ -63,7 +63,10 @@ export class WorldReflections{
    root.visible=false;
    // Do not recalculate shadow maps six times; use the current main-camera maps.
    if(renderer.shadowMap)renderer.shadowMap.autoUpdate=false;
-   this.cube.update(renderer,this.scene);
+   // Only the nearby scene is relevant to the short-range reflection probe.
+   const hidden=[];
+   for(const node of this.scene.children){if(!node.visible||node===root||!node.isMesh||node.isInstancedMesh||node.name==='World Engine · ciel atmosphérique')continue;if(node.name!=='Volumes bâtis régionaux')continue;const geometry=node.geometry;if(!geometry)continue;if(!geometry.boundingSphere)geometry.computeBoundingSphere();if(!geometry.boundingSphere)continue;const center=geometry.boundingSphere.center.clone().applyMatrix4(node.matrixWorld);const radius=geometry.boundingSphere.radius*node.matrixWorld.getMaxScaleOnAxis();if(center.distanceTo(this.position)>420+radius){node.visible=false;hidden.push(node);}}
+   try{this.cube.update(renderer,this.scene);}finally{for(const node of hidden)node.visible=true;}
    for(const [m,old] of this.previous)if(!materials.has(m)){m.envMap=old.map;m.envMapIntensity=old.intensity;m.needsUpdate=true;this.previous.delete(m);}
    for(const m of materials){
     if(!this.previous.has(m))this.previous.set(m,{map:m.envMap,intensity:m.envMapIntensity});

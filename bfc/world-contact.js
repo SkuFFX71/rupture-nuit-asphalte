@@ -36,7 +36,7 @@ export class WorldContactShadows{
   this.mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);this.mesh.name='World Engine · ombres de contact';this.mesh.renderOrder=2;this.mesh.frustumCulled=false;scene.add(this.mesh);
  }
  update(x,z){
-  const key=Math.floor(x/14)+'_'+Math.floor(z/14)+'_'+this.region.buildingRevision;
+  const key=Math.floor(x/14)+'_'+Math.floor(z/14)+'_'+this.region.buildingRevision+'_'+this.range+'_'+this.budget;
   if(this.key===key)return;this.key=key;
   const dist=b=>Math.hypot(Math.max(0,Math.abs(b.x-x)-b.w*.5),Math.max(0,Math.abs(b.z-z)-b.d*.5));
   const buildings=this.region.nearbyBuildings(x,z,this.range).filter(b=>dist(b)<this.range).sort((a,b)=>dist(a)-dist(b)).slice(0,180);
