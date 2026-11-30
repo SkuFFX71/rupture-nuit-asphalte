@@ -177,7 +177,11 @@
           wheel.slipAngle = Math.atan2(lateral, floor);
           const base = tireGrip(wheel, cfg);
           const maxX = cfg.muX * base, maxY = lateralMu * base;
-          const sideDemand = -magic(wheel.slipAngle, lateralCurve);
+          const curveDemand=magic(wheel.slipAngle,lateralCurve);
+          const normalRoad=!car.config.driftAssist&&!input.handbrake&&(kind==='asphalt'||kind==='wet');
+          // Retain a progressive sliding-force tail rather than abruptly losing lateral force after the peak.
+          const slipFloor=normalRoad?.76*clamp(Math.abs(wheel.slipAngle)/.20,0,1):0;
+          const sideDemand=-Math.sign(wheel.slipAngle)*Math.max(Math.abs(curveDemand),slipFloor);
           const slipRatio = omega => (omega * wheel.radius - longitudinal) / floor;
           const rawX = omega => magic(slipRatio(omega), cfg.longitudinal);
           const rawY = omega => {
@@ -251,7 +255,9 @@
       const requested=clamp(input.throttle||0,0,1);
       const rearSlip=Math.max(0,...car.wheels.filter(w=>!w.front).map(w=>Math.abs(w.slip||0)-.7));
       const modulation=car.config.driftAssist&&!input.handbrake?1-.27*clamp(rearSlip/1.1,0,1):1;
-      const throttle=requested*modulation*(1-.72*car.damage.engine);
+      const stable=roadStability(car,input);
+      const roadModulation=stable?1-stable.blend*Math.max(stable.oversteer*.68,stable.yawExcess*.32):1;
+      const throttle=requested*modulation*roadModulation*(1-.72*car.damage.engine);
       const drag = cfg.engineBrakeBase + cfg.engineBrakePerRad * state.omega;
       const idleTorque = drag + (cfg.idleRpm / RPM - state.omega) * cfg.idleGain;
       state.torque = (state.limited ? 0 : sampleTorque(cfg.torqueCurve, rpm) * throttle)
@@ -382,12 +388,17 @@
     },
     step(car, input, dt) {
       const cfg = car.config.brakes, pedal = clamp(input.brake || 0, 0, 1);
+      const stable=pedal<.55?roadStability(car,input):null;
+      // Selective braking generates a corrective yaw moment via the actual tire forces.
+      const esc=stable?clamp((Math.abs(stable.error)-.12)/.65,0,1)*stable.blend:0;
+      const correctSide=stable?Math.sign(stable.error):0;
       const serviceTorque = cfg.maxTorque * pedal * (1 + ((cfg.serviceBoost ?? 1) - 1) * pedal);
       for (const wheel of car.wheels) {
         wheel.absPressure=1;
         const fade = 1 - cfg.maximumFade * clamp((wheel.brakeTemperature - cfg.fadeFrom) / (cfg.fadeTo - cfg.fadeFrom), 0, 1);
         const bias = wheel.front ? cfg.frontBias : 1 - cfg.frontBias;
-        const service = serviceTorque * bias * .5 * fade;
+        const intervention=stable&&wheel.front&&wheel.side===correctSide&&wheel.hit?cfg.maxTorque*.10*esc*(1-pedal):0;
+        const service = (serviceTorque * bias * .5+intervention)*fade;
         wheel.serviceBrake=service;
         wheel.brake = service + (!wheel.front && input.handbrake ? cfg.handbrakeTorquePerRearWheel : 0);
       }
@@ -412,6 +423,30 @@
     }
   };
 
+  // Road stability assistance: use measured tire contact, not a velocity clamp.
+  function roadStability(car,input){
+    if(car.config.stabilityAssist===false||car.config.driftAssist||input.handbrake)return null;
+    const contacts=car.wheels.filter(w=>w.hit&&w.load>150);
+    if(contacts.length<3||contacts.some(w=>w.surface!=='asphalt'&&w.surface!=='wet'))return null;
+    const q=car.body.rotation(),velocity=car.body.linvel();
+    const forward=rotate(q,v(0,0,1)),right=rotate(q,v(1,0,0));
+    const speed=dot(velocity,forward),lateral=dot(velocity,right);
+    if(speed<8)return null;
+    const beta=Math.atan2(lateral,speed),yaw=car.body.angvel().y;
+    const grip=contacts.reduce((sum,w)=>sum+(w.grip??1),0)/contacts.length;
+    const mu=Math.min(car.config.tires.muYFront,car.config.tires.muYRear)*grip;
+    const lateralBudget=GRAVITY*clamp(mu,.35,1.35)*.86;
+    const blend=clamp((speed-8)/9,0,1);
+    const maxAngle=Math.atan(car.config.chassis.wheelbase*lateralBudget/(speed*speed));
+    const desiredYaw=clamp(speed*Math.tan(car.rack)/car.config.chassis.wheelbase,-lateralBudget/speed,lateralBudget/speed);
+    // The velocity vector should align with the heading; a positive beta calls for positive yaw.
+    const desired=desiredYaw+clamp(beta*2.0,-.55,.55);
+    const error=desired-yaw;
+    const oversteer=clamp((Math.abs(beta)-.045)/.17,0,1);
+    const yawExcess=clamp((Math.abs(error)-.10)/.60,0,1);
+    return {speed,beta,yaw,blend,maxAngle,desiredYaw,error,oversteer,yawExcess,grip};
+  }
+
   const steering = {
     reset(car) { car.rack = 0; car.feedback = 0; },
     step(car, input, dt) {
@@ -429,6 +464,14 @@
         available += Math.max(0, cfg.counterSteerMinimumFraction - available) * correction;
       }
       let target=Math.sign(command)*Math.abs(command)**cfg.steeringCurve*available*cfg.maxWheelAngle;
+      const stable=roadStability(car,input);
+      if(stable){
+        const limit=Math.min(Math.abs(target),stable.maxAngle);
+        target+=(Math.sign(target)*limit-target)*stable.blend;
+        // Countersteer smoothly as the rear starts sliding; allow driver input to dominate small slips.
+        const recovery=clamp(stable.beta*.72-stable.yaw*.025,-.18,.18);
+        target+=(recovery-target)*stable.oversteer*stable.blend*.58;
+      }
       if(car.config.driftAssist&&along>4&&!input.handbrake){
         const blend=clamp((Math.abs(slide)-.12)/.30,0,1)*.38*(1-.7*Math.abs(command));
         const correction=clamp(slide-.10*car.body.angvel().y,-cfg.maxWheelAngle,cfg.maxWheelAngle);
@@ -606,5 +649,5 @@
     dispose() { this.world.free(); }
   }
 
-  return { Vehicle, HZ, SUBSTEPS, GRAVITY, RPM, sampleTorque, v, add, sub, mul, dot, cross, norm, rotate, clamp, ZERO, UP };
+  return { Vehicle, HZ, SUBSTEPS, GRAVITY, RPM, sampleTorque, roadStability, v, add, sub, mul, dot, cross, norm, rotate, clamp, ZERO, UP };
 });

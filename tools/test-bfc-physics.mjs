@@ -122,3 +122,41 @@ console.log(`0–50 km/h: ${roadLaunch.timeTo50.toFixed(2)} s on asphalt, ${gras
   `0–80 km/h: ${roadLaunch.timeTo80.toFixed(2)} s on asphalt, ${grassLaunch.timeTo80.toFixed(2)} s on grass.`);
 console.log(`Grass traction: ${hill.kmh.toFixed(1)} km/h after 4 s on a 16% climb, `+
   `${(crossing.peakSlip*100).toFixed(0)}% peak rear slip through the transition.`);
+
+
+// Actual Rapier high-speed steering sweep, including a deliberate rear-slip disturbance.
+function cornerRun(kmh,command,{drift=false,disturb=false,throttle=.35}={}){
+ const config=structuredClone(cfg);config.driftAssist=drift;
+ const v=new P.Vehicle(R,config,{height:()=>0,surface:()=>'asphalt',buildings:()=>[]});
+ for(let i=0;i<120;i++)v.step(input);
+ const speed=kmh/3.6;
+ v.body.setLinvel(P.v(disturb?speed*.15:0,0,speed),true);
+ if(disturb)v.body.setAngvel(P.v(0,-.55,0),true);
+ for(const wheel of v.wheels)wheel.omega=speed/wheel.radius;
+ const gear=Math.min(config.transmission.forwardRatios.length,kmh>120?4:3);
+ v.transmission.gear=gear;
+ v.engine.omega=v.wheels[2].omega*config.transmission.forwardRatios[gear-1]*config.transmission.finalDrive;
+ let peak=0,settled=0,maxRack=0,final=0,heading=0;
+ for(let i=0;i<360;i++){
+  v.step({...input,steer:disturb?0:command,throttle});
+  const velocity=v.body.linvel(),f=P.rotate(v.body.rotation(),P.v(0,0,1));
+  final=Math.abs(Math.atan2(velocity.x*f.z-velocity.z*f.x,velocity.x*f.x+velocity.z*f.z));
+  peak=Math.max(peak,final);if(i>=240)settled=Math.max(settled,final);
+  maxRack=Math.max(maxRack,Math.abs(v.rack));heading=Math.atan2(f.x,f.z);
+  assert(Number.isFinite(final)&&Number.isFinite(v.rack),'High speed finite');
+ }
+ const finalSpeed=Math.hypot(v.body.linvel().x,v.body.linvel().z)*3.6;
+ v.dispose();return {kmh,command,peak,settled,final,maxRack,heading,finalSpeed};
+}
+for(const speed of [90,130,160]){
+ const run=cornerRun(speed,.8);
+ console.log('Road corner:',JSON.stringify(run));
+ assert(run.peak<.30,'High-speed road sideslip exceeds 17 degrees');
+ assert(run.settled<.23,'Persistent high-speed sideslip');
+ assert(run.finalSpeed>speed*.60,'Stability must not simply stop the vehicle');
+ assert(Math.abs(run.heading)>.12,'Vehicle must still turn');
+}
+const disturbed=cornerRun(130,0,{disturb:true,throttle:.1});
+console.log('Rear-slide recovery:',JSON.stringify(disturbed));
+assert(disturbed.final<.10,'Slide must recover to less than 6 degrees');
+console.log('High-speed road stability checks passed');

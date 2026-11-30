@@ -56,3 +56,6 @@ RC1.1 : les douze ressources ont été importées dans le dépôt ; le contrôle
 
 ## V1.5 RC1 — détails et ombres de contact
 Ombres de contact visuelles sur le terrain, suivant les contours des bâtiments proches et le relief natif, budget de 18 000 sommets (7 000 sur mobile). Pas de changement de collision. Variation de patine à base de bruit continu au lieu de sinusoïdes régulières, réduction du moiré des atlas éloignés, vitrages teintés individuellement et dégradé simulant la profondeur, reflets d'environnement renforcés sur vitres et poignées. Les ombres de contact sont approximatives et ne remplacent ni un éclairage global ni un lancer de rayons. Les volumes, toits mesurés et modèles GLB restent intacts.
+
+## Correctif conduite 1.5.1
+Assistance routière activée en conduite normale sur bitume sec/mouillé avec au moins trois roues chargées. Braquage progressif à partir de 29 km/h, adapté à la vitesse et à l'adhérence estimée ; correction du sous/survirage par freinage sélectif et réduction de couple. Aucun verrouillage de vitesse ni changement de friction du terrain. Mode drift et frein à main exclus de l'ESP routier. Tests Rapier : virages à 90, 130 et 160 km/h et récupération d'un départ en glisse, en plus des tests existants de freinage et traction.
