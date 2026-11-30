@@ -1,6 +1,6 @@
 import { GameGPS } from './gps.js?v=1';
 import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.21';
-import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=0.5.19-sgb1';
+import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=0.5.22-world-engine';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.21';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
@@ -329,7 +329,7 @@ export class Region {
     this.hedgeRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.21-road-relief1', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.22-world-engine', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
@@ -393,7 +393,7 @@ export class Region {
       const revised=this.config.refinedTiles?.includes(tileId);
       const hasWater=Boolean(this.config.waterTiles?.[tileId]);
       const osmWater=this.osmWaterTiles.has(tileId);
-      const hasRoofs=Boolean(buildingConfig&&this.roofConfig?.tiles[tileId]);
+      const hasRoofs=Boolean(buildingConfig&&this.roofConfig?.tiles&&Object.hasOwn(this.roofConfig.tiles,tileId));
       const hasRoadKit=Boolean(this.roadKitConfig?.sizes[tileId]);
       const hasTraffic=lod<=2&&Boolean(this.trafficConfig?.tiles[tileId]);
       const hasBridges=Boolean(this.bridgeConfig?.tiles[tileId]);

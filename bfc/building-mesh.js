@@ -1,3 +1,4 @@
+import { resolveFacade } from './world-facades.js?v=0.2';
 import earcut from './vendor/earcut.js';
 
 const WALLS = [[.57,.48,.38],[.63,.63,.57],[.53,.57,.58],[.47,.52,.53],[.50,.54,.55],
@@ -88,6 +89,9 @@ export function unpackBuildings(raw, cfg, x0, z0, height, profiles) {
     }
     building.roofRise=profile?0:roof||inferredRoofRise(building);
     if(['127653708288','127654144512','127653701632'].includes(id))building.industrialCladding=true;
+    if(!building.belfry&&!usesCorrugatedCladding(building)){
+      const spec=profiles?.__facades?.[id];if(resolveFacade(spec))building.worldFacade=spec;
+    }
     buildings.push(building);
   }
   return buildings;
@@ -139,11 +143,12 @@ export function buildingMesh(buildings, x0, z0, simplified=false) {
     }
     const code=Number(b.id.slice(-7))||0;
     const palette=Math.floor(code/37)%HOUSING.length;
-    const paint=b.type===0?HOUSING[palette]:WALLS[b.type]||WALLS[0];
+    const style=resolveFacade(b.worldFacade);
+    const paint=style?.color||(b.type===0?HOUSING[palette]:WALLS[b.type]||WALLS[0]);
     const tone=.89+(code%90)/380;
-    wallStyle=usesCorrugatedCladding(b)?3:b.type===0&&palette===5?2:1;
-    const roofColor=(b.type<=1?ROOFS[Math.floor(code/19)%ROOFS.length]:[.33,.32,.29]).map(c=>c*tone);
-    const wallColor=(wallStyle===3?[.67,.68,.69]:paint).map(channel=>channel*tone);
+    wallStyle=usesCorrugatedCladding(b)?3:style?.wall??(b.type===0&&palette===5?2:1);
+    const roofColor=(style?.roof||(b.type<=1?ROOFS[Math.floor(code/19)%ROOFS.length]:[.33,.32,.29])).map(c=>c*(style?1:tone));
+    const wallColor=(style?paint:wallStyle===3?[.67,.68,.69]:paint).map(channel=>channel*(style?1:tone));
     if(b.roofProfile){
       const [,coordinates,faces,walls]=b.roofProfile, top=[];
       const tower=b.belfry;

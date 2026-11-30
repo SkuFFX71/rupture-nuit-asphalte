@@ -1,3 +1,4 @@
+import { resolveFacade } from './world-facades.js?v=0.2';
 const DETAIL_DISTANCE = 150;
 const CANDIDATE_LIMIT = 180;
 const INDEX_CELL = 128;
@@ -97,7 +98,7 @@ export function regionalBuildingMaterial(THREE) {
     shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nwall=facadeWall;');
     shader.fragmentShader='varying float wall; uniform sampler2D roofColorMap,roofNormalMap,roofRoughMap,metalColorMap,metalNormalMap,metalRoughMap;\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
-      vec4 cladding=wall>2.5?texture2D(metalColorMap,vMapUv):wall>.5?texture2D(map,vMapUv):texture2D(roofColorMap,vMapUv);
+      vec4 cladding=(wall>2.5&&wall<3.5)?texture2D(metalColorMap,vMapUv):wall>.5?texture2D(map,vMapUv):texture2D(roofColorMap,vMapUv);
       diffuseColor*=cladding;
       if(wall>1.5&&wall<2.5){
         vec2 brick=vMapUv*vec2(15.0,43.0);
@@ -106,18 +107,31 @@ export function regionalBuildingMaterial(THREE) {
         float masonry=1.0-smoothstep(.025,.105,min(joint.x,joint.y));
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.38,.33,.26),masonry*.63);
       }
+      if(wall>3.5&&wall<4.5){
+        vec2 stone=vMapUv*vec2(6.5,13.0);stone.x+=.5*mod(floor(stone.y),2.0);
+        vec2 edge=min(fract(stone),1.0-fract(stone));
+        float seam=1.0-smoothstep(.018,.075,min(edge.x,edge.y));
+        float shade=fract(sin(dot(floor(stone),vec2(12.9898,78.233)))*43758.5453);
+        diffuseColor.rgb*=.82+.27*shade;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.39,.35,.30),seam*.57);
+      }
+      if(wall>4.5){
+        vec2 timber=vMapUv*vec2(4.0,3.0);
+        float beam=1.0-smoothstep(.06,.12,min(fract(timber.x),1.0-fract(timber.x)));
+        float rail=1.0-smoothstep(.055,.105,min(fract(timber.y),1.0-fract(timber.y)));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.065,.037),max(beam,rail)*.84);
+      }
       float u=fract(vMapUv.x),v=fract(vMapUv.y);
       float opening=step(.24,u)*step(u,.73)*step(.23,v)*step(v,.67);
       float distant=smoothstep(${DETAIL_DISTANCE-16}.0,${DETAIL_DISTANCE+8}.0,length(vViewPosition));
-      diffuseColor.rgb*=1.0-.48*opening*step(.5,wall)*(1.0-step(2.5,wall))*distant;
+      diffuseColor.rgb*=1.0-.48*opening*step(.5,wall)*(1.0-step(2.5,wall)+step(3.5,wall))*distant;
     `);
     shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',
       THREE.ShaderChunk.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )',
-        '(wall>2.5?texture2D(metalRoughMap,vRoughnessMapUv):wall>.5?texture2D(roughnessMap,vRoughnessMapUv):texture2D(roofRoughMap,vRoughnessMapUv))'));
-    shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nif(wall>2.5) metalnessFactor=.30;');
+        '((wall>2.5&&wall<3.5)?texture2D(metalRoughMap,vRoughnessMapUv):wall>.5?texture2D(roughnessMap,vRoughnessMapUv):texture2D(roofRoughMap,vRoughnessMapUv))'));
+    shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nif(wall>2.5&&wall<3.5) metalnessFactor=.30;');
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',
       THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )',
-        '(wall>2.5?texture2D(metalNormalMap,vNormalMapUv):wall>.5?texture2D(normalMap,vNormalMapUv):texture2D(roofNormalMap,vNormalMapUv))'));
+        '((wall>2.5&&wall<3.5)?texture2D(metalNormalMap,vNormalMapUv):wall>.5?texture2D(normalMap,vNormalMapUv):texture2D(roofNormalMap,vNormalMapUv))'));
   };
   return material;
 }
@@ -157,7 +171,7 @@ export class RegionBuildingDetails {
     const {polygon,x,z}=building;
     const end=building.rings[1]??polygon.length/2;
     if(end<3)return;
-    const type=building.type,residential=type<=1;
+    const type=building.type,facade=resolveFacade(building.worldFacade),residential=facade?facade.kind==='house':type<=1;
     const buildSeed=Number(building.id.slice(-5));
     const road=this.region.nearest(x,z,60,true).point;
     let area=0;
@@ -200,28 +214,28 @@ export class RegionBuildingDetails {
         this.put('gutter',midX+nx*.072,eave-.023,midZ+nz*.072,length,.082,.095,yaw);
       }
       const rows=residential?Math.min(7,Math.max(1,Math.floor((eave-foot-.33)/2.72))):1;
-      const count=Math.max(1,Math.min(14,Math.floor(length/(residential?2.95:4.8))));
+      const count=Math.max(1,Math.min(14,Math.floor(length/(facade?.spacing??(residential?2.95:4.8)))));
       if(type===8&&edge!==front)continue;
       for(let i=0;i<count;i++){
         const at=(i+1)/(count+1), px=x+ax+(bx-ax)*at,pz=z+az+(bz-az)*at;
         const ground=this.region.height(px,pz), peak=roofSample(px-x,pz-z);
         const mainDoor=edge===front&&i===Math.floor(count/2)&&length>=3.25;
         if(mainDoor&&peak-ground>=2.23){
-          const width=residential?1.02:Math.min(3.3,length/(count+1)*1.26);
+          const width=Math.min(facade?.door??(residential?1.02:3.3),length/(count+1)*1.26);
           this.put('door',px+nx*.057,ground+1.06,pz+nz*.057,width,2.12,.10,yaw);
           this.put('sill',px+nx*.072,ground+.06,pz+nz*.072,width+.14,.115,.18,yaw);
         }
-        if(type===8)continue;
+        if(type===8||facade?.kind==='shed'&&edge!==front)continue;
         for(let j=mainDoor?1:0;j<rows;j++){
-          const width=residential?.88+(buildSeed%4)*.095:Math.min(2.2,length/(count+1)*.58);
-          const windowHeight=residential?1.08:.70;
+          const width=facade?Math.min(facade.window,length/(count+1)*.72):residential?.88+(buildSeed%4)*.095:Math.min(2.2,length/(count+1)*.58);
+          const windowHeight=facade?.wh??(residential?1.08:.70);
           const y=ground+1.62+j*2.72;
           if(y+windowHeight*.5+.13>=peak)continue;
           this.put('frame',px+nx*.038,y,pz+nz*.038,width+.10,windowHeight+.10,.082,yaw);
           this.put('glass',px+nx*.083,y,pz+nz*.083,width-.04,windowHeight-.04,.035,yaw);
           if(residential){
             this.put('sill',px+nx*.13,y-windowHeight*.5-.07,pz+nz*.13,width+.19,.095,.25,yaw);
-            if(buildSeed%3===0&&length/(count+1)>1.8){
+            if((facade?.shutters??(buildSeed%3===0))&&length/(count+1)>width+.85){
               for(const sign of [-1,1]){
                 const along=sign*(width*.5+.23);
                 this.put('shutter',px+dx*along+nx*.05,y,pz+dz*along+nz*.05,.37,windowHeight+.09,.083,yaw);
