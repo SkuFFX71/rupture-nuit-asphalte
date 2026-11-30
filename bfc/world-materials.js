@@ -14,6 +14,8 @@ export function worldPbr(THREE,fallback){
  return {ready,maps,layout};
 }
 export const atlasGLSL=`
+float worldHash(vec2 p){return fract(sin(dot(mod(p,1024.0),vec2(127.1,311.7)))*43758.5453);}
+float worldNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(worldHash(i),worldHash(i+vec2(1,0)),f.x),mix(worldHash(i+vec2(0,1)),worldHash(i+vec2(1,1)),f.x),f.y);}
 float worldMaterialIndex(float wall) {
  float id=wall<.5?0.0:wall<1.5?1.0:wall<2.5?2.0:wall<4.5?3.0:4.0;
  return worldAtlasLayout.x>3.5&&worldSurface.x>=0.0?worldSurface.x:id;
@@ -39,7 +41,11 @@ vec4 worldAtlasSample(sampler2D tex,vec2 uv,float wall){
  vec2 dx=dFdx(p)*gradScale,dy=dFdy(p)*gradScale;
  float m=max(length(dx*worldAtlasLayout),length(dy*worldAtlasLayout));
  float safe=min(1.0,.012/max(m,.000001));
- return textureGrad(tex,worldAtlasUV(p,id),dx*safe,dy*safe);
+ vec4 value=textureGrad(tex,worldAtlasUV(p,id),dx*safe,dy*safe);
+ // Suppress far-distance moire by smoothly averaging beyond the padded mip footprint.
+ float distant=smoothstep(.018,.09,m);
+ if(distant>.001){vec4 average=textureLod(tex,worldAtlasUV(vec2(.43,.57),id),5.0);value=mix(value,average,distant*.88);}
+ return value;
 }
 float worldPhoto(float wall) {return worldPbrReady*(1.0-worldMetal(wall));}
 `;

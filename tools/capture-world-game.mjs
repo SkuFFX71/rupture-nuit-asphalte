@@ -6,7 +6,7 @@ const page=await browser.newPage({viewport:{width:1280,height:800},deviceScaleFa
 const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,200));if(/WebGLProgram|GL_INVALID|INVALID_VALUE/.test(m.text()))errors.push(m.text().slice(0,1000))});
 try {
  await page.addInitScript(()=>localStorage.setItem('rupture-bfc-career-v1',JSON.stringify({version:1,cash:1000,selected:'bmw-116i',cars:['bmw-116i'],results:{ouverture:{place:1,time:66,purse:1100}},parts:{},paints:{},properties:{}})));
- await page.goto('http://127.0.0.1:8768/bfc/?worldengine=1&v=1.4.1&createur=1',{timeout:90000,waitUntil:'domcontentloaded'});
+ await page.goto('http://127.0.0.1:8768/bfc/?worldengine=1&v=1.5&createur=1',{timeout:90000,waitUntil:'domcontentloaded'});
  await page.locator('#play').click({timeout:90000});
  await page.waitForFunction(()=>status==='racing'&&Boolean(detailedVehicle),{},{timeout:120000});
  await page.locator('#world-atlas').click({timeout:30000});
@@ -35,5 +35,5 @@ try {
   fs.writeFileSync(out+'/'+s.file,Buffer.from(capture.shot,'base64'));
   console.log(s.name,JSON.stringify({count:capture.count,generated:capture.generated,calls:capture.calls,triangles:capture.triangles,glError:capture.glError,environment:capture.environment}));
  }
- fs.writeFileSync(out+'/report.json',JSON.stringify({source:'Actual Rupture game WebGL canvas, worldengine=1, v1.4.1',errors},null,2));if(errors.length)throw Error(errors.join('\n'));
+ fs.writeFileSync(out+'/report.json',JSON.stringify({source:'Actual Rupture game WebGL canvas, worldengine=1, v1.5',errors},null,2));if(errors.length)throw Error(errors.join('\n'));
 } catch(e){await page.screenshot({path:out+'/diagnostic.png'}).catch(()=>{});throw e} finally{await browser.close()}

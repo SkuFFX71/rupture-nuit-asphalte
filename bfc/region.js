@@ -1,9 +1,10 @@
+import {WorldContactShadows} from './world-contact.js?v=1.5';
 import {installWorldLighting} from './world-lighting.js?v=1.3';
 import {photographicSurface,applyWorldGroundDetail} from './world-materials.js?v=1.3.1';
 import {roadTextures,uniquePanels} from './world-roads.js?v=1.1';
 import { GameGPS } from './gps.js?v=1';
 import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=1.1-world-engine';
-import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=1.4-world-engine';
+import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=1.5-world-engine';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=1.3';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
@@ -379,6 +380,7 @@ export class Region {
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:THREE.DoubleSide});
     this.buildingMaterial=regionalBuildingMaterial(THREE);
     this.buildingView=new RegionBuildingDetails(THREE,scene,this);
+    this.contactShadows=new WorldContactShadows(THREE,scene,this);
     this.landmarkSigns=new LandmarkSigns(THREE,scene,this);
     if(!this.gps)this.gps=new GameGPS(this);
     for (const tile of this.tiles.values()) this.draw(tile);
@@ -457,6 +459,7 @@ export class Region {
       if(layer===tile.water)mesh.name=this.osmWaterTiles.has(id(tile.x,tile.z))?'Surfaces en eau OpenStreetMap':'Surfaces en eau IGN';
       if(layer===tile.bridges?.asphalt)mesh.name='Chaussées sur ouvrage';
       mesh.position.set(tile.originX, 0, tile.originZ);
+      mesh.receiveShadow=true;
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       scene.add(mesh);
@@ -466,7 +469,7 @@ export class Region {
     for(const part of tile.buildingParts){
       if(!part.geometry.indices.length)continue;
       const mesh=new THREE.Mesh(geometry(THREE,part.geometry),this.buildingMaterial);
-      mesh.name='Volumes bâtis régionaux';
+      mesh.name='Volumes bâtis régionaux';mesh.receiveShadow=true;
       mesh.position.set(tile.originX,0,tile.originZ);
       mesh.matrixAutoUpdate=false;
       mesh.updateMatrix();
@@ -591,6 +594,7 @@ export class Region {
     this.forestView?.update(x,z);
     this.cropView?.update(x,z);
     this.buildingView?.update(x,z);
+    this.contactShadows?.update(x,z);
     this.landmarkSigns?.update(x,z);
     this.hedgeView?.update(x,z);
     const buildingFocus=id(Math.floor(x/120),Math.floor(z/120));

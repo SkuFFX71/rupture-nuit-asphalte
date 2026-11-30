@@ -12,9 +12,10 @@ try {
   const tile=await new Promise((resolve,reject)=>{const w=new Worker('/bfc/worker.js?v=1.4-world-engine',{type:'module'});const timer=setTimeout(()=>{w.terminate();reject(Error('tile worker timeout'))},90000);w.onmessage=e=>{clearTimeout(timer);w.terminate();if(e.data.error)reject(Error(e.data.error));else resolve(e.data)};w.onerror=e=>{clearTimeout(timer);w.terminate();reject(Error(e.message))};w.postMessage(request)});
   const THREE=await import('/node_modules/three/build/three.module.js');
   const {roadMaterial}=await import('/bfc/region.js?v=1.1');
-  const {regionalBuildingMaterial}=await import('/bfc/building-details.js?v=1.4');
+  const {regionalBuildingMaterial}=await import('/bfc/building-details.js?v=1.5');
   const {foliageGeometry,foliageMaterial,leafTexture}=await import('/bfc/world-nature.js?v=1.3');
   const {installWorldLighting}=await import('/bfc/world-lighting.js?v=1.3');
+  const {contactGeometry,WorldContactShadows}=await import('/bfc/world-contact.js?v=1.5');
   const {applyWorldGroundDetail}=await import('/bfc/world-materials.js?v=1.3.1');
   const {buildRoadMesh}=await import('/bfc/mapgen.js?v=1.1');
   const {unpackBuildings,buildingMesh}=await import('/bfc/building-mesh.js?v=1.4');
@@ -26,15 +27,16 @@ try {
   const rmtrl=roadMaterial(THREE,white,true);const mesh=new THREE.Mesh(geometry(road),rmtrl);scene.add(mesh);
   const b=tile.buildings.find(b=>b.worldGeneratedRoof&&b.worldFacade);if(!b)throw Error('No automatic building');
   const shape=buildingMesh([b],b.x,b.z);const material=regionalBuildingMaterial(THREE);const building=new THREE.Mesh(geometry(shape),material);building.position.set(8,-b.y,20);scene.add(building);
+  const sample={x:8,z:20,w:10,d:8,h:6,rings:[0],polygon:[-5,-4,5,-4,5,4,-5,4]};const cg=contactGeometry([sample],()=>0);if(!cg.indices.length||cg.alpha.length!==cg.positions.length/3||!cg.positions.every(Number.isFinite))throw Error('Invalid contact geometry');const shadow=new WorldContactShadows(THREE,scene,{buildingRevision:1,nearbyBuildings:()=>[sample],height:()=>0});shadow.update(8,20);if(!shadow.mesh.visible)throw Error('Missing contact shading');
   const cam=new THREE.PerspectiveCamera(54,1,.1,500);cam.position.set(30,40,42);cam.lookAt(8,0,11);
   renderer.render(scene,cam);const expectedLeaf=(await fetch('/bfc/data/world-materials/foliage-cluster.png',{method:'HEAD'})).ok;
   if(expectedLeaf){const start=performance.now();while(!leafTexture(THREE).userData.worldLeafSource.includes('LeafSet023')&&performance.now()-start<10000)await new Promise(r=>setTimeout(r,80));if(!leafTexture(THREE).userData.worldLeafSource.includes('LeafSet023'))throw Error('Imported foliage texture did not load')}
   const atlasStart=performance.now();while(!material.userData.worldPbr.ready.value&&performance.now()-atlasStart<10000)await new Promise(r=>setTimeout(r,80));if(!material.userData.worldPbr.ready.value)throw Error('PBR atlas not loaded');await new Promise(r=>setTimeout(r,300));renderer.render(scene,cam);
   const gl=renderer.getContext(),err=gl.getError(),calls=renderer.info.render.calls;const leafSource=leafTexture(THREE).userData.worldLeafSource;document.body.append(renderer.domElement);
-  const out={count:tile.buildings.length,generated:tile.buildings.filter(b=>b.worldGeneratedRoof).length,styles:tile.buildings.filter(b=>b.worldFacade).length,roadVertices:tile.road.positions.length/3,roadSurfaceLength:tile.road.surface.length,signs:tile.traffic?.signs?.length||0,expectedSigns:tm.tiles[key][1],calls,err,leafSource,leafVertices:leaves.attributes.position.count,environment:!!lightState.env,atlasColumns:material.userData.worldPbr.layout.value.x,atlasRows:material.userData.worldPbr.layout.value.y,materialCount:new Set(tile.buildingParts.flatMap(p=>Array.from(p.geometry.surfaceVariant).filter((_,i)=>i%2===0))).size};
+  const out={count:tile.buildings.length,generated:tile.buildings.filter(b=>b.worldGeneratedRoof).length,styles:tile.buildings.filter(b=>b.worldFacade).length,roadVertices:tile.road.positions.length/3,roadSurfaceLength:tile.road.surface.length,signs:tile.traffic?.signs?.length||0,expectedSigns:tm.tiles[key][1],calls,err,leafSource,leafVertices:leaves.attributes.position.count,environment:!!lightState.env,contactVertices:cg.positions.length/3,atlasColumns:material.userData.worldPbr.layout.value.x,atlasRows:material.userData.worldPbr.layout.value.y,materialCount:new Set(tile.buildingParts.flatMap(p=>Array.from(p.geometry.surfaceVariant).filter((_,i)=>i%2===0))).size};
   renderer.dispose();return out;
  });
- assert.ok(result.count>0&&result.generated>0&&result.styles>0);assert.equal(result.roadVertices,result.roadSurfaceLength);assert.equal(result.signs,result.expectedSigns);assert.ok(result.calls>=4);assert.equal(result.leafVertices,72*4);assert.ok(result.environment);assert.ok(result.materialCount>=6);assert.equal(result.atlasColumns,4);assert.equal(result.atlasRows,3);assert.equal(result.err,0);assert.deepEqual(errors,[]);
+ assert.ok(result.count>0&&result.generated>0&&result.styles>0);assert.equal(result.roadVertices,result.roadSurfaceLength);assert.equal(result.signs,result.expectedSigns);assert.ok(result.calls>=5);assert.equal(result.leafVertices,72*4);assert.ok(result.environment);assert.ok(result.contactVertices>0&&result.contactVertices<=18000);assert.ok(result.materialCount>=6);assert.equal(result.atlasColumns,4);assert.equal(result.atlasRows,3);assert.equal(result.err,0);assert.deepEqual(errors,[]);
  console.log('Real tile worker, mapped signs, foliage, radiance and WebGL shaders:',JSON.stringify(result));
  await page.screenshot({path:'world-render-test.png',fullPage:true});
 }finally{await browser.close()}
