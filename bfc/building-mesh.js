@@ -7,6 +7,23 @@ const ROOFS=[[.33,.17,.11],[.23,.23,.22],[.37,.22,.16],[.26,.15,.10],[.31,.22,.1
 // IGN LiDAR HD footprint and spire peak. The belfry section follows the Commons reference photographs.
 const SAINT_MARTIN={id:'159850797056',x:3146.35,z:-39954.1,yaw:-.15,peak:15.35};
 
+// The existing supermarket landmark anchors the pilot; other industrial buildings
+// can opt in using industrialCladding once their classification is verified.
+export function usesCorrugatedCladding(b) {
+  if(b.industrialCladding===true)return true;
+  const x=3550-b.x,z=-39770-b.z;
+  if(b.w*b.d<80||Math.abs(x)>b.w*.5+2.5||Math.abs(z)>b.d*.5+2.5)return false;
+  const a=b.polygon,n=b.rings[1]??a.length/2;
+  let inside=false,gap=Infinity;
+  for(let i=0,j=n-1;i<n;j=i++){
+    const ax=a[2*j],az=a[2*j+1],dx=a[2*i]-ax,dz=a[2*i+1]-az;
+    if((az>z)!==(az+dz>z)&&x<ax+(z-az)*dx/dz)inside=!inside;
+    const t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1)));
+    gap=Math.min(gap,Math.hypot(x-ax-dx*t,z-az-dz*t));
+  }
+  return inside||gap<=2.5;
+}
+
 function inferredRoofRise(building) {
   const {polygon,type,h,rings}=building;
   if(type>1||rings.length!==1||polygon.length!==8||h<3||h>15)return 0;
@@ -123,9 +140,9 @@ export function buildingMesh(buildings, x0, z0, simplified=false) {
     const palette=Math.floor(code/37)%HOUSING.length;
     const paint=b.type===0?HOUSING[palette]:WALLS[b.type]||WALLS[0];
     const tone=.89+(code%90)/380;
-    wallStyle=b.type===0&&palette===5?2:1;
+    wallStyle=usesCorrugatedCladding(b)?3:b.type===0&&palette===5?2:1;
     const roofColor=(b.type<=1?ROOFS[Math.floor(code/19)%ROOFS.length]:[.33,.32,.29]).map(c=>c*tone);
-    const wallColor=paint.map(channel=>channel*tone);
+    const wallColor=(wallStyle===3?[.67,.68,.69]:paint).map(channel=>channel*tone);
     if(b.roofProfile){
       const [,coordinates,faces,walls]=b.roofProfile, top=[];
       const tower=b.belfry;

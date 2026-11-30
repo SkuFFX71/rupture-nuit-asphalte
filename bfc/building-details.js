@@ -35,13 +35,22 @@ function seed(ix, iy) {
   return ((n^(n>>>16))>>>0)/4294967296;
 }
 
-function surfaceMaps(THREE, roof) {
-  const n=128, area=n*n;
+function surfaceMaps(THREE, roof, corrugated=false) {
+  const n=corrugated?256:128, area=n*n;
   const color=new Uint8Array(area*4), rough=new Uint8Array(area*4), normal=new Uint8Array(area*4);
   const ridge=new Float32Array(area);
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
     const index=j*n+i;
     const grain=(seed(i,j)-.5)*.10;
+    if(corrugated){
+      // 14 vertical ribs per 3.5 m UV repeat: a 25 cm pitch.
+      const wave=Math.cos(2*Math.PI*14*i/n);
+      const tone=.91+.045*wave+grain*.25;
+      const amount=(.50+.06*(1-wave)*.5+grain*.15)*255;
+      color.set([tone*255,tone*255,tone*255,255],index*4);
+      rough.set([amount,amount,amount,255],index*4);
+      continue;
+    }
     const row=j*8/n,column=i*9/n+Math.floor(row)%2*.5;
     const u=column-Math.floor(column),v=row%1;
     const seam=Math.min(u,1-u,v,1-v);
@@ -53,7 +62,7 @@ function surfaceMaps(THREE, roof) {
     rough.set([amount,amount,amount,255],index*4);
   }
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-    const x=ridge[j*n+(i+n-1)%n]-ridge[j*n+(i+1)%n];
+    const x=corrugated?1.15*Math.sin(2*Math.PI*14*i/n):ridge[j*n+(i+n-1)%n]-ridge[j*n+(i+1)%n];
     const z=ridge[((j+n-1)%n)*n+i]-ridge[((j+1)%n)*n+i];
     const length=Math.hypot(x,z,1);
     normal.set([127.5+127.5*x/length,127.5+127.5*z/length,127.5+127.5/length,255],(j*n+i)*4);
@@ -73,7 +82,7 @@ function surfaceMaps(THREE, roof) {
 }
 
 export function regionalBuildingMaterial(THREE) {
-  const walls=surfaceMaps(THREE,false),roof=surfaceMaps(THREE,true);
+  const walls=surfaceMaps(THREE,false),roof=surfaceMaps(THREE,true),metal=surfaceMaps(THREE,false,true);
   const material=new THREE.MeshStandardMaterial({map:walls.color,normalMap:walls.normal,roughnessMap:walls.rough,
     roughness:1,vertexColors:true,side:THREE.DoubleSide});
   material.normalScale.set(.55,.55);
@@ -81,13 +90,16 @@ export function regionalBuildingMaterial(THREE) {
     shader.uniforms.roofColorMap={value:roof.color};
     shader.uniforms.roofNormalMap={value:roof.normal};
     shader.uniforms.roofRoughMap={value:roof.rough};
+    shader.uniforms.metalColorMap={value:metal.color};
+    shader.uniforms.metalNormalMap={value:metal.normal};
+    shader.uniforms.metalRoughMap={value:metal.rough};
     shader.vertexShader='attribute float facadeWall; varying float wall;\n'+shader.vertexShader;
     shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nwall=facadeWall;');
-    shader.fragmentShader='varying float wall; uniform sampler2D roofColorMap,roofNormalMap,roofRoughMap;\n'+shader.fragmentShader;
+    shader.fragmentShader='varying float wall; uniform sampler2D roofColorMap,roofNormalMap,roofRoughMap,metalColorMap,metalNormalMap,metalRoughMap;\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
-      vec4 cladding=wall>.5?texture2D(map,vMapUv):texture2D(roofColorMap,vMapUv);
+      vec4 cladding=wall>2.5?texture2D(metalColorMap,vMapUv):wall>.5?texture2D(map,vMapUv):texture2D(roofColorMap,vMapUv);
       diffuseColor*=cladding;
-      if(wall>1.5){
+      if(wall>1.5&&wall<2.5){
         vec2 brick=vMapUv*vec2(15.0,43.0);
         brick.x+=.5*mod(floor(brick.y),2.0);
         vec2 joint=min(fract(brick),1.0-fract(brick));
@@ -97,14 +109,15 @@ export function regionalBuildingMaterial(THREE) {
       float u=fract(vMapUv.x),v=fract(vMapUv.y);
       float opening=step(.24,u)*step(u,.73)*step(.23,v)*step(v,.67);
       float distant=smoothstep(${DETAIL_DISTANCE-16}.0,${DETAIL_DISTANCE+8}.0,length(vViewPosition));
-      diffuseColor.rgb*=1.0-.48*opening*step(.5,wall)*distant;
+      diffuseColor.rgb*=1.0-.48*opening*step(.5,wall)*(1.0-step(2.5,wall))*distant;
     `);
     shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',
       THREE.ShaderChunk.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )',
-        '(wall>.5?texture2D(roughnessMap,vRoughnessMapUv):texture2D(roofRoughMap,vRoughnessMapUv))'));
+        '(wall>2.5?texture2D(metalRoughMap,vRoughnessMapUv):wall>.5?texture2D(roughnessMap,vRoughnessMapUv):texture2D(roofRoughMap,vRoughnessMapUv))'));
+    shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nif(wall>2.5) metalnessFactor=.30;');
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',
       THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )',
-        '(wall>.5?texture2D(normalMap,vNormalMapUv):texture2D(roofNormalMap,vNormalMapUv))'));
+        '(wall>2.5?texture2D(metalNormalMap,vNormalMapUv):wall>.5?texture2D(normalMap,vNormalMapUv):texture2D(roofNormalMap,vNormalMapUv))'));
   };
   return material;
 }

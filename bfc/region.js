@@ -1,5 +1,5 @@
 import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.21';
-import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=0.5.19-landmarks';
+import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=0.5.19-cladding1';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.21';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
@@ -8,7 +8,7 @@ import { renderedHeight, zebraMesh } from './roadkit-layout.js?v=0.5.15-rc1';
 import { RoadKitModels } from './roadkit-models.js?v=0.5.17-boullerand';
 import { bridgeOffset } from './bridge-decks.js?v=0.5.15-bridge';
 import { RegionHedges } from './hedges.js?v=0.5.18-region';
-import { Landmarks, LandmarkSigns, LANDMARK_TYPES } from './landmarks.js?v=1';
+import { Landmarks, LandmarkSigns, LANDMARK_TYPES } from './landmarks.js?v=2';
 import { applyGardenGround } from './garden-ground.js?v=2';
 import { addCarrefour, carrefourPaved } from './carrefour-site.js?v=2';
 
@@ -253,7 +253,7 @@ export class Region {
     this.hedgeRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.19-landmarks', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.19-cladding1', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;

@@ -83,7 +83,7 @@ function facade(place,region) {
       const nearest=Math.min(1,Math.max(0,t));
       gap=Math.min(gap,Math.hypot(ax+dx*nearest-place.x,az+dz*nearest-place.z));
       if(length<2.4)continue;
-      const width=Math.min(4.4,length*.76), margin=width/(2*length);
+      const width=Math.min(isCarrefourPilot(place)?6:4.4,length*.76), margin=width/(2*length);
       const along=Math.min(1-margin,Math.max(margin,t));
       const x=ax+dx*along,z=az+dz*along;
       let nx=dz/length,nz=-dx/length;
@@ -99,6 +99,21 @@ function facade(place,region) {
     }
   }
   return best;
+}
+
+function isCarrefourPilot(place){
+  return place.type!=='fuel'&&/carrefour/i.test(place.name||'')&&Math.hypot(place.x-3550,place.z+39770)<24;
+}
+
+// Carrefour symbol: Simple Icons, https://github.com/simple-icons/simple-icons/blob/develop/icons/carrefour.svg
+// Contact lettering is a local approximation, not the official wordmark artwork.
+function drawCarrefourContact(ctx){
+  ctx.fillStyle='#f8f8f4';ctx.fillRect(0,0,768,256);
+  ctx.fillStyle='#237844';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.font='bold 92px Georgia, serif';ctx.fillText('Carrefour',270,93,480);
+  ctx.font='italic 76px Georgia, serif';ctx.fillText('contact',270,185,470);
+  ctx.save();ctx.translate(530,24);ctx.scale(8.7,8.7);
+  ctx.fill(new Path2D('M12.14 4.045c-2.569 0-3.572 3.64-3.572 7.979 0 4.34 1.003 7.931 3.572 7.931 1.541 0 2.855-.903 2.86-1.645a.625.625 0 0 0-.199-.453c-.73-.706-1.016-1.412-1.018-2.034-.005-1.189 1.026-2.074 1.977-2.074 1.306 0 2.077 1.027 2.077 2.357 0 1.26-.537 2.31-1.121 3.15a.193.193 0 0 0-.034.107c0 .065.04.12.098.12.035 0 .076-.02.122-.065l6.561-6.344c.328-.28.537-.608.537-1.073 0-.468-.21-.794-.537-1.073l-6.561-6.346c-.045-.045-.087-.064-.122-.064-.059 0-.097.055-.098.12 0 .035.01.073.034.107.584.84 1.12 1.89 1.12 3.15 0 1.329-.77 2.356-2.076 2.356-.95 0-1.982-.884-1.977-2.073.002-.622.288-1.328 1.018-2.033A.624.624 0 0 0 15 5.69c-.004-.743-1.319-1.646-2.86-1.646m-5.043.537L.537 10.93C.209 11.207 0 11.534 0 12c0 .465.21.793.537 1.073l6.56 6.345c.042.043.083.06.117.06.062 0 .105-.057.103-.123a.188.188 0 0 0-.057-.123C5.72 17.32 4.6 15.126 4.6 12.024c0-3.104 1.12-5.341 2.66-7.255a.185.185 0 0 0 .057-.123c.002-.068-.04-.123-.103-.123-.034 0-.075.017-.117.06'));ctx.restore();
 }
 
 export class LandmarkSigns {
@@ -139,22 +154,28 @@ export class LandmarkSigns {
 
   add(place,face) {
     const {THREE,region}=this,{building,x,z,nx,nz,width}=face;
-    const canvas=document.createElement('canvas');canvas.width=512;canvas.height=112;
+    const branded=isCarrefourPilot(place);
+    const canvas=document.createElement('canvas');canvas.width=branded?768:512;canvas.height=branded?256:112;
     const ctx=canvas.getContext('2d');
     // The geographic scene is mirrored by the display canvas.
     ctx.translate(canvas.width,0);ctx.scale(-1,1);
+    if(branded)drawCarrefourContact(ctx);
+    else{
     const color=LANDMARK_TYPES[place.type][1];
     ctx.fillStyle='#222624';ctx.fillRect(0,0,512,112);
     ctx.fillStyle=color;ctx.fillRect(0,0,512,7);
     ctx.textAlign='center';ctx.textBaseline='middle';
     ctx.font='bold 49px system-ui';ctx.fillText(place.name,256,55,474);
     ctx.font='18px system-ui';ctx.fillStyle='#f2e9da';ctx.fillText(place.label.toUpperCase(),256,91,470);
+    }
     const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;
     const mesh=new THREE.Mesh(this.geometry,new THREE.MeshStandardMaterial({map:texture,roughness:.75}));
     mesh.name=`Enseigne · ${place.name}`;mesh.userData.building=building;
-    const y=Math.min(region.height(x,z)+2.85,building.y+building.h-.5);
-    mesh.position.set(x+nx*.065,y,z+nz*.065);mesh.rotation.y=Math.atan2(nx,nz);
-    mesh.scale.set(width,Math.min(.65,width*.22),1);
+    const signWidth=branded?Math.min(width,Math.max(1.2,(building.h-.45)*3)):width;
+    const signHeight=branded?signWidth/3:Math.min(.65,width*.22);
+    const y=Math.min(region.height(x,z)+(branded?3.5:2.85),building.y+building.h-signHeight*.5-.18);
+    mesh.position.set(x+nx*.075,y,z+nz*.075);mesh.rotation.y=Math.atan2(nx,nz);
+    mesh.scale.set(signWidth,signHeight,1);
     this.scene.add(mesh);this.active.set(place.id,mesh);
   }
 }
