@@ -1,0 +1,28 @@
+name: Integrate BFC solar lighting and shadows
+on:
+  push:
+    branches:
+      - amelioration-camera-lumiere
+    paths:
+      - tools/apply_solar_shadows.py
+      - .github/workflows/integrate-bfc-solar.yml
+permissions:
+  contents: write
+jobs:
+  integrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/apply_solar_shadows.py
+      - name: Validate game scripts
+        run: |
+          node --input-type=module -e 'import fs from "node:fs"; import vm from "node:vm"; const s=fs.readFileSync("bfc/index.html","utf8"); for(const m of s.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))if(m[1].trim())new vm.Script(m[1]);'
+          node tools/test-bfc-physics.mjs
+      - name: Commit integrated game after tests
+        run: |
+          git add bfc/index.html
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Integrate BFC solar lighting and dynamic shadows"
+          git push origin HEAD:amelioration-camera-lumiere
