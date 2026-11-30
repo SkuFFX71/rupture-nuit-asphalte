@@ -1,0 +1,208 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "family-sedan",
+      "name": "Berline familiale",
+      "category": "Voitures",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/family-sedan",
+      "lods": [
+        "https://tevy.dev/models/family-sedan/v1/lod0.glb",
+        "https://tevy.dev/models/family-sedan/v1/lod1.glb",
+        "https://tevy.dev/models/family-sedan/v1/lod2.glb"
+      ]
+    },
+    {
+      "id": "supercar",
+      "name": "Supercar",
+      "category": "Voitures",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/supercar",
+      "lods": [
+        "https://tevy.dev/models/supercar/v2/lod0.glb",
+        "https://tevy.dev/models/supercar/v2/lod1.glb",
+        "https://tevy.dev/models/supercar/v2/lod2.glb"
+      ]
+    },
+    {
+      "id": "estate-car",
+      "name": "Break familial",
+      "category": "Voitures",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/estate-car",
+      "lods": [
+        "https://tevy.dev/models/estate-car/v1/lod0.glb",
+        "https://tevy.dev/models/estate-car/v1/lod1.glb",
+        "https://tevy.dev/models/estate-car/v1/lod2.glb"
+      ]
+    },
+    {
+      "id": "suv",
+      "name": "SUV",
+      "category": "Voitures",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/suv",
+      "lods": [
+        "https://tevy.dev/models/suv/v1/lod0.glb",
+        "https://tevy.dev/models/suv/v1/lod1.glb",
+        "https://tevy.dev/models/suv/v1/lod2.glb"
+      ]
+    },
+    {
+      "id": "classic-coupe",
+      "name": "Coupé classique",
+      "category": "Voitures",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/classic-coupe",
+      "lods": [
+        "https://tevy.dev/models/classic-coupe/v1/lod0.glb",
+        "https://tevy.dev/models/classic-coupe/v1/lod1.glb",
+        "https://tevy.dev/models/classic-coupe/v1/lod2.glb"
+      ]
+    },
+    {
+      "id": "muscle-car",
+      "name": "Muscle car",
+      "category": "Voitures",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/muscle-car",
+      "lods": [
+        "https://tevy.dev/models/muscle-car/v1/lod0.glb",
+        "https://tevy.dev/models/muscle-car/v1/lod1.glb",
+        "https://tevy.dev/models/muscle-car/v1/lod2.glb"
+      ]
+    },
+    {
+      "id": "rally-car",
+      "name": "Voiture de rallye",
+      "category": "Voitures",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/rally-car",
+      "lods": [
+        "https://tevy.dev/models/rally-car/v1/lod0.glb",
+        "https://tevy.dev/models/rally-car/v1/lod1.glb",
+        "https://tevy.dev/models/rally-car/v1/lod2.glb"
+      ]
+    },
+    {
+      "id": "formula-car",
+      "name": "Monoplace",
+      "category": "Voitures",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/formula-car",
+      "lods": [
+        "https://tevy.dev/models/formula-car/v1/lod0.glb",
+        "https://tevy.dev/models/formula-car/v1/lod1.glb",
+        "https://tevy.dev/models/formula-car/v1/lod2.glb"
+      ]
+    },
+    {
+      "id": "workshop-building",
+      "name": "Garage automobile",
+      "category": "Batiments",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/workshop-building",
+      "lods": [
+        "https://tevy.dev/models/workshop-building/v2/lod0.glb",
+        "https://tevy.dev/models/workshop-building/v2/lod1.glb",
+        "https://tevy.dev/models/workshop-building/v2/lod2.glb"
+      ]
+    },
+    {
+      "id": "warehouse",
+      "name": "Entrepôt",
+      "category": "Batiments",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/warehouse",
+      "lods": [
+        "https://tevy.dev/models/warehouse/v2/lod0.glb",
+        "https://tevy.dev/models/warehouse/v2/lod1.glb",
+        "https://tevy.dev/models/warehouse/v2/lod2.glb"
+      ]
+    },
+    {
+      "id": "timber-frame-house",
+      "name": "Maison à colombages",
+      "category": "Batiments",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/timber-frame-house",
+      "lods": [
+        "https://tevy.dev/models/timber-frame-house/v1/lod0.glb",
+        "https://tevy.dev/models/timber-frame-house/v1/lod1.glb",
+        "https://tevy.dev/models/timber-frame-house/v1/lod2.glb"
+      ]
+    },
+    {
+      "id": "hay-barn",
+      "name": "Grange",
+      "category": "Batiments",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/hay-barn",
+      "lods": [
+        "https://tevy.dev/models/hay-barn/v2/lod0.glb",
+        "https://tevy.dev/models/hay-barn/v2/lod1.glb",
+        "https://tevy.dev/models/hay-barn/v2/lod2.glb"
+      ]
+    },
+    {
+      "id": "village-house",
+      "name": "Maison de village",
+      "category": "Batiments",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/village-house",
+      "lods": [
+        "https://tevy.dev/models/village-house/v2/lod0.glb",
+        "https://tevy.dev/models/village-house/v2/lod1.glb",
+        "https://tevy.dev/models/village-house/v2/lod2.glb"
+      ]
+    },
+    {
+      "id": "tool-shed",
+      "name": "Abri",
+      "category": "Batiments",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/tool-shed",
+      "lods": [
+        "https://tevy.dev/models/tool-shed/v2/lod0.glb",
+        "https://tevy.dev/models/tool-shed/v2/lod1.glb",
+        "https://tevy.dev/models/tool-shed/v2/lod2.glb"
+      ]
+    },
+    {
+      "id": "concrete-frame-build",
+      "name": "Chantier",
+      "category": "Batiments",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/concrete-frame-build",
+      "lods": [
+        "https://tevy.dev/models/concrete-frame-build/v1/lod0.glb",
+        "https://tevy.dev/models/concrete-frame-build/v1/lod1.glb",
+        "https://tevy.dev/models/concrete-frame-build/v1/lod2.glb"
+      ]
+    },
+    {
+      "id": "mixed-tenant-block",
+      "name": "Immeuble mixte",
+      "category": "Batiments",
+      "license": "CC0-1.0",
+      "source": "https://tevy.dev/models/mixed-tenant-block",
+      "lods": [
+        "https://tevy.dev/models/mixed-tenant-block/v1/lod0.glb",
+        "https://tevy.dev/models/mixed-tenant-block/v1/lod1.glb",
+        "https://tevy.dev/models/mixed-tenant-block/v1/lod2.glb"
+      ]
+    },
+    {
+      "id": "cesium-man",
+      "name": "Personnage animé (test, non photoréaliste)",
+      "category": "Personnages",
+      "license": "CC-BY-4.0",
+      "credit": "Cesium, 2015 et 2017 ; logos et marques exclus de la licence.",
+      "source": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan",
+      "lods": [
+        "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CesiumMan/glTF-Binary/CesiumMan.glb"
+      ]
+    }
+  ]
+}
