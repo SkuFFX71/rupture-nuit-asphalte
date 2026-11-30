@@ -1,5 +1,5 @@
 import {installWorldLighting} from './world-lighting.js?v=1.3';
-import {photographicSurface} from './world-materials.js?v=1.3';
+import {photographicSurface,applyWorldGroundDetail} from './world-materials.js?v=1.3.1';
 import {roadTextures,uniquePanels} from './world-roads.js?v=1.1';
 import { GameGPS } from './gps.js?v=1';
 import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=1.1-world-engine';
@@ -448,6 +448,7 @@ export class Region {
     if(tile.parcels&&tile.terrain?.indices.length)terrainMaterial=parcelGroundMaterial(THREE,terrainMaterial,tile.parcels,this.parcelConfig);
     const ground=this.config.localGround?.[id(tile.x,tile.z)];
     if(ground?.asset&&tile.lod<=2&&tile.terrain?.indices.length)terrainMaterial=localGroundMaterial(THREE,terrainMaterial,this.terrainMaterial,this.base,ground);
+    applyWorldGroundDetail(terrainMaterial);
     for (const [layer, material] of [[tile.terrain,terrainMaterial],[tile.water,this.waterMaterial],[tile.road,this.roadMaterial],
       [tile.bridges?.asphalt,this.roadMaterial]]) {
       if (!layer?.indices.length) continue;
