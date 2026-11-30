@@ -47,6 +47,18 @@ def category(tags):
         return 'shop'
     if amenity in FOOD:
         return 'food'
+    if amenity == 'townhall':
+        return 'townhall'
+    if amenity in {'community_centre', 'social_centre'}:
+        return 'community'
+    if amenity in {'school', 'college', 'university', 'kindergarten'}:
+        return 'school'
+    if tags.get('landuse') == 'cemetery' or amenity == 'grave_yard':
+        return 'cemetery'
+    if tags.get('leisure') in {'pitch', 'stadium', 'sports_centre'}:
+        return 'sport'
+    if amenity == 'parking' and tags.get('parking') not in {'underground', 'multi-storey'}:
+        return 'parking'
     if amenity in {'fuel', 'pharmacy', 'marketplace'}:
         return amenity
     return None
@@ -81,7 +93,7 @@ def main(args):
     for path in args.inputs:
         processor = (osmium.FileProcessor(str(path)).with_locations('flex_mem').with_areas()
                      .with_filter(osmium.filter.EntityFilter(osmium.osm.NODE | osmium.osm.AREA))
-                     .with_filter(osmium.filter.KeyFilter('amenity', 'shop', 'building')))
+                     .with_filter(osmium.filter.KeyFilter('amenity', 'shop', 'building', 'landuse', 'leisure')))
         for entity in processor:
             tags = entity.tags
             kind = category(tags)

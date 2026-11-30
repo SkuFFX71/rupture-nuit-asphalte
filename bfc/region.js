@@ -8,10 +8,11 @@ import { renderedHeight, zebraMesh } from './roadkit-layout.js?v=0.5.15-rc1';
 import { RoadKitModels } from './roadkit-models.js?v=0.5.17-boullerand';
 import { bridgeOffset } from './bridge-decks.js?v=0.5.15-bridge';
 import { RegionHedges } from './hedges.js?v=0.5.18-region';
-import { Landmarks, LandmarkSigns, LANDMARK_TYPES } from './landmarks.js?v=3';
+import { Landmarks, LandmarkSigns, LANDMARK_TYPES } from './landmarks.js?v=4';
 import { applyGardenGround } from './garden-ground.js?v=2';
 import { addCarrefour, carrefourPaved } from './carrefour-site.js?v=2';
 import { addCivic, civicPaved, CIVIC_PLACES } from './abergement-centre.js?v=1';
+import { addRegionalRealism, EXTRA_PLACES } from './regional-realism.js?v=1';
 import { addSgb, sgbPaved } from './saint-germain-site.js?v=1';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
@@ -231,8 +232,9 @@ export class Region {
       return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
     }).then(data=>{
       if(data.version!==1)throw Error('Format de catalogue inconnu.');
-      return region.landmarks=new Landmarks([...data.places.map(p=>p[0]==='n1270431356'?[...p.slice(0,4),'Mr.Bricolage Relais',...p.slice(5)]:p),...CIVIC_PLACES]);
+      return region.landmarks=new Landmarks([...data.places.map(p=>p[0]==='n1270431356'?[...p.slice(0,4),'Mr.Bricolage Relais',...p.slice(5)]:p),...CIVIC_PLACES,...EXTRA_PLACES]);
     }).catch(error=>{console.warn(error.message);return null;});
+    await region.landmarksTask;
     return region;
   }
 
@@ -460,8 +462,9 @@ export class Region {
     if(tile.lod<=2){const sidewalk=sidewalkLayer(THREE,tile,this.config);if(sidewalk){scene.add(sidewalk);tile.meshes.push(sidewalk);}}
     addCarrefour(this,tile,this.siteAsphaltTexture);
     addCivic(this,tile,this.siteAsphaltTexture);
+    addRegionalRealism(this,tile);
     addSgb(this,tile,this.siteAsphaltTexture);
-    if(tile.carrefourBlocks?.length||tile.civicBlocks?.length||tile.sgbBlocks?.length)this.refreshRoadsideIndex(tile);
+    if(tile.carrefourBlocks?.length||tile.civicBlocks?.length||tile.sgbBlocks?.length||tile.regionalRealismBlocks?.length)this.refreshRoadsideIndex(tile);
     tile.terrain = tile.road = tile.buildingParts = tile.water = null;
     if(tile.bridges)tile.bridges.asphalt=tile.bridges.frame=tile.bridges.faces=null;
   }
@@ -543,7 +546,7 @@ export class Region {
   }
 
   refreshRoadsideIndex(tile) {
-    tile.roadsideIndex=indexRoadside([...(tile.roadsideBlocks||[]),...(tile.roadKitBlocks||[]),...(tile.modelBlocks||[]),...(tile.carrefourBlocks||[]),...(tile.civicBlocks||[]),...(tile.sgbBlocks||[])],tile.originX,tile.originZ);
+    tile.roadsideIndex=indexRoadside([...(tile.roadsideBlocks||[]),...(tile.roadKitBlocks||[]),...(tile.modelBlocks||[]),...(tile.carrefourBlocks||[]),...(tile.civicBlocks||[]),...(tile.regionalRealismBlocks||[]),...(tile.sgbBlocks||[])],tile.originX,tile.originZ);
     this.sceneryRevision++;
   }
 

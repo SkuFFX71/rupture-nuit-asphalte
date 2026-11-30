@@ -1,4 +1,5 @@
 export const LANDMARK_TYPES = {
+  school:['École','#e7c77d'], sport:['Équipement sportif','#8dce95'], cemetery:['Cimetière','#b3bab7'], parking:['Parking','#9ebbe6'],
   townhall:['Mairie','#d5d9ff'], community:['Salle des fêtes','#ffcfa2'],
   bakery:['Boulangerie','#ffbf72'], tobacco:['Tabac','#ff8f87'], church:['Église ou chapelle','#d7baff'],
   grocery:['Commerce alimentaire','#a3e8a0'], shop:['Magasin','#9dd8ff'], food:['Bar ou restaurant','#ffc4e5'],
@@ -103,7 +104,7 @@ function facade(place,region) {
 }
 
 function isCarrefourPilot(place){
-  return place.type!=='fuel'&&/carrefour/i.test(place.name||'')&&Math.hypot(place.x-3550,place.z+39770)<24;
+  return place.type!=='fuel'&&/carrefour\s+contact/i.test(place.name||'');
 }
 
 // Carrefour symbol: Simple Icons, https://github.com/simple-icons/simple-icons/blob/develop/icons/carrefour.svg
@@ -130,7 +131,7 @@ export class LandmarkSigns {
     this.key=key;
     const distance=place=>(place.x-x)**2+(place.z-z)**2;
     const nearby=this.region.landmarks.nearby(x,z,FACADE_RANGE)
-      .filter(place=>place.hasName&&!['n286213288','n1270431356','n286213265','n12129531201'].includes(place.id)&&place.type!=='church'&&place.type!=='marketplace'&&place.type!=='townhall'&&place.type!=='community')
+      .filter(place=>place.hasName&&!['n286213288','n1270431356','n286213265','n12129531201'].includes(place.id)&&place.type!=='church'&&place.type!=='marketplace'&&!place.id.startsWith('aberg-')&&place.type!=='sport'&&place.type!=='cemetery'&&place.type!=='parking')
       .sort((a,b)=>distance(a)-distance(b));
     const keep=new Set();
     for(const place of nearby){
