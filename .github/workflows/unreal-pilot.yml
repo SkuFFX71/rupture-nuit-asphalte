@@ -23,14 +23,26 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install Pillow
       - run: python -m py_compile unreal/Tools/*.py
-      - run: node --experimental-default-type=module unreal/Tools/export-bfc.mjs --resolution ${{ matrix.resolution }} --out /tmp/rupture-pilot
+      - run: node --experimental-default-type=module unreal/Tools/export-bfc.mjs --resolution ${{ matrix.resolution }} --gameplay --out /tmp/rupture-pilot
       - run: python unreal/Tools/verify-export.py /tmp/rupture-pilot
+      - run: python unreal/Tools/verify-gameplay.py /tmp/rupture-pilot
       - uses: actions/upload-artifact@v4
         with:
           name: rupture-unreal-pilot-${{ matrix.resolution }}
           path: |
             /tmp/rupture-pilot/**
             !/tmp/rupture-pilot/cache/**
+          retention-days: 7
+      - if: matrix.resolution == '2K'
+        run: |
+          mkdir -p /tmp/drive-kit/Generated/Pilot
+          cp -r unreal/Source unreal/Config unreal/Tools unreal/RupturePC.uproject unreal/Ouvrir-Rupture-Conduite.bat unreal/README.md /tmp/drive-kit/
+          rsync -a --exclude cache /tmp/rupture-pilot/ /tmp/drive-kit/Generated/Pilot/
+      - if: matrix.resolution == '2K'
+        uses: actions/upload-artifact@v4
+        with:
+          name: rupture-unreal-conduite-2K
+          path: /tmp/drive-kit/
           retention-days: 7
 
   extended-map:

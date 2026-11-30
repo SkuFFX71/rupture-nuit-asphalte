@@ -35,6 +35,7 @@ public:
  virtual void BeginPlay() override;
  virtual void Tick(float Dt) override;
  UStaticMesh* GetModel(int32 Index) const;
+ UFUNCTION(BlueprintCallable,Category="Rupture|Import") static bool ConfigureWorldCollision(UStaticMesh* Mesh);
 private:
  struct FAgent {
   TWeakObjectPtr<AActor> Actor;

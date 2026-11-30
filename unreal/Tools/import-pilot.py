@@ -1,21 +1,24 @@
 """UE 5.6 editor only: generate the visual pilot map, never overwrite an existing level."""
-import json, os, pathlib, re, unreal
+import json, os, pathlib, re, math, unreal
 folder=pathlib.Path(os.environ.get('RUPTURE_EXPORT',str(pathlib.Path(unreal.Paths.project_dir())/'Generated'/'Pilot'))).resolve()
 m=json.loads((folder/'manifest.json').read_text(encoding='utf-8'))
+lib=json.loads((folder/'vehicle-library.json').read_text(encoding='utf-8'))
+routes=json.loads((folder/'traffic-routes.json').read_text(encoding='utf-8'))
 levels=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 actors=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 meshes=unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
 assets=unreal.AssetToolsHelpers.get_asset_tools()
 sector=os.environ.get('RUPTURE_SECTOR','Pilot')
 if not re.fullmatch(r'[A-Za-z0-9_]+',sector):raise ValueError('Invalid sector name')
-base='/Game/Rupture/'+sector;level=base+'/Maps/'+('L_Abergement_Pilot' if sector=='Pilot' else sector)
+base='/Game/Rupture/'+sector;level=base+'/Maps/'+('L_Abergement_Drive' if sector=='Pilot' else sector+'_Drive')
 if unreal.EditorAssetLibrary.does_asset_exist(level):
     levels.load_level(level)
     unreal.log('Existing sector opened: '+level)
     raise SystemExit(0)
 unreal.EditorAssetLibrary.make_directory(base+'/Maps')
 if not levels.new_level(level):raise RuntimeError('Could not create level')
-report={'level':level,'imported':[],'warnings':[]}
+report={'level':level,'imported':[],'vehicles':[],'warnings':[]}
+axis_mapping=None
 def spawn(cls,loc=None,rot=None):
     actor=actors.spawn_actor_from_class(cls,loc or unreal.Vector(),rot or unreal.Rotator())
     if not actor:raise RuntimeError('Failed to spawn '+str(cls))
@@ -31,23 +34,92 @@ for spec in m['assets']:
             settings=meshes.get_nanite_settings(mesh);settings.set_editor_property('enabled',True);meshes.set_nanite_settings(mesh,settings,True)
         if spec['collision']:
             try:
-                mesh.get_editor_property('body_setup').set_editor_property('collision_trace_flag',unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+                if not unreal.RuptureTraffic.configure_world_collision(mesh):raise RuntimeError('No collision body')
             except Exception as e:report['warnings'].append('Collision '+mesh.get_name()+': '+str(e))
         actor=spawn(unreal.StaticMeshActor);actor.set_actor_label(spec['name']+'_'+mesh.get_name())
         comp=actor.static_mesh_component;comp.set_static_mesh(mesh)
         comp.set_collision_profile_name('BlockAll' if spec['collision'] else 'NoCollision')
         unreal.EditorAssetLibrary.save_loaded_asset(mesh)
         report['imported'].append(mesh.get_path_name())
-sun=spawn(unreal.DirectionalLight,rot=unreal.Rotator(-42,-35,0))
+        if axis_mapping is None and spec['kind']=='terrain':
+            # Infer importer's horizontal axis transform from a real asymmetric tile.
+            gl=json.loads((folder/spec['file']).read_text());bounds=[gl['accessors'][p['attributes']['POSITION']] for p in gl['meshes'][0]['primitives']]
+            lo=[min(a['min'][j] for a in bounds)*100 for j in range(3)];hi=[max(a['max'][j] for a in bounds)*100 for j in range(3)]
+            center,extent=actor.get_actor_bounds(False);actual=[center.x,center.y,center.z];size=[extent.x,extent.y,extent.z]
+            choices=[]
+            for x,z in [(0,2),(2,0)]:
+                for sx in (-1,1):
+                    for sz in (-1,1):
+                        target=[sx*(lo[x]+hi[x])*.5,sz*(lo[z]+hi[z])*.5,(lo[1]+hi[1])*.5]
+                        expected=[(hi[x]-lo[x])*.5,(hi[z]-lo[z])*.5,(hi[1]-lo[1])*.5]
+                        error=sum(abs(a-b) for a,b in zip(target,actual))+sum(abs(a-b) for a,b in zip(expected,size))
+                        choices.append((error,x,z,sx,sz))
+            choices.sort();error,x,z,sx,sz=choices[0]
+            if error>300 or choices[1][0]-error<10:raise RuntimeError('Unverified glTF axes/scale: '+str(choices[:2]))
+            axis_mapping=(x,z,sx,sz);report['axis_mapping']=axis_mapping
+sun=spawn(unreal.DirectionalLight,rot=unreal.Rotator(roll=0,pitch=-42,yaw=-35))
 sun.get_editor_property('light_component').set_editor_property('intensity',85000.0)
 sun.get_editor_property('light_component').set_editor_property('atmosphere_sun_light',True)
 sky=spawn(unreal.SkyLight);sky.get_editor_property('light_component').set_editor_property('real_time_capture',True)
 spawn(unreal.SkyAtmosphere);spawn(unreal.ExponentialHeightFog);spawn(unreal.VolumetricCloud)
 pp=spawn(unreal.PostProcessVolume);pp.set_editor_property('unbound',True)
+if axis_mapping is None:raise RuntimeError('No terrain transform')
+def convert(east,north,height=0):
+    x,z,sx,sz=axis_mapping;coords=[east*100,height*100,north*100]
+    return unreal.Vector(coords[x]*sx,coords[z]*sz,coords[1])
+# Import every local GLB, including lower-detail variants; only best available LOD used at runtime.
+catalogue=[]
+human=None
+for record in lib:
+    path=folder/record['file'];dest='/Game/Rupture/Library/'+re.sub(r'[^A-Za-z0-9_]','_',record['name'])
+    task=unreal.AssetImportTask()
+    for k,v in {'filename':str(path),'destination_path':dest,'automated':True,'replace_existing':False,'save':True}.items():task.set_editor_property(k,v)
+    assets.import_asset_tasks([task]);objects=task.get_objects()
+    if not objects:
+        objects=[unreal.EditorAssetLibrary.load_asset(a) for a in unreal.EditorAssetLibrary.list_assets(dest,recursive=True)]
+    if record['role']=='human':
+        sk=[a for a in objects if isinstance(a,unreal.SkeletalMesh)]
+        if not sk:raise RuntimeError('Avatar rig was not imported: '+str(path))
+        human=sk[0];report['vehicles'].append({'source':record['name'],'assets':[a.get_path_name() for a in sk]});continue
+    sm=[a for a in objects if isinstance(a,unreal.StaticMesh)]
+    if not sm:raise RuntimeError('No imported car mesh: '+str(path))
+    def volume(mesh):
+        b=mesh.get_bounding_box();s=b.max-b.min;return s.x*s.y*s.z
+    if len(sm)>1:report['warnings'].append(record['name']+' imported in multiple parts; largest mesh used provisionally')
+    mesh=max(sm,key=volume)
+    report['vehicles'].append({'source':record['name'],'assets':[a.get_path_name() for a in sm]})
+    catalogue.append((record,mesh))
+selected=[]
+for record,mesh in catalogue:
+    stem=record['name'];key=stem.split('-lod')[0]
+    if any(r['name'].split('-lod')[0]==key for r,_ in selected):continue
+    selected.append((record,mesh))
+selected.sort(key=lambda pair:(0 if pair[0]['name']=='bmw-116i-e87' else 1 if pair[0]['role']=='player' else 2,pair[0]['name']))
+director=spawn(unreal.RuptureTraffic)
+director.set_actor_label('Rupture - circulation et pietons')
+director.set_editor_property('car_models',[mesh for record,mesh in selected])
+director.set_editor_property('car_names',[record['name'] for record,mesh in selected])
+director.set_editor_property('human_model',human)
+def paths(rows):
+    result=[]
+    for row in rows:
+        path=unreal.RupturePath()
+        path.set_editor_property('points',[convert(e,n) for e,n in row['points']])
+        path.set_editor_property('speed_kmh',float(row['speed']))
+        result.append(path)
+    return result
+director.set_editor_property('car_paths',paths(routes['cars']))
+director.set_editor_property('foot_paths',paths(routes['feet']))
 height=m.get('spawn',[0,30,0])[1]*100
-spawn(unreal.PlayerStart,unreal.Vector(0,0,height+100))
-try:unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).set_level_viewport_camera_info(unreal.Vector(-1500,-1500,height+1100),unreal.Rotator(-18,45,0))
+p=convert(*routes['spawn'],height/100+1)
+f=convert(*routes['heading'])
+yaw=math.degrees(math.atan2(f.y,f.x))
+spawn(unreal.PlayerStart,p,unreal.Rotator(roll=0,pitch=0,yaw=yaw))
+report['traffic_routes']=len(routes['cars']);report['foot_routes']=len(routes['feet'])
+try:unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).set_level_viewport_camera_info(unreal.Vector(-1500,-1500,height+1100),unreal.Rotator(roll=0,pitch=-18,yaw=45))
 except Exception as e:report['warnings'].append(str(e))
 if not levels.save_current_level():raise RuntimeError('Level save failed')
+# Prevent an incomplete level from being considered finished by the launcher.
+(folder/'drive-import-complete.txt').write_text(level,encoding='utf-8')
 (folder/'unreal-import-report.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
 unreal.log('Rupture pilot imported: '+str(len(report['imported']))+' meshes; warnings '+str(len(report['warnings'])))

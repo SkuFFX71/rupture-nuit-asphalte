@@ -100,3 +100,4 @@ for(const k of keys){
  console.log('Export',k,JSON.stringify(manifest.tiles.at(-1)));
 }
 await fs.writeFile(path.join(out,'manifest.json'),JSON.stringify(manifest,null,2));console.log('Export complete',manifest.assets.length,'meshes',out);
+if(args.includes('--gameplay')){const python=arg('--python',process.platform==='win32'?'python':'python3');for(const script of ['prepare-vehicles.py','traffic-routes.py'])execFileSync(python,[path.join(root,'unreal','Tools',script),out],{stdio:'inherit'});}

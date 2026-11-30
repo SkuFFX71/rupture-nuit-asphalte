@@ -7,6 +7,8 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/StaticMesh.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "Components/SceneComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "Engine/Canvas.h"
@@ -32,7 +34,7 @@ void FitCar(UStaticMeshComponent* Mesh,UStaticMesh* Asset,float Bottom){
 bool RoadGround(UWorld* World,FVector& Position,AActor* Ignore){
  FHitResult Hit;FCollisionQueryParams Params(SCENE_QUERY_STAT(RuptureGround),true,Ignore);
  FCollisionObjectQueryParams Objects;Objects.AddObjectTypesToQuery(ECC_WorldStatic);
- const FVector A(Position.X,Position.Y,Position.Z+1200),B(Position.X,Position.Y,Position.Z-25000);
+ const FVector A(Position.X,Position.Y,Position.Z+10000),B(Position.X,Position.Y,Position.Z-25000);
  if(!World->LineTraceSingleByObjectType(Hit,A,B,Objects,Params)||Hit.ImpactNormal.Z<.55)return false;
  Position.Z=Hit.ImpactPoint.Z;return true;
 }
@@ -106,6 +108,14 @@ void ARuptureDrivePawn::ApplySuspension(float Dt){
  Chassis->AddForce(-Velocity*Velocity.Size()*.017);
 }
 ARuptureTraffic::ARuptureTraffic(){PrimaryActorTick.bCanEverTick=true;PrimaryActorTick.TickInterval=.05f;SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));}
+bool ARuptureTraffic::ConfigureWorldCollision(UStaticMesh* Mesh){
+#if WITH_EDITOR
+ if(!Mesh||!Mesh->GetBodySetup())return false;
+ UBodySetup* Body=Mesh->GetBodySetup();Body->CollisionTraceFlag=CTF_UseComplexAsSimple;Body->bDoubleSidedGeometry=true;Body->InvalidatePhysicsData();Body->CreatePhysicsMeshes();Mesh->MarkPackageDirty();return true;
+#else
+ return false;
+#endif
+}
 UStaticMesh* ARuptureTraffic::GetModel(int32 I)const{return CarModels.IsValidIndex(I)?CarModels[I].Get():nullptr;}
 bool ARuptureTraffic::Ground(FVector& P,AActor* Ignore)const{return RoadGround(GetWorld(),P,Ignore);}
 void ARuptureTraffic::BeginPlay(){Super::BeginPlay();SpawnAgents(false);SpawnAgents(true);}
@@ -118,12 +128,12 @@ void ARuptureTraffic::SpawnAgents(bool bFoot){
   const FRotator Rot=(Path.Points[1]-Path.Points[0]).Rotation();
   FActorSpawnParameters Params;Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
   AActor* A=GetWorld()->SpawnActor<AActor>(AActor::StaticClass(),P,FRotator(0,Rot.Yaw,0),Params);if(!A)continue;
-  UBoxComponent* Root=NewObject<UBoxComponent>(A);A->SetRootComponent(Root);Root->InitBoxExtent(bFoot?FVector(20,20,80):FVector(202,85,28));Root->SetMobility(EComponentMobility::Movable);Root->SetCollisionProfileName(bFoot?TEXT("NoCollision"):TEXT("BlockAllDynamic"));Root->RegisterComponent();
+  UBoxComponent* Root=NewObject<UBoxComponent>(A);A->SetRootComponent(Root);Root->InitBoxExtent(bFoot?FVector(20,20,80):FVector(202,85,28));Root->SetMobility(EComponentMobility::Movable);Root->SetCollisionProfileName(bFoot?TEXT("NoCollision"):TEXT("BlockAllDynamic"));A->AddInstanceComponent(Root);Root->RegisterComponent();
   A->SetActorLocationAndRotation(P,FRotator(0,Rot.Yaw,0));
   if(bFoot){
-   USkeletalMeshComponent* Human=NewObject<USkeletalMeshComponent>(A);Human->SetupAttachment(Root);Human->SetSkeletalMesh(HumanModel);Human->SetCollisionEnabled(ECollisionEnabled::NoCollision);Human->RegisterComponent();
+   USkeletalMeshComponent* Human=NewObject<USkeletalMeshComponent>(A);Human->SetupAttachment(Root);Human->SetSkeletalMesh(HumanModel);Human->SetCollisionEnabled(ECollisionEnabled::NoCollision);A->AddInstanceComponent(Human);Human->RegisterComponent();
   }else{
-   UStaticMeshComponent* Car=NewObject<UStaticMeshComponent>(A);Car->SetupAttachment(Root);Car->RegisterComponent();
+   UStaticMeshComponent* Car=NewObject<UStaticMeshComponent>(A);Car->SetupAttachment(Root);A->AddInstanceComponent(Car);Car->RegisterComponent();
    FitCar(Car,GetModel(I%CarModels.Num()),-70);
   }
   FAgent Agent;Agent.Actor=A;Agent.Route=I;Agent.bPedestrian=bFoot;Agents.Add(Agent);
