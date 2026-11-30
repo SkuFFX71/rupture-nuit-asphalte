@@ -7058,7 +7058,7 @@ function prepareBfcStart(resume) {
   button.disabled = true;
   message.hidden = false;
   message.textContent = 'Chargement du relief et des routes…';
-  bfcLoading = import('./region.js?v=0.5.21-jardin').then(({Region}) => Region.create(new URL('.', document.baseURI)))
+  bfcLoading = import('./region.js?v=0.5.22-gps').then(({Region}) => Region.create(new URL('.', document.baseURI)))
     .then(async region => {
       await careerRoster(region.base);
       const race = careerNext();
@@ -9857,6 +9857,29 @@ function recoverBfcRoad(){
  resetPadInputs();
  return true;
 }
+globalThis.ruptureGpsAdapter={
+ actor(region){
+   if(!isBfcActive()||bfcRegion!==region||status!=='racing'||bfcWalker||careerRace)return null;
+   return player;
+ },
+ canTeleport(region){return Boolean(this.actor(region)&&detailedVehicle&&!bfcInterior);},
+ async teleport(region,p){
+   if(!this.canTeleport(region))throw Error('Téléportation disponible en exploration, en voiture.');
+   const vehicle=detailedVehicle;
+   await region.preload(p.x,p.z);
+   if(!this.canTeleport(region)||vehicle!==detailedVehicle)throw Error('Le mode de jeu a changé.');
+   const spawn=region.chooseSpawn(p.x,p.z);
+   if(Math.hypot(spawn.x-p.x,spawn.z-p.z)>950)throw Error('Aucune route suffisamment proche.');
+   const damage=vehicle.damage?{...vehicle.damage}:null;
+   vehicle.reset(spawn.x-bfcOriginX,spawn.z-bfcOriginZ,spawn.angle);
+   if(damage){vehicle.damage=damage;vehicle.damageRevision++;}
+   player.x=spawn.x;player.z=spawn.z;player.heading=spawn.angle;
+   player.altitude=vehicle.current.position.y;player.v=player.u=0;
+   player.gLat=0;player.gripLimited=false;
+   resetPadInputs();
+   region.update(spawn.x,spawn.z,true);
+ }
+};
 function press(code){if(code==='Escape'){if($('career-dialog').open)$('career-dialog').close();else if(atlas.open)atlas.close();else pause();return}if(status!=='racing')return;if(isBfcActive()){if(handleBfcWalkKey(code))return;if(code==='KeyR'&&!bfcWalker){recoverBfcRoad();return}if(code==='KeyH'){showCareerDialog('career');return}}if(detailedVehicle&&pressDetailedDrive(code))return;if(code==='KeyC')view=(view+1)%3;else if(code==='KeyR'){if(mode==='explore')resetOpenPosition();else place(lastIndex)}else if(code==='KeyM'){openWorldAtlas()}else if(code==='KeyE'){$('world-action').click()}else if(code==='KeyJ'||code==='KeyL'){
  const side=code==='KeyJ'?-1:1;
  player.signal=player.signal===side?0:side;player.signalSince=elapsed;
