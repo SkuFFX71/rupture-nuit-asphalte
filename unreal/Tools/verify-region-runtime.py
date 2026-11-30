@@ -1,0 +1,18 @@
+import json, pathlib,struct,zlib,sys
+folder=pathlib.Path(sys.argv[1]);m=json.loads((folder/'index.json').read_text());seen=set();roads=buildings=0
+for c in m['chunks']:
+    k=(c['x'],c['z']);assert k not in seen;seen.add(k)
+    f=folder/f'{k[0]}_{k[1]}.rup';raw=f.read_bytes();assert len(raw)==c['bytes']
+    b=zlib.decompress(raw[4:]);assert len(b)==struct.unpack_from('<I',raw)[0]
+    magic,nr,nb,grid=struct.unpack_from('<4sIII',b);assert magic==b'RUP1' and grid==64 and nr==c['roads'] and nb==c['buildings']
+    p=16+65*65*2+nr*12;nf=0
+    for _ in range(nb):
+        nv,nt,h,typ,rise,nh=struct.unpack_from('<HHHBBH',b,p);p+=10
+        assert nv>=3 and nt%3==0 and nt>=3
+        holes=struct.unpack_from(f'<{nh}H',b,p);p+=nh*2;assert all(0<x<nv for x in holes)
+        p+=nv*4
+        tri=struct.unpack_from(f'<{nt}H',b,p);p+=nt*2;assert max(tri)<nv;nf+=nt//3
+    assert p==len(b) and nf==c['roofTriangles'];roads+=nr;buildings+=nb
+assert len(seen)==m['sourceTiles']*4 and roads==m['roads'] and buildings==m['buildings']
+if m['complete']:assert m['sourceTiles']==1005 and m['sourceBuildings']==2684721
+print('VERIFIED',len(seen),'chunks,',roads,'road pieces,',buildings,'buildings;',m['sourceBuildings']-buildings,'degenerate/unsupported source footprints')

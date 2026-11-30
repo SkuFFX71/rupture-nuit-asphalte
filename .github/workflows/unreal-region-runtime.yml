@@ -1,0 +1,27 @@
+name: Unreal full-region data
+on:
+  push:
+    paths:
+      - 'unreal/Tools/pack-region-runtime.mjs'
+      - 'unreal/Tools/verify-region-runtime.py'
+      - '.github/workflows/unreal-region-runtime.yml'
+  workflow_dispatch:
+jobs:
+  region:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node --experimental-default-type=module unreal/Tools/pack-region-runtime.mjs --out /tmp/region
+      - run: python unreal/Tools/verify-region-runtime.py /tmp/region
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rupture-region-runtime-data
+          path: /tmp/region/
+          retention-days: 7
