@@ -130,7 +130,7 @@ export class LandmarkSigns {
     this.key=key;
     const distance=place=>(place.x-x)**2+(place.z-z)**2;
     const nearby=this.region.landmarks.nearby(x,z,FACADE_RANGE)
-      .filter(place=>place.hasName&&place.type!=='church'&&place.type!=='marketplace'&&place.type!=='townhall'&&place.type!=='community')
+      .filter(place=>place.hasName&&!['n286213288','n1270431356','n286213265','n12129531201'].includes(place.id)&&place.type!=='church'&&place.type!=='marketplace'&&place.type!=='townhall'&&place.type!=='community')
       .sort((a,b)=>distance(a)-distance(b));
     const keep=new Set();
     for(const place of nearby){
