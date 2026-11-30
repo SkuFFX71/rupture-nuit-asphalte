@@ -78,3 +78,38 @@ assert(wet.distance>dry.distance+8&&wet.distance<55,`Wet stopping distance was $
 assert(grass.distance>wet.distance+5,`Grass stopping distance was ${grass.distance.toFixed(2)} m`);
 assert(Math.abs(dry.lateral)<.1&&Math.abs(fast.lateral)<.1,'Straight braking must hold a line');
 assert(Math.abs(turning.lateral)>.5&&turning.maxSideslip<.2,'The car must follow steering under braking without spinning');
+
+function tractionRun({surface=()=>'grass', height=()=>0, seconds=4, throttle=1, steer=0, reverse=false}) {
+  const vehicle=new P.Vehicle(R,cfg,{height,surface});
+  for(let tick=0;tick<P.HZ;tick++)vehicle.step(input);
+  const origin=vehicle.body.translation(), contacted=new Set();
+  let peakSlip=0,peakRpm=0;
+  for(let tick=0;tick<P.HZ*seconds;tick++){
+    vehicle.step({...input,throttle,steer:tick<P.HZ?0:steer,reverse});
+    peakRpm=Math.max(peakRpm,vehicle.engine.omega*P.RPM);
+    for(const wheel of vehicle.wheels){
+      if(!wheel.hit||wheel.load<300)continue;
+      contacted.add(wheel.surface);
+      if(!wheel.front)peakSlip=Math.max(peakSlip,Math.abs(wheel.slip));
+    }
+  }
+  const velocity=vehicle.body.linvel(),position=vehicle.body.translation();
+  const heading=P.rotate(vehicle.body.rotation(),P.v(0,0,1));
+  vehicle.dispose();
+  return {kmh:Math.hypot(velocity.x,velocity.z)*3.6,x:position.x-origin.x,z:position.z-origin.z,
+    yaw:Math.atan2(heading.x,heading.z),peakSlip,peakRpm,contacted};
+}
+
+const grassLaunch=tractionRun({seconds:3});
+const hill=tractionRun({height:(x,z)=>.16*z+.08*x});
+const grassTurn=tractionRun({throttle:.65,steer:.38});
+const grassReverse=tractionRun({throttle:.6,reverse:true,seconds:2});
+const crossing=tractionRun({surface:(x,z)=>z<7?'grass':'asphalt',throttle:.67});
+assert(grassLaunch.kmh>28&&grassLaunch.kmh<39&&grassLaunch.peakRpm<5900,'Grass launch must progress without bouncing on the limiter');
+assert(hill.kmh>16&&hill.z>7&&hill.peakSlip<.35,'The car must climb a grassy slope from rest');
+assert(grassTurn.x>3&&grassTurn.yaw>.35&&grassTurn.yaw<1.5,'Steering must remain effective on grass');
+assert(grassReverse.z<-2.7&&grassReverse.peakSlip<.35,'Reverse must develop traction on grass');
+assert(crossing.contacted.has('grass')&&crossing.contacted.has('asphalt')&&crossing.peakSlip<.40,
+  'Returning to asphalt with the throttle pressed must avoid a large surge in rear-wheel slip');
+console.log(`Grass traction: ${grassLaunch.kmh.toFixed(1)} km/h after 3 s (peak ${grassLaunch.peakRpm.toFixed(0)} rpm), `+
+  `${hill.kmh.toFixed(1)} km/h after 4 s on a 16% climb, ${(crossing.peakSlip*100).toFixed(0)}% peak rear slip through the transition.`);

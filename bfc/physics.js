@@ -121,6 +121,13 @@
     return Math.sin(c * Math.atan(scaled - e * (scaled - Math.atan(scaled))));
   }
 
+  function tireGrip(wheel, cfg) {
+    const loadFactor = (Math.max(cfg.minLoadForSensitivity, wheel.load) / cfg.referenceLoad) ** -cfg.loadSensitivity;
+    const temp = Math.abs(wheel.temperature - cfg.optimalTemperature) / cfg.temperatureGripWidth;
+    const tempFactor = 1 - Math.min(cfg.maximumTemperatureGripLoss, temp * temp * cfg.temperatureGripGain);
+    return wheel.load * wheel.grip * loadFactor * tempFactor * (1 - cfg.wornGripLoss * wheel.wear);
+  }
+
   function wheelOmega(previous, drive, brake, inertia, dt, radius, groundOmega, force) {
     const external = previous * inertia / dt + drive - force(0) * radius;
     if (Math.abs(external) <= brake) return 0;
@@ -153,7 +160,7 @@
           wheel.omega = Math.sign(omega) * Math.max(0, Math.abs(omega) - wheel.brake / inertia * dt);
           wheel.slip = wheel.slipAngle = 0;
         } else {
-          const kind = wheel.surface, grip = wheel.grip;
+          const kind = wheel.surface;
           const lateralCurve = wheel.front ? cfg.frontLateral : cfg.rearLateral;
           const axleDamage=wheel.front?car.damage.front:car.damage.rear;
           const sideDamage=wheel.side<0?car.damage.left:car.damage.right;
@@ -165,10 +172,7 @@
           const longitudinal = dot(speed, forward), lateral = dot(speed, side);
           const floor = Math.max(cfg.slipSpeedFloor, Math.abs(longitudinal));
           wheel.slipAngle = Math.atan2(lateral, floor);
-          const loadFactor = (Math.max(cfg.minLoadForSensitivity, wheel.load) / cfg.referenceLoad) ** -cfg.loadSensitivity;
-          const temp = Math.abs(wheel.temperature - cfg.optimalTemperature) / cfg.temperatureGripWidth;
-          const tempFactor = 1 - Math.min(cfg.maximumTemperatureGripLoss, temp * temp * cfg.temperatureGripGain);
-          const base = wheel.load * grip * loadFactor * tempFactor * (1 - cfg.wornGripLoss * wheel.wear);
+          const base = tireGrip(wheel, cfg);
           const maxX = cfg.muX * base, maxY = lateralMu * base;
           const sideDemand = -magic(wheel.slipAngle, lateralCurve);
           const slipRatio = omega => (omega * wheel.radius - longitudinal) / floor;
@@ -247,16 +251,49 @@
       const idleTorque = drag + (cfg.idleRpm / RPM - state.omega) * cfg.idleGain;
       state.torque = (state.limited ? 0 : sampleTorque(cfg.torqueCurve, rpm) * throttle)
         + (1 - throttle) * clamp(idleTorque, 0, cfg.maxIdleTorque) - drag * (1 - throttle);
+      const target = car.transmission?.grassEngineTarget;
+      if (target !== undefined && state.omega > target) {
+        // Match engine torque to the load the tires can accept while the clutch is slipping.
+        const correction = (target - state.omega) * cfg.flywheelInertia / car.config.transmission.grassTraction.engineResponseSeconds;
+        state.torque = Math.min(state.torque, Math.max(-drag, state.reaction + correction));
+      }
       state.omega = Math.max(0, state.omega + dt * (state.torque - state.reaction) / cfg.flywheelInertia);
     }
   };
 
-  function axleTorque(left, right, total, options) {
-    const bias = options.type === 'torsen' ? (options.torqueBias - 1) / (options.torqueBias + 1) : options.lockFraction;
-    const cap = options.preload + Math.abs(total) * bias * .5;
-    const correction = options.type === 'open' ? 0 : clamp((left.omega - right.omega) * options.viscosity, -cap, cap);
+  function differentialBias(options) {
+    return options.type === 'torsen' ? (options.torqueBias - 1) / (options.torqueBias + 1) : options.lockFraction;
+  }
+
+  function axleTorque(left, right, total, options, budgets) {
+    const cap = options.preload + Math.abs(total) * differentialBias(options) * .5;
+    let correction = options.type === 'open' ? 0 : clamp((left.omega - right.omega) * options.viscosity, -cap, cap);
+    if (budgets && options.type !== 'open') {
+      // Bias torque toward the loaded wheel within the differential's capacity.
+      const sign = Math.sign(total), half = Math.abs(total) * .5;
+      const lower = Math.max(-cap, half - budgets[0]), upper = Math.min(cap, budgets[1] - half);
+      correction = sign * clamp(correction * sign, lower, upper);
+    }
     left.drive = total * .5 - correction;
     right.drive = total * .5 + correction;
+  }
+
+  function grassAxleBudgets(left, right, fraction, car) {
+    const tune = car.config.transmission.grassTraction;
+    if (!tune || !fraction || (left.surface !== 'grass' && right.surface !== 'grass')) return null;
+    const tires = car.config.tires;
+    return [left, right].map(wheel => {
+      if (!wheel.hit || wheel.load < 1) return 0;
+      const lateral = magic(wheel.slipAngle, wheel.front ? tires.frontLateral : tires.rearLateral);
+      return tires.muX * tireGrip(wheel, tires) * wheel.radius / Math.hypot(1, lateral) * tune.torqueFraction;
+    });
+  }
+
+  function grassAxleLimit([left, right], fraction, diff) {
+    const shared = 2 * Math.min(left, right);
+    if (diff.type === 'open') return shared / fraction;
+    const biased = (shared + 2 * diff.preload) / (1 - differentialBias(diff));
+    return Math.min(left + right, biased) / fraction;
   }
 
   function looseAxleBudget(left, right, fraction, car) {
@@ -305,13 +342,24 @@
       state.clutch = engage;
       const capacity = cfg.clutchCapacity * engage;
       eng.reaction = clamp((eng.omega - axleSpeed * ratio) * cfg.clutchStiffness * engage, -capacity, capacity);
+      state.grassEngineTarget = undefined;
+      let frontBudgets, rearBudgets;
       if (eng.reaction > 0 && input.throttle > 0) {
-        const torque = Math.min(looseAxleBudget(fl, fr, cfg.frontShare, car), looseAxleBudget(rl, rr, 1 - cfg.frontShare, car));
-        eng.reaction = Math.min(eng.reaction, torque / Math.abs(ratio * cfg.efficiency));
+        const frontShare = cfg.frontShare, rearShare = 1 - frontShare;
+        frontBudgets = grassAxleBudgets(fl, fr, frontShare, car);
+        rearBudgets = grassAxleBudgets(rl, rr, rearShare, car);
+        const frontLimit = frontBudgets ? grassAxleLimit(frontBudgets, frontShare, cfg.differential) : looseAxleBudget(fl, fr, frontShare, car);
+        const rearLimit = rearBudgets ? grassAxleLimit(rearBudgets, rearShare, cfg.differential) : looseAxleBudget(rl, rr, rearShare, car);
+        const available = Math.min(frontLimit, rearLimit) / Math.abs(ratio * cfg.efficiency);
+        if (eng.reaction > available && (frontBudgets || rearBudgets)) {
+          const coupledOmega = Math.abs(v * ratio) / car.config.wheel.rearRadius;
+          state.grassEngineTarget = Math.max(cfg.clutchLaunchRpm / RPM, coupledOmega + cfg.grassTraction.rpmHeadroom / RPM);
+        }
+        eng.reaction = Math.min(eng.reaction, available);
       }
       state.output = eng.reaction * ratio * cfg.efficiency;
-      axleTorque(fl, fr, state.output * cfg.frontShare, cfg.differential);
-      axleTorque(rl, rr, state.output * (1 - cfg.frontShare), cfg.differential);
+      axleTorque(fl, fr, state.output * cfg.frontShare, cfg.differential, frontBudgets);
+      axleTorque(rl, rr, state.output * (1 - cfg.frontShare), cfg.differential, rearBudgets);
     }
   };
 
