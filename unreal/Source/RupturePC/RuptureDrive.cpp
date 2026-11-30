@@ -1,7 +1,7 @@
 #include "RuptureDrive.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Components/SkeletalMeshComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/InputComponent.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -17,13 +17,12 @@
 #include "UObject/ConstructorHelpers.h"
 
 namespace {
-void FitCar(UStaticMeshComponent* Mesh,UStaticMesh* Asset,float Bottom){
+void FitCar(UStaticMeshComponent* Mesh,UStaticMesh* Asset,float Bottom,float YawOffset){
  if(!Asset)return;
  Mesh->SetStaticMesh(Asset);Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
  const FBox Box=Asset->GetBoundingBox();const FVector Extent=Box.GetSize();
  // glTF models are normalized nose +Z; Unreal importer typically aligns longest axis to X.
- const bool bTurn=Extent.Y>Extent.X;
- const FRotator Rotation(0,bTurn?90:0,0);
+ const FRotator Rotation(0,YawOffset,0);
  const double Length=FMath::Max(Extent.X,Extent.Y);
  if(Length<1)return;
  const double Scale=FMath::Clamp(445.0/Length,.01,100.0);
@@ -68,7 +67,7 @@ void ARuptureDrivePawn::SetupPlayerInputComponent(UInputComponent* I){
 }
 float ARuptureDrivePawn::SpeedKmh()const{return Chassis->GetPhysicsLinearVelocity().Size2D()*.036f;}
 FString ARuptureDrivePawn::VehicleName()const{return Traffic&&Traffic->CarNames.IsValidIndex(CarIndex)?Traffic->CarNames[CarIndex]:TEXT("Prototype");}
-void ARuptureDrivePawn::ApplyModel(){if(Traffic)FitCar(Visual,Traffic->GetModel(CarIndex),-70);}
+void ARuptureDrivePawn::ApplyModel(){if(Traffic)FitCar(Visual,Traffic->GetModel(CarIndex),-70,Traffic->ModelYawOffset);}
 void ARuptureDrivePawn::NextCar(){if(Traffic&&Traffic->CarModels.Num()>0&&SpeedKmh()<5){CarIndex=(CarIndex+1)%Traffic->CarModels.Num();ApplyModel();}}
 void ARuptureDrivePawn::Reset(){SetActorTransform(Respawn,false,nullptr,ETeleportType::TeleportPhysics);Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);Recenter();}
 void ARuptureDrivePawn::Tick(float Dt){
@@ -131,10 +130,10 @@ void ARuptureTraffic::SpawnAgents(bool bFoot){
   UBoxComponent* Root=NewObject<UBoxComponent>(A);A->SetRootComponent(Root);Root->InitBoxExtent(bFoot?FVector(20,20,80):FVector(202,85,28));Root->SetMobility(EComponentMobility::Movable);Root->SetCollisionProfileName(bFoot?TEXT("NoCollision"):TEXT("BlockAllDynamic"));A->AddInstanceComponent(Root);Root->RegisterComponent();
   A->SetActorLocationAndRotation(P,FRotator(0,Rot.Yaw,0));
   if(bFoot){
-   USkeletalMeshComponent* Human=NewObject<USkeletalMeshComponent>(A);Human->SetupAttachment(Root);Human->SetSkeletalMesh(HumanModel);Human->SetCollisionEnabled(ECollisionEnabled::NoCollision);A->AddInstanceComponent(Human);Human->RegisterComponent();
+   UPoseableMeshComponent* Human=NewObject<UPoseableMeshComponent>(A);Human->SetupAttachment(Root);Human->SetSkeletalMesh(HumanModel);Human->SetRelativeRotation(FRotator(0,ModelYawOffset,0));Human->SetCollisionEnabled(ECollisionEnabled::NoCollision);A->AddInstanceComponent(Human);Human->RegisterComponent();
   }else{
    UStaticMeshComponent* Car=NewObject<UStaticMeshComponent>(A);Car->SetupAttachment(Root);A->AddInstanceComponent(Car);Car->RegisterComponent();
-   FitCar(Car,GetModel(I%CarModels.Num()),-70);
+   FitCar(Car,GetModel(I%CarModels.Num()),-70,ModelYawOffset);
   }
   FAgent Agent;Agent.Actor=A;Agent.Route=I;Agent.bPedestrian=bFoot;Agents.Add(Agent);
  }
@@ -162,6 +161,24 @@ void ARuptureTraffic::Tick(float Dt){
   Actor->SetActorLocationAndRotation(P,FMath::RInterpTo(Actor->GetActorRotation(),Want,Dt,7),!A.bPedestrian,&Hit);
   if(Hit.bBlockingHit){A.Speed=0;continue;}
   A.Along=Next;
+  if(A.bPedestrian&&HumanModel){
+   if(UPoseableMeshComponent* Human=Actor->FindComponentByClass<UPoseableMeshComponent>()){
+    const FReferenceSkeleton& Ref=HumanModel->GetRefSkeleton();const auto& Base=Ref.GetRefBonePose();
+    if(Human->BoneSpaceTransforms.Num()==Base.Num()){
+     A.WalkPhase+=Dt*A.Speed*.047f;Human->BoneSpaceTransforms=Base;
+     // Derive local hinge axes from the imported reference pose, not bone Euler assumptions.
+     TArray<FTransform> ComponentPose;ComponentPose.SetNum(Base.Num());
+     for(int32 J=0;J<Base.Num();++J){int32 Parent=Ref.GetParentIndex(J);ComponentPose[J]=Parent>=0?Base[J]*ComponentPose[Parent]:Base[J];}
+     const FVector Side=FRotator(0,-ModelYawOffset,0).RotateVector(FVector::RightVector);
+     for(int32 J=0;J<Base.Num();++J){const FString Name=Ref.GetBoneName(J).ToString();const bool Negative=Name.EndsWith(TEXT(".N"))||Name.EndsWith(TEXT("_N"));const double Wave=FMath::Sin(A.WalkPhase+(Negative?0:PI));double Angle=0;
+      if(Name.StartsWith(TEXT("Thigh")))Angle=Wave*20;else if(Name.StartsWith(TEXT("Shin")))Angle=FMath::Max(0.,-Wave)*28;else if(Name.StartsWith(TEXT("UpperArm")))Angle=-Wave*15;else continue;
+      const FVector Axis=ComponentPose[J].GetRotation().UnrotateVector(Side).GetSafeNormal();
+      Human->BoneSpaceTransforms[J].SetRotation((Base[J].GetRotation()*FQuat(Axis,FMath::DegreesToRadians(Angle))).GetNormalized());
+     }
+     Human->MarkRefreshTransformDirty();
+    }
+   }
+  }
   if(A.Along>=Length-.1){A.Segment++;A.Along=0;}
  }
  Agents.RemoveAll([](const FAgent& A){return !A.Actor.IsValid();});

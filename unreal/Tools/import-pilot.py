@@ -100,6 +100,8 @@ director.set_actor_label('Rupture - circulation et pietons')
 director.set_editor_property('car_models',[mesh for record,mesh in selected])
 director.set_editor_property('car_names',[record['name'] for record,mesh in selected])
 director.set_editor_property('human_model',human)
+front=convert(0,1)
+director.set_editor_property('model_yaw_offset',-math.degrees(math.atan2(front.y,front.x)))
 def paths(rows):
     result=[]
     for row in rows:

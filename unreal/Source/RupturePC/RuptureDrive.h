@@ -27,6 +27,7 @@ public:
  ARuptureTraffic();
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<TObjectPtr<UStaticMesh>> CarModels;
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<FString> CarNames;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) float ModelYawOffset=0;
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TObjectPtr<USkeletalMesh> HumanModel;
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<FRupturePath> CarPaths;
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<FRupturePath> FootPaths;
@@ -40,7 +41,7 @@ private:
  struct FAgent {
   TWeakObjectPtr<AActor> Actor;
   int32 Route=0, Segment=0;
-  float Along=0, Speed=0, Wait=0;
+  float Along=0, Speed=0, Wait=0, WalkPhase=0;
   bool bPedestrian=false;
  };
  TArray<FAgent> Agents;

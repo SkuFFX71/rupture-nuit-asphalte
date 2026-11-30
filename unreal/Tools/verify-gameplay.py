@@ -4,6 +4,7 @@ assert len([x for x in library if x['role']=='player'])==5
 assert len([x for x in library if x['role']=='traffic'])==5
 assert len([x for x in library if x['role']=='human' and x['skins']>0])>=1
 assert all((root/x['file']).stat().st_size==x['bytes'] for x in library)
+assert all(x.get('assembledParts',0)>=2 and x['meshes']==1 and (root/x['sourceFile']).stat().st_size==x['sourceBytes'] for x in library if x['role']=='traffic')
 assert r['segments']>0 and len(r['cars'])>0
 assert all(math.isfinite(x) for x in r['spawn']+list(r['heading']))
 for route in r['cars']+r['feet']:

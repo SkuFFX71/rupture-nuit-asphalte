@@ -22,6 +22,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install Pillow
+      - run: npm install --prefix unreal/Tools --no-audit --no-fund
       - run: python -m py_compile unreal/Tools/*.py
       - run: node --experimental-default-type=module unreal/Tools/export-bfc.mjs --resolution ${{ matrix.resolution }} --gameplay --out /tmp/rupture-pilot
       - run: python unreal/Tools/verify-export.py /tmp/rupture-pilot
@@ -36,7 +37,8 @@ jobs:
       - if: matrix.resolution == '2K'
         run: |
           mkdir -p /tmp/drive-kit/Generated/Pilot
-          cp -r unreal/Source unreal/Config unreal/Tools unreal/RupturePC.uproject unreal/Ouvrir-Rupture-Conduite.bat unreal/README.md /tmp/drive-kit/
+          cp -r unreal/Source unreal/Config unreal/RupturePC.uproject unreal/Ouvrir-Rupture-Conduite.bat unreal/README.md /tmp/drive-kit/
+          rsync -a --exclude node_modules unreal/Tools/ /tmp/drive-kit/Tools/
           rsync -a --exclude cache /tmp/rupture-pilot/ /tmp/drive-kit/Generated/Pilot/
       - if: matrix.resolution == '2K'
         uses: actions/upload-artifact@v4
