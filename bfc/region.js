@@ -40,21 +40,27 @@ function sidewalkLayer(THREE,tile,config){
     const t=Math.max(0,Math.min(1,((x-a)*u+(z-b)*v)/l));
     return Math.hypot(x-a-u*t,z-b-v*t);
   };
-  const paths=[];
+  const paths=[],urbanRoads=[],mappedPaths=new Map();
+  const centres=[[5892,23290,6500],[-8822,-36183,4500],[21103,-41106,2600],...(config.cities||[]).filter(c=>c.name!=='Dijon').map(c=>[c.x,c.z,3200])];
+  const inCity=(x,z)=>centres.some(([a,b,r])=>(x+tile.originX-a)**2+(z+tile.originZ-b)**2<r*r);
+  const buildings=tile.buildingIndex;
   // Paved pedestrian links mapped in the centre of L'Abergement-Sainte-Colombe.
   // These are existing graph coordinates, not synthetic roadside offsets.
   const civicPath=(x,z)=>tile.x===0&&tile.z===-5&&x>=3229&&x<=3249&&z>=-39994&&z<=-39967;
-  let metres=0, civicMetres=0;
+  let metres=0, civicMetres=0, urbanMetres=0;
   tile.sidewalkAt=undefined;
   for(let i=0;i<roads.length;i+=5){
     const meta=roads[i+4],kind=meta&255,flags=meta>>>24;
     if(flags&3||tile.deckIndex?.has(i/5))continue;
-    if(kind===9&&((meta>>>16)&255)!==0)continue;
+
     const a=roads[i]/scale,b=roads[i+1]/scale,c=roads[i+2]/scale,d=roads[i+3]/scale;
     const l=Math.hypot(c-a,d-b);if(l<.15)continue;
     const row=[a,b,c,d,roadWidth(meta)/2,(c-a)/l,(d-b)/l,kind,l];
-    if(kind===9)paths.push(row);
-    else if(kind<=7&&!(flags&4))add(bins,row,row[4]+5);
+    if(kind===9){if(((meta>>>16)&255)===0)paths.push(row);add(mappedPaths,row,row[4]+3);}
+    else if(kind<=7&&!(flags&4)){
+      add(bins,row,row[4]+5);
+      if(kind>=2&&kind<=6&&((meta>>>16)&255)===0&&row[4]>=1.3&&row[4]<=8&&buildings&&inCity((a+c)/2,(b+d)/2))urbanRoads.push(row);
+    }
   }
   const pos=[],col=[],idx=[];
   const h=renderedHeight(tile.terrain,config,tile.lod,(x,z)=>localGridHeight(tile.detail,x,z)??gridHeight(tile.elevation,config,x,z));
@@ -95,7 +101,62 @@ function sidewalkLayer(THREE,tile,config){
       metres+=t-s;if(civic)civicMetres+=t-s;
     }
   }
-  tile.sidewalkStats={metres,civicMetres,triangles:idx.length/3};
+  // Generate only along mapped urban road edges, with per-side frontage evidence.
+  // Preserve mapped paths first; estimated kerbs must not duplicate them.
+  const frontage=(x,z,r,side)=>{
+    const near=[];queryBuildings(buildings,x+tile.originX,z+tile.originZ,35,near);
+    const [a,b,,,half,dx,dz]=r;let count=0;
+    for(const f of near){
+      const rx=f.x-tile.originX-x,rz=f.z-tile.originZ-z;
+      const along=Math.abs(rx*dx+rz*dz),across=(rx*dz-rz*dx)*side;
+      const reach=(Math.abs(dz)*f.w+Math.abs(dx)*f.d)*.5;
+      if(f.w*f.d>=18&&along<=24+(Math.abs(dx)*f.w+Math.abs(dz)*f.d)*.5&&across>=half&&across-reach<=30)count++;
+    }
+    return count;
+  };
+  const hitsBuilding=(x,z)=>{
+    const near=[];queryBuildings(buildings,x+tile.originX,z+tile.originZ,.2,near);
+    return near.some(f=>{
+      const u=x+tile.originX-f.x,v=z+tile.originZ-f.z;
+      if(Math.abs(u)>f.w*.5||Math.abs(v)>f.d*.5)return false;
+      const p=f.polygon,n=(f.rings?.[1]??p?.length/2)||0;
+      if(!n)return true;
+      let inside=false;
+      for(let i=0,j=n-1;i<n;j=i++)if((p[2*i+1]>v)!==(p[2*j+1]>v)&&u<(p[2*j]-p[2*i])*(v-p[2*i+1])/(p[2*j+1]-p[2*i+1])+p[2*i])inside=!inside;
+      return inside;
+    });
+  };
+  for(const r of urbanRoads){
+    const [a,b,c,d,half,dx,dz,kind,len]=r;
+    const w=kind<=4?.95:.75;
+    for(const side of [-1,1]){
+      const nx=dz*side,nz=-dx*side,off=half+w+.06;
+      const pieces=Math.ceil(len/(tile.lod===1?3:5));
+      for(let i=0;i<pieces;i++){
+        const s=len*i/pieces,t=len*(i+1)/pieces,m=(s+t)/2;
+        const x=a+dx*m+nx*off,z=b+dz*m+nz*off;
+        if(!inCity(x,z)||frontage(x,z,r,side)<1)continue;
+        // Reject parallel separately mapped footpaths, even when unpaved.
+        if((mappedPaths.get(key(x,z))||[]).some(p=>Math.abs(p[5]*dx+p[6]*dz)>.8&&dist(x,z,p)<p[4]+w+.6))continue;
+        const corners=[[a+dx*s+nx*(off-w),b+dz*s+nz*(off-w)],[a+dx*t+nx*(off-w),b+dz*t+nz*(off-w)],
+          [a+dx*t+nx*(off+w),b+dz*t+nz*(off+w)],[a+dx*s+nx*(off+w),b+dz*s+nz*(off+w)]];
+        const checks=[...corners,[x,z],[x-nx*w,z-nz*w],[x+nx*w,z+nz*w]];
+        if(!checks.every(([u,v])=>u>=0&&v>=0&&u<=config.tileSize&&v<=config.tileSize&&clear(u,v)&&!hitsBuilding(u,v)))continue;
+        // Prevent overlap with other generated strips at junctions and curves.
+        if((walks.get(key(x,z))||[]).some(p=>{const t=(x-p[0])*p[5]+(z-p[1])*p[6];return t>0&&t<Math.hypot(p[2]-p[0],p[3]-p[1])&&dist(x,z,p)<p[4]+w-.15;}))continue;
+        const top=corners.map(([u,v])=>[u,h(u,v)+.22,v]);
+        const low=corners.map(([u,v])=>[u,h(u,v)+.085,v]);
+        const shade=.46+.025*Math.sin((x+tile.originX)*.53+(z+tile.originZ)*.33);
+        if(side===1)quad(top[0],top[1],top[2],top[3],[shade,shade*.99,shade*.96]);
+        else quad(top[3],top[2],top[1],top[0],[shade,shade*.99,shade*.96]);
+        quad(low[0],low[1],top[1],top[0],[.52,.51,.48]);
+        quad(low[2],low[3],top[3],top[2],[.44,.43,.40]);
+        add(walks,[a+dx*s+nx*off,b+dz*s+nz*off,a+dx*t+nx*off,b+dz*t+nz*off,w,dx,dz],w);
+        metres+=t-s;urbanMetres+=t-s;
+      }
+    }
+  }
+  tile.sidewalkStats={metres,civicMetres,urbanMetres,triangles:idx.length/3};
   if(!idx.length)return null;
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
