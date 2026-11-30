@@ -1,4 +1,4 @@
-import { readTile, cityTourTerrain, buildTerrainMesh, gridHeight, localGridHeight, MapGen } from './mapgen.js?v=0.5.18-region';
+import { readTile, buildTerrainMesh, gridHeight, localGridHeight, MapGen } from './mapgen.js?v=0.5.18-region';
 import { buildBridgeDecks } from './bridge-decks.js?v=0.5.15-bridge';
 import { unpackBuildings, buildingMesh, buildingChunks } from './building-mesh.js?v=0.5.19-sgb1';
 import { buildWaterMesh } from './water.js?v=0.5.12';
@@ -31,6 +31,86 @@ function parcelRaster(bytes, tile, lod) {
     }
   }
   return { ...tile, width, height, cell:tile.cell*lod, mask };
+}
+
+function roadReliefWeights(roads, config, width, height, ox, oz, step, bridges) {
+  const weights=new Float32Array(width*height);
+  const endX=ox+(width-1)*step,endZ=oz+(height-1)*step;
+  for(let i=0;i<roads.length;i+=5){
+    const meta=roads[i+4],klass=meta&255,flags=meta>>>24;
+    if(klass>7||((meta>>>16)&255)!==0||(flags&4)||bridges?.has(i/5))continue;
+    const ax=roads[i]/config.scale,az=roads[i+1]/config.scale;
+    const bx=roads[i+2]/config.scale,bz=roads[i+3]/config.scale;
+    const dx=bx-ax,dz=bz-az,len2=dx*dx+dz*dz;
+    if(!len2)continue;
+    const half=((meta>>>8)&255)*.05;
+    const inner=half+step*.8,outer=half+step*1.8;
+    if(Math.max(ax,bx)+outer<ox||Math.min(ax,bx)-outer>endX||
+       Math.max(az,bz)+outer<oz||Math.min(az,bz)-outer>endZ)continue;
+    const count=Math.max(1,Math.ceil(Math.sqrt(len2)/step));
+    for(let n=0;n<=count;n++){
+      const px=ax+dx*n/count,pz=az+dz*n/count;
+      const x0=Math.max(1,Math.ceil((px-outer-step*.5-ox)/step));
+      const x1=Math.min(width-2,Math.floor((px+outer+step*.5-ox)/step));
+      const z0=Math.max(1,Math.ceil((pz-outer-step*.5-oz)/step));
+      const z1=Math.min(height-2,Math.floor((pz+outer+step*.5-oz)/step));
+      for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){
+        const sx=ox+x*step-ax,sz=oz+z*step-az;
+        const t=Math.max(0,Math.min(1,(sx*dx+sz*dz)/len2));
+        const d=Math.hypot(sx-t*dx,sz-t*dz);
+        const u=Math.max(0,Math.min(1,(outer-d)/(outer-inner)));
+        const k=z*width+x;
+        weights[k]=Math.max(weights[k],u*u*(3-2*u));
+      }
+    }
+  }
+  return weights;
+}
+
+function smoothRoadSamples(samples,width,height,weights,unit,passes,maxChange) {
+  const original=Float64Array.from(samples);
+  let src=original;
+  for(let p=0;p<passes;p++){
+    const next=src.slice();
+    for(let z=1;z<height-1;z++)for(let x=1;x<width-1;x++){
+      const k=z*width+x,w=weights[k];
+      if(!w)continue;
+      const center=src[k];
+      // Symmetric kernel preserves planar slopes; limit the displacement from surveyed data.
+      const avg=(4*(src[k-1]+src[k+1]+src[k-width]+src[k+width])+
+        src[k-width-1]+src[k-width+1]+src[k+width-1]+src[k+width+1])/20;
+      const delta=(avg-center)*w*.8;
+      const limit=maxChange/unit;
+      next[k]=Math.max(original[k]-limit,Math.min(original[k]+limit,center+delta));
+    }
+    src=next;
+  }
+  const integer=samples instanceof Int16Array;
+  for(let k=0;k<samples.length;k++)samples[k]=integer?Math.round(src[k]):src[k];
+}
+
+function blendReliefEdges(detail, regionalHeight, coarseStep) {
+  const {samples,width,height,origin,step}=detail;
+  // Match the exact coarse triangulation at the high-resolution patch boundary.
+  // Fade over one coarse cell so no vertical lip appears at the seam.
+  for(let z=0;z<height;z++)for(let x=0;x<width;x++){
+    const edge=Math.min(x,z,width-1-x,height-1-z)*step;
+    if(edge>=coarseStep)continue;
+    const t=edge/coarseStep,w=t*t*(3-2*t);
+    const k=z*width+x,base=regionalHeight(origin[0]+x*step,origin[1]+z*step);
+    samples[k]=base+(samples[k]-base)*w;
+  }
+}
+
+function smoothRoadRelief(elevation, detail, roads, config, bridges) {
+  const coarseStep=config.tileSize/config.grid,n=config.grid+1;
+  smoothRoadSamples(elevation,n,n,roadReliefWeights(roads,config,n,n,0,0,coarseStep,bridges),.1,2,2);
+  if(detail){
+    const {samples,width,height,origin,step}=detail;
+    smoothRoadSamples(samples,width,height,
+      roadReliefWeights(roads,config,width,height,origin[0],origin[1],step,bridges),1,3,3);
+    blendReliefEdges(detail,(x,z)=>gridHeight(elevation,config,x,z),coarseStep);
+  }
 }
 
 self.onmessage = async ({ data: request }) => {
@@ -79,11 +159,12 @@ self.onmessage = async ({ data: request }) => {
     const detail=reliefBytes&&reliefBytes.byteLength===localRelief.width*localRelief.height*4
       ? {...localRelief,step:config.tileSize/config.grid/localRelief.divisions,samples:new Float32Array(reliefBytes)} : null;
     const height = (a,b) => localGridHeight(detail,a,b) ?? gridHeight(elevation, config, a,b);
-    const sample = detail ? height : cityTourTerrain(elevation, config);
-    const terrain = buildTerrainMesh(sample, config, x, z, lod, detail);
+    // Terrain, road meshes and physics all use the same corrected elevation samples.
+    const profilesByRoad=bridgeBytes?new Map(JSON.parse(new TextDecoder().decode(bridgeBytes))):null;
+    smoothRoadRelief(elevation,detail,roads,config,profilesByRoad);
+    const terrain = buildTerrainMesh(height, config, x, z, lod, detail);
     const kit=kitBytes ? JSON.parse(new TextDecoder().decode(kitBytes)) : null;
     const motorway=kit?.lanes.length ? new Map(kit.lanes.map(row=>[row[0],row])) : null;
-    const profilesByRoad=bridgeBytes?new Map(JSON.parse(new TextDecoder().decode(bridgeBytes))):null;
     const bridges=profilesByRoad?buildBridgeDecks(roads,height,config,profilesByRoad,motorway):null;
     const road = MapGen.buildRoadMesh(roads, height, config, lod, terrain, motorway, profilesByRoad);
     const profiles = roofBytes ? JSON.parse(new TextDecoder().decode(roofBytes)) : null;

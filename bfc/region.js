@@ -329,7 +329,7 @@ export class Region {
     this.hedgeRevision = 0;
     this.scenery = new RegionScenery(this);
     this.overviewLayer = null;
-    this.worker = new Worker(new URL('worker.js?v=0.5.19-sgb1', base), { type: 'module' });
+    this.worker = new Worker(new URL('worker.js?v=0.5.21-road-relief1', base), { type: 'module' });
     this.worker.onmessage = ({data}) => {
       const request = this.requests.get(data.id);
       if (!request) return;
