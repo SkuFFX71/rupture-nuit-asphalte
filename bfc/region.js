@@ -183,7 +183,7 @@ function geometry(THREE, data) {
   result.setAttribute('color', new THREE.BufferAttribute(data.colors, 3));
   result.setAttribute('uv', new THREE.BufferAttribute(data.uv, 2));
   if (data.line) result.setAttribute('roadMark', new THREE.BufferAttribute(data.line, 1));
-  if(data.surface)result.setAttribute('roadSurface',new THREE.BufferAttribute(data.surface,1));
+  if(data.line)result.setAttribute('roadSurface',new THREE.BufferAttribute(data.surface??new Float32Array(data.line.length),1));
   if(data.roadLayout){
     result.setAttribute('roadLayout',new THREE.BufferAttribute(data.roadLayout,4));
     result.setAttribute('roadDistance',new THREE.BufferAttribute(data.roadDistance,1));

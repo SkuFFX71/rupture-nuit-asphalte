@@ -46,13 +46,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: npm install --no-save playwright
+      - run: npm install --no-save playwright three@0.180.0
       - run: npx playwright install --with-deps chromium
       - run: |
           python -m http.server 8768 --bind 127.0.0.1 &
           node tools/test-world-browser.mjs
+          node tools/test-world-render.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: world-studio-browser
-          path: world-studio-test.png
+          path: |
+            world-studio-test.png
+            world-render-test.png
