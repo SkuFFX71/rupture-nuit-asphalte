@@ -1,0 +1,27 @@
+name: Integrate BFC GPS
+on:
+  push:
+    branches:
+      - feature/bfc-gps-navigation
+    paths:
+      - tools/integrate-bfc-gps.mjs
+      - bfc/gps.js
+      - bfc/region.js
+      - .github/workflows/integrate-bfc-gps.yml
+permissions:
+  contents: write
+jobs:
+  integrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node tools/integrate-bfc-gps.mjs
+      - run: node tools/test-bfc-physics.mjs
+      - name: Commit integrated game after tests
+        run: |
+          git add bfc/index.html
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Integrate GPS navigation and teleport in BFC"
+          git push origin HEAD:feature/bfc-gps-navigation

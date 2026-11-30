@@ -1,3 +1,4 @@
+import { GameGPS } from './gps.js?v=1';
 import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=0.5.21';
 import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=0.5.19-sgb1';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
@@ -296,6 +297,7 @@ export class Region {
     this.buildingMaterial=regionalBuildingMaterial(THREE);
     this.buildingView=new RegionBuildingDetails(THREE,scene,this);
     this.landmarkSigns=new LandmarkSigns(THREE,scene,this);
+    if(!this.gps)this.gps=new GameGPS(this);
     for (const tile of this.tiles.values()) this.draw(tile);
   }
 
@@ -716,6 +718,7 @@ export class Region {
     }
     ctx.restore();
     this.landmarks?.radar(ctx,player,x,y);
+    this.gps?.paint(ctx,x,y,player,true);
   }
 
   atlas(canvas, player, home, landmark) {
@@ -791,6 +794,7 @@ export class Region {
       ctx.fillText(landmark.name,labelX,pz+16,width/2-20);
       ctx.textAlign='start';
     }
+    this.gps?.paint(ctx,x,z,player);
     ctx.fillStyle='#57e8e5';ctx.beginPath();ctx.arc(x(player.x),z(player.z),5,0,Math.PI*2);ctx.fill();
     ctx.fillStyle='#b9cac3';ctx.fillText('N ↑',width-38,24);
     ctx.strokeStyle='#c1d3c7';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(18,height-22);ctx.lineTo(18+50000*scale,height-22);ctx.stroke();
