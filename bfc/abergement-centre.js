@@ -108,7 +108,7 @@ export function addCivic(region,tile,asphaltTexture){
    put(1.85,.85,entrance+.68,.06,1.05,1.5,0x858f95,'Mairie · garde-corps');
   }
   const canvas=document.createElement('canvas');canvas.width=512;canvas.height=96;
-  const ctx=canvas.getContext('2d');ctx.translate(512,0);ctx.scale(-1,1);
+  const ctx=canvas.getContext('2d');// Keep the sign legible from the front.
   ctx.fillStyle=spec.hall?'#ddd7c8':'#aa8054';ctx.fillRect(0,0,512,96);
   ctx.fillStyle='#252723';ctx.font='bold 53px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
   ctx.fillText(spec.label,256,48,485);

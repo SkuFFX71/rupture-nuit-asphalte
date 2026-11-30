@@ -30,7 +30,7 @@ export function addSgb(region,tile,asphaltTexture){
  }
  function sign(x,z,y,w,hh,yaw,kind){
   const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=256;
-  const ctx=canvas.getContext('2d');ctx.translate(1024,0);ctx.scale(-1,1);
+  const ctx=canvas.getContext('2d');// Keep the sign legible from the front.
   ctx.fillStyle='#f8f8f4';ctx.fillRect(0,0,1024,256);
   ctx.textAlign='center';ctx.textBaseline='middle';
   if(kind==='brico'){

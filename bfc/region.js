@@ -1,7 +1,8 @@
+import {photographicSurface} from './world-materials.js?v=1.2';
 import {roadTextures,uniquePanels} from './world-roads.js?v=1.1';
 import { GameGPS } from './gps.js?v=1';
 import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=1.1-world-engine';
-import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=1.1-world-engine';
+import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=1.2-world-engine';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
 import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.21';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
@@ -10,13 +11,13 @@ import { renderedHeight, zebraMesh } from './roadkit-layout.js?v=0.5.15-rc1';
 import { RoadKitModels } from './roadkit-models.js?v=0.5.17-boullerand';
 import { bridgeOffset } from './bridge-decks.js?v=0.5.15-bridge';
 import { RegionHedges } from './hedges.js?v=0.5.18-region';
-import { Landmarks, LandmarkSigns, LANDMARK_TYPES } from './landmarks.js?v=4';
+import { Landmarks, LandmarkSigns, LANDMARK_TYPES } from './landmarks.js?v=5';
 import { applyGardenGround } from './garden-ground.js?v=2';
 import { addCarrefour, carrefourPaved } from './carrefour-site.js?v=2';
-import { addCivic, civicPaved, CIVIC_PLACES } from './abergement-centre.js?v=1';
+import { addCivic, civicPaved, CIVIC_PLACES } from './abergement-centre.js?v=2';
 import { addRegionalRealism, EXTRA_PLACES } from './regional-realism.js?v=1';
 import { drawPublicSurfaces, mappedPaved } from './public-surfaces.js?v=1';
-import { addSgb, sgbPaved } from './saint-germain-site.js?v=1';
+import { addSgb, sgbPaved } from './saint-germain-site.js?v=2';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
 const id = (x, z) => `${x}_${z}`;
@@ -244,7 +245,8 @@ export function roadMaterial(THREE, roadTexture,auto=true) {
   const material = new THREE.MeshStandardMaterial({map: roadTexture, vertexColors: true, roughness: .86,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2});
   material.defaultAttributeValues={...material.defaultAttributeValues,roadLayout:[0,0,0,1],roadDistance:[0],roadSurface:[0],roadMark:[0]};
-  const [dirtMap,grassMap]=auto?roadTextures(THREE):[roadTexture,roadTexture];
+  const [dirtFallback,grassFallback]=auto?roadTextures(THREE):[roadTexture,roadTexture];
+  const dirtMap=auto?photographicSurface(THREE,'gravel',dirtFallback):dirtFallback,grassMap=auto?photographicSurface(THREE,'grass',grassFallback):grassFallback;
   material.onBeforeCompile = shader => {
     const varying='varying float roadPaint; varying vec4 laneLayout; varying float laneMetres; varying vec2 asphaltUv; varying float roadSurfaceKind;\n';
     shader.vertexShader = 'attribute float roadMark; attribute vec4 roadLayout; attribute float roadDistance; attribute float roadSurface;\n'+varying+shader.vertexShader;
@@ -256,7 +258,7 @@ export function roadMaterial(THREE, roadTexture,auto=true) {
       if(worldAutoRoad>.5&&roadSurfaceKind>.5){
         diffuseColor*=roadSurfaceKind<1.5?texture2D(worldDirtMap,asphaltUv*2.0):texture2D(worldGrassMap,asphaltUv*2.0);
       }else if(laneLayout.x>.5||worldAutoRoad>.5){
-        diffuseColor*=texture2D(map,asphaltUv);
+        diffuseColor.rgb=mix(diffuseColor.rgb*texture2D(map,asphaltUv).rgb,texture2D(map,asphaltUv).rgb*.8,worldAutoRoad*.55);
       }else{
         #include <map_fragment>
       }
@@ -355,12 +357,14 @@ export class Region {
     this.THREE = THREE;
     this.scene = scene;
     this.buildingLoader=roadKitLoader;
-    this.terrainMaterial = new THREE.MeshStandardMaterial({map: terrainTexture, vertexColors: true, roughness: .99});
+    const groundDetail=photographicSurface(THREE,'grass-detail',terrainTexture,4);
+    const asphaltPhoto=photographicSurface(THREE,'asphalt',asphaltTexture);
+    this.terrainMaterial = new THREE.MeshStandardMaterial({map:groundDetail,vertexColors:true,roughness:.99});
     if(this.forestConfig)this.forestView = new RegionForest(THREE,scene,this);
     if(this.parcelConfig)this.cropView = new RegionCrops(THREE,scene,this);
     if(this.hedgeConfig)this.hedgeView=new RegionHedges(THREE,scene,this);
-    this.roadMaterial = roadMaterial(THREE, asphaltTexture,new URLSearchParams(location.search).get('worldengine')!=='0');
-    this.siteAsphaltTexture=asphaltTexture;
+    this.roadMaterial = roadMaterial(THREE, asphaltPhoto,new URLSearchParams(location.search).get('worldengine')!=='0');
+    this.siteAsphaltTexture=asphaltPhoto;
     this.bridgeMaterial=new THREE.MeshStandardMaterial({color:0xa5a29a,roughness:.88,side:THREE.DoubleSide});
     if((this.roadKitConfig||this.trafficConfig)&&roadKitLoader){
       this.roadKitView=new RoadKitModels(THREE,scene,this.base,roadKitLoader,()=>{

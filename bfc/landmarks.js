@@ -160,7 +160,7 @@ export class LandmarkSigns {
     const canvas=document.createElement('canvas');canvas.width=branded?768:512;canvas.height=branded?256:112;
     const ctx=canvas.getContext('2d');
     // The geographic scene is mirrored by the display canvas.
-    ctx.translate(canvas.width,0);ctx.scale(-1,1);
+    // Plane front faces outward: keep the original canvas orientation.
     if(branded)drawCarrefourContact(ctx);
     else{
     const color=LANDMARK_TYPES[place.type][1];

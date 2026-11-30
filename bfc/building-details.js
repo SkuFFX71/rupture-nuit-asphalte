@@ -1,4 +1,4 @@
-import { worldPbr, atlasGLSL } from './world-materials.js?v=0.3';
+import { worldPbr, atlasGLSL } from './world-materials.js?v=1.2';
 import { resolveFacade } from './world-facades.js?v=0.2';
 const DETAIL_DISTANCE = 150;
 const CANDIDATE_LIMIT = 180;
@@ -88,7 +88,7 @@ export function regionalBuildingMaterial(THREE) {
   const material=new THREE.MeshStandardMaterial({map:walls.color,normalMap:walls.normal,roughnessMap:walls.rough,
     roughness:1,vertexColors:true,side:THREE.DoubleSide});
   const pbr=worldPbr(THREE,walls);
-  material.normalScale.set(.68,.68);
+  material.normalScale.set(.48,.48);
   material.onBeforeCompile=shader=>{
     shader.uniforms.worldPbrReady=pbr.ready;
     shader.uniforms.worldColorAtlas=pbr.maps.color;shader.uniforms.worldNormalAtlas=pbr.maps.normal;shader.uniforms.worldRoughAtlas=pbr.maps.rough;
@@ -104,8 +104,11 @@ export function regionalBuildingMaterial(THREE) {
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
       vec4 cladding=(wall>2.5&&wall<3.5)?texture2D(metalColorMap,vMapUv):wall>.5?texture2D(map,vMapUv):texture2D(roofColorMap,vMapUv);
       float photo=worldPhoto(wall);
-      vec4 sampled=texture2D(worldColorAtlas,worldAtlasUV(vMapUv,wall));
-      diffuseColor*=mix(cladding,sampled,photo*.78);
+      vec4 sampled=worldAtlasSample(worldColorAtlas,vMapUv,wall);
+      vec3 tint=diffuseColor.rgb;
+      float tintMax=max(.2,max(tint.r,max(tint.g,tint.b)));
+      vec3 calibration=mix(vec3(1.0),tint/tintMax,.18)*(.84+.16*clamp(tintMax,0.0,1.0));
+      diffuseColor.rgb=mix(tint*cladding.rgb,sampled.rgb*calibration,photo*.94);
       if(wall>1.5&&wall<2.5){
         vec2 brick=vMapUv*vec2(15.0,43.0);
         brick.x+=.5*mod(floor(brick.y),2.0);
@@ -124,7 +127,7 @@ export function regionalBuildingMaterial(THREE) {
         vec2 timber=vMapUv*vec2(4.0,3.0);
         float beam=1.0-smoothstep(.06,.12,min(fract(timber.x),1.0-fract(timber.x)));
         float rail=1.0-smoothstep(.055,.105,min(fract(timber.y),1.0-fract(timber.y)));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.065,.037),max(beam,rail)*.84);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.065,.037),max(beam,rail)*.38);
       }
       if(wall>.5){
         float base=1.0-smoothstep(.04,.40,max(0.0,vMapUv.y));
@@ -139,11 +142,11 @@ export function regionalBuildingMaterial(THREE) {
     `);
     shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',
       THREE.ShaderChunk.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )',
-        'mix(((wall>2.5&&wall<3.5)?texture2D(metalRoughMap,vRoughnessMapUv):wall>.5?texture2D(roughnessMap,vRoughnessMapUv):texture2D(roofRoughMap,vRoughnessMapUv)),texture2D(worldRoughAtlas,worldAtlasUV(vRoughnessMapUv,wall)),worldPhoto(wall))'));
+        'mix(((wall>2.5&&wall<3.5)?texture2D(metalRoughMap,vRoughnessMapUv):wall>.5?texture2D(roughnessMap,vRoughnessMapUv):texture2D(roofRoughMap,vRoughnessMapUv)),worldAtlasSample(worldRoughAtlas,vRoughnessMapUv,wall),worldPhoto(wall))'));
     shader.fragmentShader=shader.fragmentShader.replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nif(wall>2.5&&wall<3.5) metalnessFactor=.30;');
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>',
       THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )',
-        'mix(((wall>2.5&&wall<3.5)?texture2D(metalNormalMap,vNormalMapUv):wall>.5?texture2D(normalMap,vNormalMapUv):texture2D(roofNormalMap,vNormalMapUv)),texture2D(worldNormalAtlas,worldAtlasUV(vNormalMapUv,wall)),worldPhoto(wall))'));
+        'mix(((wall>2.5&&wall<3.5)?texture2D(metalNormalMap,vNormalMapUv):wall>.5?texture2D(normalMap,vNormalMapUv):texture2D(roofNormalMap,vNormalMapUv)),worldAtlasSample(worldNormalAtlas,vNormalMapUv,wall),worldPhoto(wall)*(1.0-.65*smoothstep(25.0,170.0,length(vViewPosition))))'));
   };
   return material;
 }
@@ -164,7 +167,7 @@ export class RegionBuildingDetails {
     this.pose=new THREE.Object3D();
     this.batches={};
     const geometry=new THREE.BoxGeometry(1,1,1);
-    const paints={frame:[0xc6bda5,.68],glass:[0x293d44,.26,.25],sill:[0xb8b2a2,.83],
+    const paints={frame:[0xc6bda5,.68],glass:[0x567985,.18,.12],sill:[0xb8b2a2,.83],
       door:[0x514139,.76],shutter:[0x556551,.77],gutter:[0x797c79,.52,.35]};
     for(const [kind,tint] of Object.entries(paints))this.batches[kind]=batch(THREE,scene,geometry,kind,...tint);
   }
@@ -245,6 +248,7 @@ export class RegionBuildingDetails {
           if(y+windowHeight*.5+.13>=peak)continue;
           this.put('frame',px+nx*.038,y,pz+nz*.038,width+.10,windowHeight+.10,.082,yaw);
           this.put('glass',px+nx*.083,y,pz+nz*.083,width-.04,windowHeight-.04,.035,yaw);
+          if(residential&&width>.65){this.put('frame',px+nx*.108,y,pz+nz*.108,.042,windowHeight-.04,.035,yaw);this.put('frame',px+nx*.108,y+windowHeight*.16,pz+nz*.108,width-.04,.032,.035,yaw);}
           if(residential){
             this.put('sill',px+nx*.13,y-windowHeight*.5-.07,pz+nz*.13,width+.19,.095,.25,yaw);
             if((facade?.shutters??(buildSeed%3===0))&&length/(count+1)>width+.85){

@@ -8,6 +8,8 @@ on:
       - 'tools/generate-world-region.mjs'
       - 'bfc/world-*.js'
       - 'bfc/building-mesh.js'
+      - 'bfc/building-details.js'
+      - 'bfc/data/world-materials/**'
       - 'bfc/mapgen.js'
       - 'bfc/worker.js'
       - 'bfc/region.js'
