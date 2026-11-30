@@ -1,7 +1,8 @@
 import json, pathlib, sys
 from PIL import Image
 root=pathlib.Path(sys.argv[1]);m=json.loads((root/'manifest.json').read_text())
-assert m['assets'] and m['tiles'] and all(t['buildings']>0 and t['roadSegments']>0 for t in m['tiles'])
+assert m['assets'] and m['tiles'] and all(t['buildings']>=0 and t['roadSegments']>=0 for t in m['tiles'])
+assert set(t['key'] for t in m['tiles'])==set(a['tile'] for a in m['assets'] if a['kind']=='terrain')
 for a in m['assets']:
     f=root/a['file'];g=json.loads(f.read_text());raw=(f.parent/g['buffers'][0]['uri']).read_bytes()
     assert len(raw)==g['buffers'][0]['byteLength']

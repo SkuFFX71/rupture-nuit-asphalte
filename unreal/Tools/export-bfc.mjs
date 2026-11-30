@@ -12,7 +12,7 @@ const read=async n=>{try{return JSON.parse(await fs.readFile(path.join(data,n),'
 const [cfg,bm,rm,tm,sm,fm,hm,km,br,pm]=await Promise.all(['manifest.json','buildings/manifest.json','roofs/manifest.json','traffic/manifest.json','roadside/manifest.json','forest/manifest.json','hedges/manifest.json','roadkit/manifest.json','bridges/manifest.json','parcels/manifest.json'].map(read));
 for(const k of keys)if(!Object.hasOwn(cfg.tiles,k))throw Error('Unknown tile '+k);
 await fs.mkdir(path.join(out,'meshes'),{recursive:true});
-execFileSync(arg('--python',process.platform==='win32'?'python':'python3'),[path.join(root,'unreal','Tools','prepare-materials.py'),'--source',data,'--out',out,'--tiles',keys.join(','),'--resolution',resolution],{stdio:'inherit'});
+execFileSync(arg('--python',process.platform==='win32'?'python':'python3'),[path.join(root,'unreal','Tools','prepare-materials.py'),'--source',data,'--out',out,'--tiles',keys.join(','),'--resolution',resolution,...(args.includes('--cache')?['--cache',path.resolve(arg('--cache'))]:[])],{stdio:'inherit'});
 const textures=JSON.parse(await fs.readFile(path.join(out,'materials.json'),'utf8'));
 const manifest={version:1,crs:'EPSG:2154',sourceOrigin:cfg.origin,origin,units:'metres',axes:'glTF X east, Y elevation, Z north',resolution,tiles:[],assets:[],customModels:[]};
 globalThis.fetch=async input=>{

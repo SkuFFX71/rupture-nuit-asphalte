@@ -5,6 +5,7 @@ p=argparse.ArgumentParser()
 p.add_argument('--source',type=pathlib.Path,required=True)
 p.add_argument('--out',type=pathlib.Path,required=True)
 p.add_argument('--tiles',required=True)
+p.add_argument('--cache',type=pathlib.Path)
 p.add_argument('--resolution',choices=['1K','2K','4K'],default='2K')
 a=p.parse_args()
 src=a.source/'world-materials';dst=a.out/'textures';dst.mkdir(parents=True,exist_ok=True)
@@ -17,8 +18,8 @@ def store(name,im,rough=False):
     if rough: im=Image.merge('RGB',(Image.new('L',im.size,255),im.convert('L'),Image.new('L',im.size,0)))
     im.convert('RGB').save(dst/(name+'.jpg'),quality=95,subsampling=0)
     return 'textures/'+name+'.jpg'
-def download(asset):
-    filename=f'{asset}_{a.resolution}-JPG.zip';print('Import original PBR',filename,flush=True);cache=a.out/'cache'/filename;cache.parent.mkdir(exist_ok=True)
+def download_package(asset,resolution):
+    filename=f'{asset}_{resolution}-JPG.zip';print('Import original PBR',filename,flush=True);cache=(a.cache or a.out/'cache')/filename;cache.parent.mkdir(parents=True,exist_ok=True)
     if not cache.exists():
         url='https://ambientcg.com/get?'+urllib.parse.urlencode({'file':filename})
         for attempt in range(3):
@@ -37,9 +38,28 @@ def download(asset):
             name=next(n for n in z.namelist() if n.endswith('_'+suffix+'.jpg'))
             if z.getinfo(name).file_size>100_000_000:raise ValueError('Texture file too large')
             im=Image.open(io.BytesIO(z.read(name))).convert('RGB')
-            if min(im.size)<int(a.resolution[0])*1024:raise ValueError('Source below requested resolution: '+asset)
+            print(asset,suffix,im.size,flush=True)
             return im
         return {'color':read('Color'),'normal':read('NormalGL'),'rough':read('Roughness')}
+def download(asset):
+    minimum=int(a.resolution[0])*1024
+    errors=[]
+    # Rectangular textures may have a shorter side below target in nominal 2K archives.
+    # Try their original 4K package before failing. Never enlarge a texture.
+    for resolution in ([a.resolution,'4K'] if a.resolution=='2K' else [a.resolution]):
+        try:
+            images=download_package(asset,resolution)
+            if any(min(im.size)<minimum for im in images.values()):
+                raise ValueError('Short side below target: '+str({k:im.size for k,im in images.items()}))
+            if len({im.size for im in images.values()})!=1:raise ValueError('PBR map sizes differ')
+            for im in images.values():im.thumbnail((minimum*2,minimum*2),Image.Resampling.LANCZOS)
+            if any(min(im.size)<minimum for im in images.values()):
+                # Preserve native aspect ratio if a very wide scan cannot be reduced.
+                images=download_package(asset,resolution)
+            return images
+        except Exception as exc:
+            errors.append(str(exc));print('PBR source retry:',asset,resolution,exc,flush=True)
+    raise RuntimeError('No verified '+a.resolution+' source for '+asset+': '+'; '.join(errors))
 for i,key in enumerate(cfg['atlas']['order']):
     x=i%cols*cell;y=i//cols*cell
     textures={k:im.crop((x+gutter,y+gutter,x+cell-gutter,y+cell-gutter)) for k,im in maps.items()} if a.resolution=='1K' else download(cfg['materials'][key]['asset'])

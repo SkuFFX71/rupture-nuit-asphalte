@@ -1,13 +1,18 @@
 """UE 5.6 editor only: generate the visual pilot map, never overwrite an existing level."""
-import json, os, pathlib, unreal
+import json, os, pathlib, re, unreal
 folder=pathlib.Path(os.environ.get('RUPTURE_EXPORT',str(pathlib.Path(unreal.Paths.project_dir())/'Generated'/'Pilot'))).resolve()
 m=json.loads((folder/'manifest.json').read_text(encoding='utf-8'))
 levels=unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 actors=unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 meshes=unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
 assets=unreal.AssetToolsHelpers.get_asset_tools()
-base='/Game/Rupture/Pilot';level=base+'/Maps/L_Abergement_Pilot'
-if unreal.EditorAssetLibrary.does_asset_exist(level):raise RuntimeError('Pilot already exists; open or rename it.')
+sector=os.environ.get('RUPTURE_SECTOR','Pilot')
+if not re.fullmatch(r'[A-Za-z0-9_]+',sector):raise ValueError('Invalid sector name')
+base='/Game/Rupture/'+sector;level=base+'/Maps/'+('L_Abergement_Pilot' if sector=='Pilot' else sector)
+if unreal.EditorAssetLibrary.does_asset_exist(level):
+    levels.load_level(level)
+    unreal.log('Existing sector opened: '+level)
+    raise SystemExit(0)
 unreal.EditorAssetLibrary.make_directory(base+'/Maps')
 if not levels.new_level(level):raise RuntimeError('Could not create level')
 report={'level':level,'imported':[],'warnings':[]}

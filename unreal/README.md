@@ -12,3 +12,6 @@ GitHub Actions teste export 1K et 2K et vérifie les maillages et dimensions des
 
 ## Profil portable
 Sur ROG Ally X, privilégier 1920×1080 (écran natif) et résolution interne 70–85 % avec TSR si nécessaire, plutôt que forcer 1440p. Le profil 1440p est destiné à un écran/PC compatible. Aucune garantie de 60 FPS.
+
+## Extension régionale R0.2
+`Lancer-Rupture-Bresse-Chalon.bat` prépare six tuiles (384 km² d'emprise nominale) de Chalon à Saint-Germain-du-Bois en incluant le pilote. Argument `1K` pour un essai hors ligne clairement identifié, 2K par défaut. `Lancer-Export-Region.bat` établit le plan exhaustif des tuiles et demande combien de packs convertir. CLI : `node unreal/Tools/export-region.mjs` (plan uniquement), `node unreal/Tools/export-region.mjs --execute --limit 4 --resolution 2K` (quatre nouveaux packs maximum, reprise vérifiée). Les packs de quatre tuiles au plus partagent une origine commune et un cache PBR. Ils ne constituent pas encore une carte Unreal continue : le streaming World Partition et l'assemblage des acteurs restent à réaliser. Le script d'import accepte les variables RUPTURE_EXPORT et RUPTURE_SECTOR. Les textures nominales 2K rectangulaires dont le petit côté est trop court utilisent un original 4K si disponible ; aucun agrandissement artificiel. Un échec est explicite.

@@ -32,3 +32,28 @@ jobs:
             /tmp/rupture-pilot/**
             !/tmp/rupture-pilot/cache/**
           retention-days: 7
+
+  extended-map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow
+      - run: node unreal/Tools/export-region.mjs --out /tmp/region-plan
+      - run: node --experimental-default-type=module unreal/Tools/export-bfc.mjs --tiles 0_-6,0_-5,1_-5,2_-5,-1_-5,-2_-5 --resolution 1K --out /tmp/bresse-chalon
+      - run: python unreal/Tools/verify-export.py /tmp/bresse-chalon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rupture-bresse-chalon-preview-1K
+          path: /tmp/bresse-chalon/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rupture-bfc-regional-plan
+          path: /tmp/region-plan/plan.json
