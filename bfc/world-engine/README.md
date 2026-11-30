@@ -59,3 +59,6 @@ Ombres de contact visuelles sur le terrain, suivant les contours des bâtiments 
 
 ## Correctif conduite 1.5.1
 Assistance routière activée en conduite normale sur bitume sec/mouillé avec au moins trois roues chargées. Braquage progressif à partir de 29 km/h, adapté à la vitesse et à l'adhérence estimée ; correction du sous/survirage par freinage sélectif et réduction de couple. Aucun verrouillage de vitesse ni changement de friction du terrain. Mode drift et frein à main exclus de l'ESP routier. Tests Rapier : virages à 90, 130 et 160 km/h et récupération d'un départ en glisse, en plus des tests existants de freinage et traction.
+
+## V1.6 RC1 — reflets locaux du décor
+Cubemap du décor réel autour de la voiture (64² par face par défaut, 128² avec `reflections=high`), mise à jour au plus toutes les 1,8 s après déplacement d'au moins 14 m ou changement de données. Capture hors de la pile du rendu principal, voiture masquée temporairement et ombres non recalculées. Affectation aux matériaux PBR opaques réfléchissants ; les pneus et l'intérieur identifiables sont exclus. L'environnement général des bâtiments reste inchangé. Mobile : environnement précédent conservé. `reflections=0` désactive le module. Ce n'est pas du ray tracing ni une réflexion exacte pour chaque point de la carrosserie. Les paramètres de conduite 1.5.1 restent inchangés.

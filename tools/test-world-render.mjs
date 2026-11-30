@@ -15,6 +15,7 @@ try {
   const {regionalBuildingMaterial}=await import('/bfc/building-details.js?v=1.5');
   const {foliageGeometry,foliageMaterial,leafTexture}=await import('/bfc/world-nature.js?v=1.3');
   const {installWorldLighting}=await import('/bfc/world-lighting.js?v=1.3');
+  const {WorldReflections,reflectiveMaterials}=await import('/bfc/world-reflections.js?v=1.6');
   const {contactGeometry,WorldContactShadows}=await import('/bfc/world-contact.js?v=1.5');
   const {applyWorldGroundDetail}=await import('/bfc/world-materials.js?v=1.3.1');
   const {buildRoadMesh}=await import('/bfc/mapgen.js?v=1.1');
@@ -32,11 +33,18 @@ try {
   renderer.render(scene,cam);const expectedLeaf=(await fetch('/bfc/data/world-materials/foliage-cluster.png',{method:'HEAD'})).ok;
   if(expectedLeaf){const start=performance.now();while(!leafTexture(THREE).userData.worldLeafSource.includes('LeafSet023')&&performance.now()-start<10000)await new Promise(r=>setTimeout(r,80));if(!leafTexture(THREE).userData.worldLeafSource.includes('LeafSet023'))throw Error('Imported foliage texture did not load')}
   const atlasStart=performance.now();while(!material.userData.worldPbr.ready.value&&performance.now()-atlasStart<10000)await new Promise(r=>setTimeout(r,80));if(!material.userData.worldPbr.ready.value)throw Error('PBR atlas not loaded');await new Promise(r=>setTimeout(r,300));renderer.render(scene,cam);
-  const gl=renderer.getContext(),err=gl.getError(),calls=renderer.info.render.calls;const leafSource=leafTexture(THREE).userData.worldLeafSource;document.body.append(renderer.domElement);
-  const out={count:tile.buildings.length,generated:tile.buildings.filter(b=>b.worldGeneratedRoof).length,styles:tile.buildings.filter(b=>b.worldFacade).length,roadVertices:tile.road.positions.length/3,roadSurfaceLength:tile.road.surface.length,signs:tile.traffic?.signs?.length||0,expectedSigns:tm.tiles[key][1],calls,err,leafSource,leafVertices:leaves.attributes.position.count,environment:!!lightState.env,contactVertices:cg.positions.length/3,atlasColumns:material.userData.worldPbr.layout.value.x,atlasRows:material.userData.worldPbr.layout.value.y,materialCount:new Set(tile.buildingParts.flatMap(p=>Array.from(p.geometry.surfaceVariant).filter((_,i)=>i%2===0))).size};
+  const calls=renderer.info.render.calls;
+  const testCar=new THREE.Group(),paint=new THREE.MeshPhysicalMaterial({color:0x264f88,roughness:.22,metalness:.5,clearcoat:.6}),rubber=new THREE.MeshStandardMaterial({name:'tire',roughness:.95});
+  testCar.add(new THREE.Mesh(new THREE.BoxGeometry(2,1,4),paint),new THREE.Mesh(new THREE.BoxGeometry(1,1,1),rubber));testCar.position.set(8,1,10);scene.add(testCar);
+  const probe=new WorldReflections(THREE,scene,{resolution:32});const originalEnv=scene.environment;const reflected=probe.update(renderer,testCar,1,{force:true});
+  if(!reflected||probe.captures!==1||!paint.envMap?.isCubeTexture||rubber.envMap||!testCar.visible||scene.environment!==originalEnv)throw Error('Local reflection integration failed');
+  if(probe.update(renderer,testCar,1))throw Error('Reflection refresh throttle failed');
+  renderer.render(scene,cam);const reflectionCount=probe.previous.size;probe.dispose();if(paint.envMap)throw Error('Reflection cleanup failed');
+  const gl=renderer.getContext(),err=gl.getError();const leafSource=leafTexture(THREE).userData.worldLeafSource;document.body.append(renderer.domElement);
+  const out={count:tile.buildings.length,generated:tile.buildings.filter(b=>b.worldGeneratedRoof).length,styles:tile.buildings.filter(b=>b.worldFacade).length,roadVertices:tile.road.positions.length/3,roadSurfaceLength:tile.road.surface.length,signs:tile.traffic?.signs?.length||0,expectedSigns:tm.tiles[key][1],calls,err,leafSource,leafVertices:leaves.attributes.position.count,environment:!!lightState.env,reflectionCount,contactVertices:cg.positions.length/3,atlasColumns:material.userData.worldPbr.layout.value.x,atlasRows:material.userData.worldPbr.layout.value.y,materialCount:new Set(tile.buildingParts.flatMap(p=>Array.from(p.geometry.surfaceVariant).filter((_,i)=>i%2===0))).size};
   renderer.dispose();return out;
  });
- assert.ok(result.count>0&&result.generated>0&&result.styles>0);assert.equal(result.roadVertices,result.roadSurfaceLength);assert.equal(result.signs,result.expectedSigns);assert.ok(result.calls>=5);assert.equal(result.leafVertices,72*4);assert.ok(result.environment);assert.ok(result.contactVertices>0&&result.contactVertices<=18000);assert.ok(result.materialCount>=6);assert.equal(result.atlasColumns,4);assert.equal(result.atlasRows,3);assert.equal(result.err,0);assert.deepEqual(errors,[]);
+ assert.ok(result.count>0&&result.generated>0&&result.styles>0);assert.equal(result.roadVertices,result.roadSurfaceLength);assert.equal(result.signs,result.expectedSigns);assert.ok(result.calls>=5);assert.equal(result.leafVertices,72*4);assert.ok(result.environment);assert.equal(result.reflectionCount,1);assert.ok(result.contactVertices>0&&result.contactVertices<=18000);assert.ok(result.materialCount>=6);assert.equal(result.atlasColumns,4);assert.equal(result.atlasRows,3);assert.equal(result.err,0);assert.deepEqual(errors,[]);
  console.log('Real tile worker, mapped signs, foliage, radiance and WebGL shaders:',JSON.stringify(result));
  await page.screenshot({path:'world-render-test.png',fullPage:true});
 }finally{await browser.close()}
