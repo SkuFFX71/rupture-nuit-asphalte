@@ -9,6 +9,8 @@ on:
       - 'bfc/world-*.js'
       - 'bfc/building-mesh.js'
       - 'bfc/building-details.js'
+      - 'bfc/forest.js'
+      - 'bfc/hedges.js'
       - 'bfc/data/world-materials/**'
       - 'bfc/mapgen.js'
       - 'bfc/worker.js'

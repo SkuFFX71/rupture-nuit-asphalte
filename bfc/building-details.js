@@ -1,4 +1,4 @@
-import { worldPbr, atlasGLSL } from './world-materials.js?v=1.2';
+import { worldPbr, atlasGLSL } from './world-materials.js?v=1.3';
 import { resolveFacade } from './world-facades.js?v=0.2';
 const DETAIL_DISTANCE = 150;
 const CANDIDATE_LIMIT = 180;
@@ -167,7 +167,7 @@ export class RegionBuildingDetails {
     this.pose=new THREE.Object3D();
     this.batches={};
     const geometry=new THREE.BoxGeometry(1,1,1);
-    const paints={frame:[0xc6bda5,.68],glass:[0x567985,.18,.12],sill:[0xb8b2a2,.83],
+    const paints={frame:[0xc6bda5,.68],glass:[0x718992,.16,.22],sill:[0xb8b2a2,.83],
       door:[0x514139,.76],shutter:[0x556551,.77],gutter:[0x797c79,.52,.35]};
     for(const [kind,tint] of Object.entries(paints))this.batches[kind]=batch(THREE,scene,geometry,kind,...tint);
   }

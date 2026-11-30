@@ -1,3 +1,4 @@
+import {foliageGeometry,foliageMaterial,visualQuality} from './world-nature.js?v=1.3';
 const PATCH_METRES = 192;
 const TREE_SPACING = 18;
 const MAX_TREES = 7800;
@@ -36,7 +37,7 @@ function stableRandom(x, z, salt) {
 }
 
 function instanceBatch(THREE, scene, geometry, name, capacity=MAX_TREES) {
-  const material = new THREE.MeshStandardMaterial({roughness:.91,vertexColors:geometry.hasAttribute('color')});
+  const material=geometry.userData.worldFoliage?foliageMaterial(THREE):new THREE.MeshStandardMaterial({roughness:.91,vertexColors:geometry.hasAttribute('color')});
   const mesh = new THREE.InstancedMesh(geometry, material, capacity);
   mesh.name = name;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -56,7 +57,7 @@ function crownGeometry(THREE, conifer, distant) {
   ];
   const positions=[],normals=[],colors=[];
   for(const [i,[x,y,z,sx,sy,sz]] of layers.entries()){
-    let geometry=conifer?new THREE.ConeGeometry(1,2,7):new THREE.IcosahedronGeometry(1,0);
+    let geometry=conifer?new THREE.ConeGeometry(1,2,12,2):new THREE.IcosahedronGeometry(1,1);
     if(geometry.index)geometry=geometry.toNonIndexed();
     geometry.rotateY(i*1.18);
     geometry.scale(sx,sy,sz);
@@ -136,7 +137,7 @@ export class RegionForest {
     this.color = new THREE.Color();
     this.trunks = instanceBatch(THREE, scene, new THREE.CylinderGeometry(TRUNK_TOP_RADIUS,1,1,TRUNK_SIDES), 'Troncs des forêts');
     this.leaves = [
-      instanceBatch(THREE, scene, crownGeometry(THREE,false,false), 'Feuillus des forêts'),
+      instanceBatch(THREE, scene, foliageGeometry(THREE,{cards:visualQuality()==='mobile'?40:72,seed:12}), 'Feuillus des forêts'),
       instanceBatch(THREE, scene, crownGeometry(THREE,true,false), 'Conifères des forêts'),
       instanceBatch(THREE, scene, crownGeometry(THREE,false,true), 'Feuillus lointains'),
       instanceBatch(THREE, scene, crownGeometry(THREE,true,true), 'Conifères lointains'),
@@ -281,7 +282,8 @@ export class RegionForest {
           const [tint,sx,sy,sz,clusters,centre,name]=style;
           if(!distant&&!this.gardenLeaves.has(tree.kind)){
             const capacity=[...this.gardenCells.values()].flat().filter(treeAt=>treeAt.kind===tree.kind).length;
-            const mesh=instanceBatch(this.region.THREE,this.region.scene,gardenCrownGeometry(this.region.THREE,tree.kind,clusters),name,capacity);
+            const T=this.region.THREE;const geometry=conifer?gardenCrownGeometry(T,tree.kind,clusters):foliageGeometry(T,{cards:visualQuality()==='mobile'?48:88,seed:clusters*17});
+            const mesh=instanceBatch(T,this.region.scene,geometry,name,capacity);
             mesh.frustumCulled=true;
             this.gardenLeaves.set(tree.kind,mesh);
           }
@@ -292,7 +294,7 @@ export class RegionForest {
           const instance=distant?leafCount[index]++:(gardenCount[tree.kind]||0);
           if(!distant)gardenCount[tree.kind]=instance+1;
           leaf.setMatrixAt(instance,pose.matrix);
-          leaf.setColorAt(instance,color.setHex(tint).multiplyScalar(.82+tone*.21));
+          leaf.setColorAt(instance,color.setHex(leaf.geometry.userData.worldFoliage?0xe5edc9:tint).multiplyScalar(.82+tone*.21));
           continue;
         }
         const index=(distant?2:0)+Number(conifer),leaf=leaves[index];
@@ -301,7 +303,7 @@ export class RegionForest {
         pose.updateMatrix();
         const instance=leafCount[index]++;
         leaf.setMatrixAt(instance,pose.matrix);
-        leaf.setColorAt(instance,color.setHex(conifer?0x315633:0x587539).multiplyScalar(.66+tone*.37));
+        leaf.setColorAt(instance,color.setHex(leaf.geometry.userData.worldFoliage?0xe0ecc6:conifer?0x315633:0x587539).multiplyScalar(.76+tone*.24));
       }
     }
     trunks.count=count;

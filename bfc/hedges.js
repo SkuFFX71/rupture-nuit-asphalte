@@ -1,3 +1,4 @@
+import {foliageGeometry,foliageMaterial,visualQuality} from './world-nature.js?v=1.3';
 const RANGE=400, LIMIT=2200;
 
 export function unpackHedges(raw, scale, height) {
@@ -49,7 +50,7 @@ export class RegionHedges {
     this.region=region;
     this.pose=new THREE.Object3D();
     this.color=new THREE.Color();
-    this.plants=new THREE.InstancedMesh(bush(THREE),new THREE.MeshStandardMaterial({roughness:.97}),LIMIT);
+    this.plants=new THREE.InstancedMesh(foliageGeometry(THREE,{cards:visualQuality()==='mobile'?14:24,seed:37,shape:'hedge'}),foliageMaterial(THREE),LIMIT);
     this.plants.name='Haies cartographiées';
     this.plants.count=0;
     this.plants.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -73,7 +74,7 @@ export class RegionHedges {
       pose.updateMatrix();
       plants.setMatrixAt(k,pose.matrix);
       const amount=.86+.17*Math.sin(b.x*12.71+b.z*19.42)**2;
-      plants.setColorAt(k,color.setHex(0x587044).multiplyScalar(amount));
+      plants.setColorAt(k,color.setHex(0xe4edca).multiplyScalar(amount));
     }
     if(plants.count){
       plants.instanceMatrix.needsUpdate=true;

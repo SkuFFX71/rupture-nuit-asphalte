@@ -1,16 +1,17 @@
-import {photographicSurface} from './world-materials.js?v=1.2';
+import {installWorldLighting} from './world-lighting.js?v=1.3';
+import {photographicSurface} from './world-materials.js?v=1.3';
 import {roadTextures,uniquePanels} from './world-roads.js?v=1.1';
 import { GameGPS } from './gps.js?v=1';
 import { MapGen, gridHeight, localGridHeight, makeRoadIndex, roadOffsets, roadWidth } from './mapgen.js?v=1.1-world-engine';
-import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=1.2-world-engine';
+import { RegionBuildingDetails, indexBuildings, queryBuildings, regionalBuildingMaterial } from './building-details.js?v=1.3-world-engine';
 import { roadsideMeshes } from './roadside.js?v=0.5.17-boullerand';
-import { forestGroundMaterial, RegionForest } from './forest.js?v=0.5.21';
+import { forestGroundMaterial, RegionForest } from './forest.js?v=1.3';
 import { parcelGroundMaterial, RegionCrops } from './parcels.js?v=1';
 import { RegionScenery, indexRoadside, queryRoadside } from './scenery.js?v=0.5.19-landmarks';
 import { renderedHeight, zebraMesh } from './roadkit-layout.js?v=0.5.15-rc1';
 import { RoadKitModels } from './roadkit-models.js?v=0.5.17-boullerand';
 import { bridgeOffset } from './bridge-decks.js?v=0.5.15-bridge';
-import { RegionHedges } from './hedges.js?v=0.5.18-region';
+import { RegionHedges } from './hedges.js?v=1.3';
 import { Landmarks, LandmarkSigns, LANDMARK_TYPES } from './landmarks.js?v=5';
 import { applyGardenGround } from './garden-ground.js?v=2';
 import { addCarrefour, carrefourPaved } from './carrefour-site.js?v=2';
@@ -356,6 +357,7 @@ export class Region {
   attach(THREE, scene, terrainTexture, asphaltTexture, roadKitLoader) {
     this.THREE = THREE;
     this.scene = scene;
+    this.worldLighting=installWorldLighting(THREE,scene);
     this.buildingLoader=roadKitLoader;
     const groundDetail=photographicSurface(THREE,'grass-detail',terrainTexture,4);
     const asphaltPhoto=photographicSurface(THREE,'asphalt',asphaltTexture);
@@ -372,7 +374,7 @@ export class Region {
         if(this.focusPosition)this.roadKitView.update(...this.focusPosition);
       },Boolean(this.trafficConfig));
     }
-    this.waterMaterial = new THREE.MeshStandardMaterial({color:0x406c76,roughness:.34,metalness:.17,
+    this.waterMaterial = new THREE.MeshStandardMaterial({color:0x557c86,roughness:.24,metalness:.12,envMapIntensity:.85,
       polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:THREE.DoubleSide});
     this.buildingMaterial=regionalBuildingMaterial(THREE);
     this.buildingView=new RegionBuildingDetails(THREE,scene,this);
