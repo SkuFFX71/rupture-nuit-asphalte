@@ -10,8 +10,10 @@
       "lods": [
         "https://tevy.dev/models/family-sedan/v1/lod0.glb",
         "https://tevy.dev/models/family-sedan/v1/lod1.glb",
-        "https://tevy.dev/models/family-sedan/v1/lod2.glb"
-      ]
+        "./selection/family-sedan-lod2.glb"
+      ],
+      "selection": "Une berline familière pour le stationnement des centres-villes. Le LOD 2 suffit pour les scènes de rue.",
+      "previewLod": 2
     },
     {
       "id": "supercar",
@@ -33,9 +35,11 @@
       "source": "https://tevy.dev/models/estate-car",
       "lods": [
         "https://tevy.dev/models/estate-car/v1/lod0.glb",
-        "https://tevy.dev/models/estate-car/v1/lod1.glb",
-        "https://tevy.dev/models/estate-car/v1/lod2.glb"
-      ]
+        "./selection/estate-car-lod1.glb",
+        "./selection/estate-car-lod2.glb"
+      ],
+      "selection": "Un break de tous les jours, avec deux niveaux de détail pour les parkings.",
+      "previewLod": 1
     },
     {
       "id": "suv",
@@ -45,9 +49,11 @@
       "source": "https://tevy.dev/models/suv",
       "lods": [
         "https://tevy.dev/models/suv/v1/lod0.glb",
-        "https://tevy.dev/models/suv/v1/lod1.glb",
-        "https://tevy.dev/models/suv/v1/lod2.glb"
-      ]
+        "./selection/suv-lod1.glb",
+        "./selection/suv-lod2.glb"
+      ],
+      "selection": "Un SUV sans livrée de course, adapté aux parkings et aux zones commerciales.",
+      "previewLod": 1
     },
     {
       "id": "classic-coupe",
@@ -105,9 +111,11 @@
       "source": "https://tevy.dev/models/workshop-building",
       "lods": [
         "https://tevy.dev/models/workshop-building/v2/lod0.glb",
-        "https://tevy.dev/models/workshop-building/v2/lod1.glb",
-        "https://tevy.dev/models/workshop-building/v2/lod2.glb"
-      ]
+        "./selection/workshop-building-lod1.glb",
+        "./selection/workshop-building-lod2.glb"
+      ],
+      "selection": "Un atelier à portes sectionnelles et bardage métallique pour une zone artisanale.",
+      "previewLod": 1
     },
     {
       "id": "warehouse",
@@ -117,9 +125,11 @@
       "source": "https://tevy.dev/models/warehouse",
       "lods": [
         "https://tevy.dev/models/warehouse/v2/lod0.glb",
-        "https://tevy.dev/models/warehouse/v2/lod1.glb",
-        "https://tevy.dev/models/warehouse/v2/lod2.glb"
-      ]
+        "./selection/warehouse-lod1.glb",
+        "./selection/warehouse-lod2.glb"
+      ],
+      "selection": "Un entrepôt logistique pour des emprises industrielles de taille comparable.",
+      "previewLod": 1
     },
     {
       "id": "timber-frame-house",
@@ -129,9 +139,11 @@
       "source": "https://tevy.dev/models/timber-frame-house",
       "lods": [
         "https://tevy.dev/models/timber-frame-house/v1/lod0.glb",
-        "https://tevy.dev/models/timber-frame-house/v1/lod1.glb",
-        "https://tevy.dev/models/timber-frame-house/v1/lod2.glb"
-      ]
+        "./selection/timber-frame-house-lod1.glb",
+        "./selection/timber-frame-house-lod2.glb"
+      ],
+      "selection": "Des colombages pour des sites patrimoniaux où des références confirment ce type de bâtiment.",
+      "previewLod": 1
     },
     {
       "id": "hay-barn",

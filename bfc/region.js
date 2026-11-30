@@ -118,7 +118,7 @@ function roadMaterial(THREE, roadTexture) {
 export class Region {
   static async create(base) {
     const region = new Region(base, await MapGen.generate(base));
-    const files = ['roadside/manifest.json','buildings/manifest.json?v=0.5.17-boullerand','neighbor-regions.json','forest/manifest.json?v=0.5.18-region',
+    const files = ['roadside/manifest.json','buildings/manifest.json?v=0.5.20-maison','neighbor-regions.json','forest/manifest.json?v=0.5.18-region',
       'roofs/manifest.json?v=0.5.13','communes-detail.json?v=0.5.12','roadkit/manifest.json?v=0.5.15-bridge','traffic/manifest.json?v=1','bridges/manifest.json?v=1','parcels/manifest.json?v=1','hedges/manifest.json'];
     const [roadside,buildings,neighbors,forest,roofs,communes,roadKit,traffic,bridges,parcels,hedges] = await Promise.all(files.map(file => fetch(new URL('data/'+file,base))
       .then(response=>response.ok?response.json():null).catch(()=>null)));

@@ -1,9 +1,9 @@
 # Bibliothèque 3D — pilote BFC
 
-Cette branche ajoute un visualiseur autonome à `bfc/bibliotheque-3d/index.html` et un catalogue JSON. Elle ne modifie pas `bfc/index.html`, la physique, la carte ni le déploiement stable. Les GLB sont référencés à distance, pas vendus ni copiés dans Git.
+Le visualiseur ouvre par défaut les six modèles sélectionnés pour Rupture. La berline, le break et le SUV sont adaptés au stationnement. Le garage et l’entrepôt correspondent aux zones artisanales. La maison à colombages est réservée aux sites où ce type d’architecture est documenté. Les niveaux retenus sont hébergés dans `selection/` et vérifiés par rapport aux empreintes SHA-256 publiées par Tevy. Le menu permet aussi de consulter le catalogue complet et d’ouvrir un GLB local.
 
 ## Test
-Servir le dépôt par HTTP (par exemple `python -m http.server 8000` à la racine) et ouvrir `http://localhost:8000/bfc/bibliotheque-3d/`. Choisir un modèle, puis LOD 0/1/2. Vérifier WebGL, requêtes CORS, animation et textures sur Safari et PC. Le GLB local est chargé en mémoire sans être envoyé. Aucun test navigateur n'a été exécuté à la création de cette branche.
+Servir le dépôt par HTTP (par exemple `python -m http.server 8000` à la racine) et ouvrir `http://localhost:8000/bfc/bibliotheque-3d/`. Le visualiseur charge Three.js, Meshopt et le décodeur KTX2 via jsDelivr. Le fichier local est lu dans le navigateur.
 
 ## Intégration dans le jeu (prochaine étape)
 Le fichier BFC actuel est un HTML autonome de plus de 26 millions de caractères, avec Three.js, Rapier et GLTFLoader. La fonction `attachImportedCar(model,c)` décode actuellement des GLB embarqués puis appelle `mountImportedCar`. Cette dernière applique les matrices aux géométries et adapte la finition ; elle ne doit pas recevoir un véhicule à pièces mobiles sans adapter la séparation des roues, pivots, portes et matériaux. Préserver la physique, le gabarit et les collisions existants.
