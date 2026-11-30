@@ -86,14 +86,18 @@ export class GameGPS {
   updateButtons(){
     if(!this.drive)return;
     this.drive.disabled=this.busy||!this.destination||!this.getActor();
+    this.input.disabled=Boolean(this.teleporting);
+    this.results.querySelectorAll('button').forEach(b=>b.disabled=Boolean(this.teleporting));
     this.tele.disabled=this.busy||!this.destination||!this.adapter?.canTeleport(this.region);
   }
   select(p){
+    if(this.teleporting)return;
     this.routeSequence++;this.routeAbort?.abort();this.busy=false;
     this.destination=p;this.points=[];this.hud.hidden=true;
     this.say(p.label+' — choisis Rouler ou Téléporter.');this.updateButtons();
   }
   async search(value){
+    if(this.teleporting)return;
     const query=value.trim();if(query.length<2){this.say('Saisis une adresse ou une commune.');return;}
     this.searchAbort?.abort();const abort=new AbortController();this.searchAbort=abort;const seq=++this.searchSequence;
     this.results.replaceChildren();this.say('Recherche…');
@@ -104,7 +108,7 @@ export class GameGPS {
     try{
       const u=new URL('https://data.geopf.fr/geocodage/search');u.searchParams.set('q',query);u.searchParams.set('limit','12');
       const data=await json(u,abort.signal);
-      remote=(data.features||[]).filter(f=>f.geometry?.type==='Point').map(f=>({...project(...f.geometry.coordinates,region.config.origin),label:f.properties?.label||query}));
+      remote=(data.features||[]).filter(f=>f.geometry?.type==='Point').map(f=>({...project(f.geometry.coordinates[0],f.geometry.coordinates[1],region.config.origin),label:f.properties?.label||query}));
     }catch(error){if(abort.signal.aborted)return;failed=true;}
     if(seq!==this.searchSequence)return;
     const seen=new Set(),matches=[...names,...remote,...cities].filter(p=>{const key=Math.round(p.x/4)+'_'+Math.round(p.z/4)+'_'+fold(p.label);if(!inMap(region,p)||seen.has(key))return false;seen.add(key);return true;}).slice(0,18);
@@ -135,13 +139,13 @@ export class GameGPS {
   }
   async teleport(){
     if(this.busy||!this.destination||!this.adapter?.canTeleport(this.region))return;
-    const p=this.destination;this.busy=true;this.updateButtons();this.say('Chargement du secteur d’arrivée…');
+    const p=this.destination;this.teleporting=true;this.busy=true;this.updateButtons();this.say('Chargement du secteur d’arrivée…');
     try{await this.adapter.teleport(this.region,p);this.points=[];this.destination=null;this.hud.hidden=true;this.say('Téléportation terminée.');this.show(false);}
     catch(error){this.say(error.message);}
-    finally{this.busy=false;this.updateButtons();}
+    finally{this.teleporting=false;this.busy=false;this.updateButtons();}
   }
   clear(){
-    if(this.busy&&!this.routeAbort)return;
+    if(this.teleporting)return;
     this.routeSequence++;this.routeAbort?.abort();this.busy=false;this.points=[];this.destination=null;
     this.hud.hidden=true;this.say('GPS désactivé.');this.updateButtons();
   }
