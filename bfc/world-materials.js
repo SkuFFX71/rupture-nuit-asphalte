@@ -3,7 +3,7 @@ export function worldPbr(THREE,fallback){
  const ready={value:0},maps={color:{value:fallback.color},normal:{value:fallback.normal},rough:{value:fallback.rough}};
  const base=new URL('./data/world-materials/',import.meta.url),loader=new THREE.TextureLoader();
  Promise.all(Object.keys(maps).map(name=>new Promise((resolve,reject)=>{
-  loader.load(new URL('atlas-'+name+'.jpg',base).href,t=>{
+  loader.load(new URL('atlas-'+name+'.jpg?v=1.2',base).href,t=>{
    t.colorSpace=name==='color'?THREE.SRGBColorSpace:THREE.NoColorSpace;
    t.wrapS=t.wrapT=THREE.ClampToEdgeWrapping;t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;t.anisotropy=4;
    t.generateMipmaps=true;t.flipY=false;t.needsUpdate=true;resolve([name,t]);
