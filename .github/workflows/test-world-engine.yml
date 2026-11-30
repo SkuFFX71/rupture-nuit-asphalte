@@ -1,0 +1,24 @@
+name: World Engine checks
+on:
+  push:
+    paths:
+      - 'bfc/world-engine/**'
+      - 'tools/fit-world-lidar.py'
+      - 'tools/test-world-studio.mjs'
+      - '.github/workflows/test-world-engine.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: node tools/test-world-studio.mjs
+      - run: python -m py_compile tools/fit-world-lidar.py tools/fetch-world-sources.py tools/apply-world-patch.py
