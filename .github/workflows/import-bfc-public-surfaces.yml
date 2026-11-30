@@ -1,0 +1,42 @@
+name: Import mapped public surfaces BFC
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/build-bfc-public-surfaces.py'
+      - '.github/workflows/import-bfc-public-surfaces.yml'
+permissions:
+  contents: write
+concurrency:
+  group: bfc-public-surfaces
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'osmium>=4.0,<5' 'shapely>=2.0,<3' 'pyproj>=3.6,<4'
+      - name: Download ODbL extracts
+        run: |
+          curl -fL --retry 3 https://download.geofabrik.de/europe/france/bourgogne-latest.osm.pbf -o /tmp/bourgogne.pbf
+          curl -fL --retry 3 https://download.geofabrik.de/europe/france/franche-comte-latest.osm.pbf -o /tmp/franche-comte.pbf
+      - name: Build and verify tiles
+        run: |
+          python tools/build-bfc-public-surfaces.py /tmp/bourgogne.pbf /tmp/franche-comte.pbf
+          python -c "import json; d=json.load(open('bfc/data/public-surfaces/manifest.json')); assert d['tiles'] and d['counts'].get('parking',0)>0; print(d['counts'])"
+      - name: Commit generated map data only
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bfc/data/public-surfaces
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Import OSM public surface polygons for Bourgogne-Franche-Comte"
+          git pull --rebase origin main
+          git push origin HEAD:main

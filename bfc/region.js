@@ -13,6 +13,7 @@ import { applyGardenGround } from './garden-ground.js?v=2';
 import { addCarrefour, carrefourPaved } from './carrefour-site.js?v=2';
 import { addCivic, civicPaved, CIVIC_PLACES } from './abergement-centre.js?v=1';
 import { addRegionalRealism, EXTRA_PLACES } from './regional-realism.js?v=1';
+import { drawPublicSurfaces, mappedPaved } from './public-surfaces.js?v=1';
 import { addSgb, sgbPaved } from './saint-germain-site.js?v=1';
 
 const STATES = ['asphalt', 'dirt', 'grass'];
@@ -234,7 +235,7 @@ export class Region {
       if(data.version!==1)throw Error('Format de catalogue inconnu.');
       return region.landmarks=new Landmarks([...data.places.map(p=>p[0]==='n1270431356'?[...p.slice(0,4),'Mr.Bricolage Relais',...p.slice(5)]:p),...CIVIC_PLACES,...EXTRA_PLACES]);
     }).catch(error=>{console.warn(error.message);return null;});
-    await region.landmarksTask;
+    await Promise.all([region.landmarksTask,fetch(new URL('data/public-surfaces/manifest.json?v=1',base)).then(r=>r.ok?r.json():null).then(m=>{if(m?.version===1)region.publicSurfaceConfig=m;}).catch(()=>{})]);
     return region;
   }
 
@@ -328,7 +329,10 @@ export class Region {
       const parcels=this.parcelConfig?.tiles[tileId];
       const parcelTile=parcels&&{...parcels,cell:this.parcelConfig.cell};
       this.worker.postMessage({id: requestId, x, z, lod, config: {grid, scale, tileSize}, buildingConfig,hasRoadside,hasHedges,forestSide,remote,outside,boundary,revised,hasWater,osmWater,hasRoofs,hasRoadKit,hasTraffic,hasBridges,parcelTile,localGround:Boolean(ground?.asset),localRelief:ground?.relief});
-    }).then(data => {
+    }).then(async data => {
+      if(this.publicSurfaceConfig?.tiles[tileId]&&lod<=2){
+        data.publicSurfaces=await fetch(new URL('data/public-surfaces/'+tileId+'.json?v=1',this.base)).then(r=>r.ok?r.json():null).catch(()=>null);
+      }
       if (this.targets && !this.targets.has(tileId) && !this.pins.has(tileId)) return null;
       const tile = {x, z, lod, originX: x * this.size, originZ: z * this.size, ...data};
       tile.roadIndex = makeRoadIndex(data.roads, this.config);
@@ -463,6 +467,7 @@ export class Region {
     addCarrefour(this,tile,this.siteAsphaltTexture);
     addCivic(this,tile,this.siteAsphaltTexture);
     addRegionalRealism(this,tile);
+    drawPublicSurfaces(this,tile);
     addSgb(this,tile,this.siteAsphaltTexture);
     if(tile.carrefourBlocks?.length||tile.civicBlocks?.length||tile.sgbBlocks?.length||tile.regionalRealismBlocks?.length)this.refreshRoadsideIndex(tile);
     tile.terrain = tile.road = tile.buildingParts = tile.water = null;
@@ -680,7 +685,7 @@ export class Region {
       match = {gap,point:{x:px,z:pz},yaw:Math.atan2(dx,dz),surface:STATES[(meta>>>16)&255]||'asphalt',
         kind,width:roadWidth(meta),deck:tile.deckIndex?.get(index),factor};
     });
-    if(!drivable&&match.gap>0&&(carrefourPaved(x,z)||civicPaved(x,z)||sgbPaved(x,z)))return {...match,gap:-.05,surface:'asphalt'};
+    if(!drivable&&match.gap>0&&(carrefourPaved(x,z)||civicPaved(x,z)||sgbPaved(x,z)||mappedPaved(this.tiles.get(id(Math.floor(x/this.size),Math.floor(z/this.size))),x,z)))return {...match,gap:-.05,surface:'asphalt'};
     return match;
   }
 

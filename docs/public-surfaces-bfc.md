@@ -1,0 +1,5 @@
+# Surfaces publiques BFC
+
+Les contours réels des parkings, places de stationnement, terrains de sport et cimetières sont extraits des deux fichiers Geofabrik Bourgogne et Franche-Comté, en Lambert-93, puis découpés sur les tuiles existantes. Données © contributeurs OpenStreetMap, ODbL 1.0 (https://www.openstreetmap.org/copyright). Les surfaces sont chargées uniquement près du joueur. Les sites pilotes d'Abergement sont conservés sans superposition. Les parkings sans revêtement renseigné sont représentés en enrobé par défaut; les cimetières sont exportés mais non encore modélisés. Les terrains de sport reçoivent leur emprise, pas encore les marquages et équipements individuels. Le fichier source ne garantit pas la couverture de tous les sites réels.
+
+Exécution locale : pip install osmium shapely pyproj, puis python tools/build-bfc-public-surfaces.py bourgogne.pbf franche-comte.pbf. Le workflow GitHub télécharge et génère les données; le déploiement Pages doit être vérifié après son exécution.
