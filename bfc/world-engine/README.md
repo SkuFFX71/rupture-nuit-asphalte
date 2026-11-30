@@ -1,4 +1,4 @@
-# Rupture World Engine 1.0 RC4
+# Rupture World Engine 1.1 RC1
 
 Ouvrir [World Engine](https://skuffx71.github.io/rupture-nuit-asphalte/bfc/world-engine/).
 Choisir une commune et un rayon, puis générer. Les huit familles de façade sont des estimations déterministes, fondées sur la morphologie et les codes disponibles, jamais une identification certaine du bâtiment réel.
@@ -31,3 +31,10 @@ RC2 : les surfaces publiques cartographiées sont affichées et exportées, le c
 RC3 : correction du produit vectoriel NumPy 2D et contrôles de forme/valeurs, protection des chargements simultanés et exclusion des surfaces publiques lors du placement. Tests LiDAR, export natif et navigateur séparés pour isoler les défauts.
 
 RC4 : signalement explicite des couches facultatives absentes, nettoyage des aperçus au rechargement, import JSON plus tolérant aux entrées invalides, limite de 75 000 bâtiments par génération navigateur et tests d'export réels renforcés. La couche public-surfaces est facultative et absente du dépôt lors du test RC3 : ne pas considérer les parkings comme vérifiés dans ce cas.
+
+## V1.1 RC1 – génération automatique, matériaux et routes
+Le jeu utilise les mêmes règles de toitures et façades à la lecture des tuiles, sans télécharger ni générer toute la région en mémoire. Les styles explicites, profils de toiture existants et modèles GLB conservent la priorité. Les codes de matériaux des familles sélectionnent l'atlas PBR (pierre, brique, enduit, bois, tuiles) et le métal ondulé procédural existant. `?worldengine=0` désactive les nouvelles estimations dynamiques et les nouvelles textures routières, sans retirer les données existantes. Les types ne sont pas un relevé de façade réel.
+
+Les chaussées utilisent leur code de surface (asphalte, terre/gravier, herbe) et une texture adaptée ; les marquages et le relief restent ceux du jeu. Les panneaux déjà cartographiés sont chargés par les couches natives. Les panneaux directionnels dupliqués sont filtrés, avec priorité aux enregistrements non estimés de carrefour. L'audit routier indique les tuiles couvertes ; il ne complète pas les relevés manquants.
+
+Production régionale locale : Node.js 22+ sans dépendance npm. Depuis un clone du dépôt, ouvrir `Lancer-World-Region.bat` ou lancer `node --experimental-default-type=module tools/generate-world-region.mjs`. Les fichiers sont dans `world-engine-output` ; Ctrl+C arrête après la tuile en cours. Relancer la même commande reprend les tuiles valides (empreintes, données existantes, code et sortie vérifiés par SHA-256). `--tile 0_-5` limite à une tuile ; `--limit 10` traite au maximum 10 nouvelles tuiles avant de rendre la main ; `--out autre-dossier` choisit un espace séparé. À la fin du lot sélectionné, export de ZIP natifs par groupes de 48 tuiles maximum. Pour fusionner localement, sur une branche dédiée, ajouter `--apply` : tous les ZIP passent d'abord en simulation, puis sont fusionnés par le script Python conservateur. Aucun push automatique. Ne pas lancer deux processus sur le même espace de sortie. Le traitement ne reconstruit pas les jardins, les commerces ou les panneaux absents ; il ne modifie ni les tracés de routes ni les relevés existants.
