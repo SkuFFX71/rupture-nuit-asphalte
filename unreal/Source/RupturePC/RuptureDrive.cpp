@@ -91,12 +91,31 @@ void ARuptureDrivePawn::SetupPlayerInputComponent(UInputComponent* I){
  I->BindAction("RuptureQualityCycle",IE_Pressed,this,&ARuptureDrivePawn::CycleQuality).bExecuteWhenPaused=true;
  I->BindAction("RuptureSave",IE_Pressed,this,&ARuptureDrivePawn::SaveProgress).bExecuteWhenPaused=true;
  I->BindAction("RuptureQuit",IE_Pressed,this,&ARuptureDrivePawn::QuitGame).bExecuteWhenPaused=true;
+ I->BindAction("RuptureVehicleOrSave",IE_Pressed,this,&ARuptureDrivePawn::VehicleOrSave).bExecuteWhenPaused=true;
+ I->BindAction("RuptureResetOrQuit",IE_Pressed,this,&ARuptureDrivePawn::ResetOrQuit).bExecuteWhenPaused=true;
 }
 float ARuptureDrivePawn::SpeedKmh()const{return Chassis->GetPhysicsLinearVelocity().Size2D()*.036f;}
 FString ARuptureDrivePawn::VehicleName()const{return Traffic&&Traffic->CarNames.IsValidIndex(CarIndex)?Traffic->CarNames[CarIndex]:TEXT("Prototype");}
 void ARuptureDrivePawn::ApplyModel(){if(Traffic)FitCar(Visual,Traffic->GetModel(CarIndex),-70,Traffic->ModelYawOffset);}
 void ARuptureDrivePawn::NextCar(){if(!bMenuOpen&&bDriveReady&&Traffic&&Traffic->CarModels.Num()>0&&SpeedKmh()<5){CarIndex=(CarIndex+1)%Traffic->CarModels.Num();ApplyModel();}}
-void ARuptureDrivePawn::Reset(){if(bMenuOpen)return;if(bTravelPending){Respawn=BeforeTravel;bTravelPending=false;}Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);SetActorTransform(Respawn,false,nullptr,ETeleportType::TeleportPhysics);SpawnAnchor=GetActorLocation();bDriveReady=false;bLoadingError=false;bStreamGuard=false;LoadingSeconds=GroundStableSeconds=0;if(Region)Region->RetryFailedSectors();Recenter();}
+void ARuptureDrivePawn::Reset(){
+ if(bMenuOpen)return;
+ // Cancel a pending trip first; otherwise recover at the latest validated ground position.
+ const FTransform Target=bTravelPending?BeforeTravel:(bHasSafeTransform?LastSafeTransform:Respawn);
+ bTravelPending=false;
+ Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);
+ SetActorTransform(Target,false,nullptr,ETeleportType::TeleportPhysics);
+ SpawnAnchor=GetActorLocation();bDriveReady=false;bLoadingError=false;bStreamGuard=false;
+ LoadingSeconds=GroundStableSeconds=0;
+ if(Region)Region->RetryFailedSectors();
+ Recenter();
+}
+void ARuptureDrivePawn::VehicleOrSave(){
+ if(bMenuOpen)SaveProgress();else NextCar();
+}
+void ARuptureDrivePawn::ResetOrQuit(){
+ if(bMenuOpen)QuitGame();else Reset();
+}
 void ARuptureDrivePawn::ToggleMenu(){
  if(bSmokeTest)return;
  bMenuOpen=!bMenuOpen;
@@ -128,7 +147,6 @@ void ARuptureDrivePawn::CycleQuality(){
  const int32 L=S->GetOverallScalabilityLevel();ApplyQuality(L<0||L>=2?0:L==0?1:3);
 }
 void ARuptureDrivePawn::SaveProgress(){
- if(!bMenuOpen&&SaveClock>0)return;
  if(bSmokeTest||!bDriveReady||!Region||!bHasSafeTransform){if(bMenuOpen)MenuStatus=TEXT("Sauvegarde indisponible pendant le chargement");return;}
  if(!Region->IsTravelPositionAvailable(LastSafeTransform.GetLocation()))return;
  URuptureSave* S=Cast<URuptureSave>(UGameplayStatics::CreateSaveGameObject(URuptureSave::StaticClass()));if(!S)return;
@@ -253,7 +271,7 @@ void ARuptureDrivePawn::Tick(float Dt){
  }
  Orbit=FMath::UnwindDegrees(Orbit+LookX*100*Dt);Pitch=FMath::Clamp(Pitch+LookY*65*Dt,-55.f,5.f);
  const float Yaw=GetActorRotation().Yaw;Arm->SetWorldRotation(FRotator(Pitch,Yaw+Orbit,0));
- if(bHasSafeTransform&&GetActorLocation().Z<LastSafeTransform.GetLocation().Z-2500){Respawn=LastSafeTransform;Reset();}
+ if(bHasSafeTransform&&GetActorLocation().Z<LastSafeTransform.GetLocation().Z-2500)Reset();
 }
 void ARuptureDrivePawn::ApplySuspension(float Dt){
  const FVector Up=GetActorUpVector(),Fwd=GetActorForwardVector(),Right=GetActorRightVector();
