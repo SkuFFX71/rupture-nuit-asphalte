@@ -1,5 +1,6 @@
 #include "RuptureDrive.h"
 #include "RuptureRegion.h"
+#include "RuptureChaosTrial.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PoseableMeshComponent.h"
@@ -317,8 +318,11 @@ void ARuptureTraffic::BeginPlay(){Super::BeginPlay();SpawnAgents(false);SpawnAge
 void ARuptureTraffic::SpawnAgents(bool bFoot){
  if((bFoot&&!HumanModel)||(!bFoot&&CarModels.IsEmpty()))return;
  APlayerController* PC=GetWorld()->GetFirstPlayerController();
- ARuptureDrivePawn* Player=PC?Cast<ARuptureDrivePawn>(PC->GetPawn()):nullptr;
- if(!Player||Player->IsLoading())return;
+ const APawn* Player=PC?PC->GetPawn():nullptr;
+ if(!Player)return;
+ if(const auto* Legacy=Cast<ARuptureDrivePawn>(Player)){if(Legacy->IsLoading())return;}
+ else if(const auto* Trial=Cast<ARuptureChaosController>(PC)){if(!Trial->IsTrialReady())return;}
+ else return;
  const FVector Position=Player->GetActorLocation();
  TArray<FRupturePath> Paths=bFoot?FootPaths:CarPaths;
  for(int32 I=0;I<Paths.Num();++I)if(Paths[I].RouteId.IsEmpty())Paths[I].RouteId=FString::Printf(TEXT("pilot_%d_%d"),bFoot?1:0,I);
