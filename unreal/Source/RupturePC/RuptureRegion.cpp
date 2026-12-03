@@ -15,7 +15,7 @@
 
 namespace {
 constexpr int32 Grid=64,Side=65;
-constexpr double Cell=62.5,Chunk=4000.;
+constexpr double Cell=62.5,RegionChunkSizeMetres=4000.;
 struct FSection {
  TArray<FVector> V,N;
  TArray<int32> I;
@@ -178,7 +178,7 @@ void ARuptureRegion::BeginPlay(){
 }
 FIntPoint ARuptureRegion::PositionKey(const FVector& P) const {
  const double X=FVector::DotProduct(P,EastDirection)/100.+OriginMetres.X,Y=FVector::DotProduct(P,NorthDirection)/100.+OriginMetres.Y;
- return FIntPoint(FMath::FloorToInt(X/Chunk),FMath::FloorToInt(Y/Chunk));
+ return FIntPoint(FMath::FloorToInt(X/RegionChunkSizeMetres),FMath::FloorToInt(Y/RegionChunkSizeMetres));
 }
 bool ARuptureRegion::HasGroundCollision(const FVector& Position) const {
  FHitResult Hit;FCollisionQueryParams Query(SCENE_QUERY_STAT(RuptureLoadingGround),true);
@@ -256,16 +256,16 @@ void ARuptureRegion::GetNearbyTrafficPaths(const FVector& Position,bool bFoot,TA
  for(auto It=TrafficCache.CreateIterator();It;++It)if(!Keep.Contains(It.Key()))It.RemoveCurrent();
 }
 bool ARuptureRegion::IsDetailed(FIntPoint K)const{return DetailedTiles.Contains(FIntPoint(FMath::FloorToInt(K.X/2.),FMath::FloorToInt(K.Y/2.)));}
-FVector ARuptureRegion::ChunkPosition(FIntPoint K)const{return (EastDirection*(K.X*Chunk-OriginMetres.X)+NorthDirection*(K.Y*Chunk-OriginMetres.Y))*100.;}
+FVector ARuptureRegion::ChunkPosition(FIntPoint K)const{return (EastDirection*(K.X*RegionChunkSizeMetres-OriginMetres.X)+NorthDirection*(K.Y*RegionChunkSizeMetres-OriginMetres.Y))*100.;}
 void ARuptureRegion::Refresh(const FVector& Player){
  const double X=FVector::DotProduct(Player,EastDirection)/100.+OriginMetres.X,Y=FVector::DotProduct(Player,NorthDirection)/100.+OriginMetres.Y;
- const int32 CX=FMath::FloorToInt(X/Chunk),CY=FMath::FloorToInt(Y/Chunk);
+ const int32 CX=FMath::FloorToInt(X/RegionChunkSizeMetres),CY=FMath::FloorToInt(Y/RegionChunkSizeMetres);
  CurrentKey=FIntPoint(CX,CY);bRefreshStarted=true;
  Desired.Reset();
  // Always keep current and prefetch adjacent chunks near their boundaries, up to 4 at once.
  for(int32 DY=-1;DY<=1;++DY)for(int32 DX=-1;DX<=1;++DX){
   FIntPoint K(CX+DX,CY+DY);if(!Available.Contains(K)||IsDetailed(K))continue;
-  const double GapX=FMath::Max(0.,FMath::Max(K.X*Chunk-X,X-(K.X+1)*Chunk)),GapY=FMath::Max(0.,FMath::Max(K.Y*Chunk-Y,Y-(K.Y+1)*Chunk));
+  const double GapX=FMath::Max(0.,FMath::Max(K.X*RegionChunkSizeMetres-X,X-(K.X+1)*RegionChunkSizeMetres)),GapY=FMath::Max(0.,FMath::Max(K.Y*RegionChunkSizeMetres-Y,Y-(K.Y+1)*RegionChunkSizeMetres));
   if(FMath::Max(GapX,GapY)<=PreloadMetres)Desired.Add(K);
  }
  for(auto It=Loaded.CreateIterator();It;++It){if(!Desired.Contains(It.Key())){if(IsValid(It.Value().Get()))It.Value()->Destroy();It.RemoveCurrent();}}
@@ -278,7 +278,7 @@ void ARuptureRegion::Refresh(const FVector& Player){
  double Best=1e30;bool Found=false;FIntPoint Key;
  for(const FIntPoint& K:Desired){
   if(Loaded.Contains(K)||Failed.Contains(K))continue;
-  const double Dist=FMath::Square(X-(K.X+.5)*Chunk)+FMath::Square(Y-(K.Y+.5)*Chunk);
+  const double Dist=FMath::Square(X-(K.X+.5)*RegionChunkSizeMetres)+FMath::Square(Y-(K.Y+.5)*RegionChunkSizeMetres);
   if(Dist<Best){Best=Dist;Found=true;Key=K;}
  }
  if(!Found)return;
