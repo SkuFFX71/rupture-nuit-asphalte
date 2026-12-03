@@ -16,7 +16,7 @@
 #include "Engine/World.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
-#include "Engine/GameUserSettings.h"
+#include "GameFramework/GameUserSettings.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "EngineUtils.h"
