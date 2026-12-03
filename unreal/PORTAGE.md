@@ -40,6 +40,12 @@ open /Game/Rupture/Pilot/Maps/L_Abergement_Region?game=/Script/RupturePC.Rupture
 
 Le mode refuse une classe absente ou sans squelette, asset de collision et quatre roues configurées. Le chargement bloque la conduite jusqu’aux collisions du sol. Le mode d’essai reprend accélérateur, frein, direction, frein à main, caméra orbitale, R/Y pour récupérer la voiture et navigation G/T (croix droite/haut). Il réutilise le trafic de la carte. Pas de changement de véhicule, de profils de sauvegarde ou de courses dans ce mode pour l’instant. Pour revenir au mode normal, rouvrir la carte sans ces options.
 
+### Lanceur de l’essai sur PC
+
+Après compilation, import de la carte et migration du véhicule, exécuter `Lancer-Essai-Chaos.ps1` avec PowerShell dans le dossier `unreal`. Le lanceur ouvre la carte en mode jeu, sans saisir la commande dans Unreal. Il reconnaît par défaut `BP_VehicleAdvSportsCar` sous `/Game/VehicleTemplate/Blueprints/SportsCar/`. Si la référence est différente, fournir `-Vehicule <référence de la classe générée>`.
+
+Le profil léger par défaut affiche en **1080p** avec une échelle de rendu de 75 %. `-Profil 720p` réduit la charge ; `-Profil 1440p` et `-Profil 4K` servent à comparer la netteté sur un écran adapté. Le profil 4K calcule l’image à 1080p puis l’agrandit : ce n’est pas du 4K natif. Aucun de ces profils n’a encore un résultat de performance validé dans Rupture. Ces réglages ne changent pas le mode de jeu normal.
+
 Vérification disponible sans moteur :
 ```sh
 c++ -std=c++17 -Wall -Wextra -Werror -pedantic unreal/Tests/chaos-inputs.cpp -o /tmp/rupture-chaos-inputs && /tmp/rupture-chaos-inputs
