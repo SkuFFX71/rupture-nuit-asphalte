@@ -89,7 +89,7 @@ private:
  struct FGarage {FString Name;FVector Road=FVector::ZeroVector;float Yaw=0;};
  struct FUpgradeLevel {FString Name;int32 Price=0;double Torque=1,Final=1,Shift=1,Mass=1,Grip=1,Brake=1;};
  struct FUpgradeGroup {FString Id,Label;TArray<FUpgradeLevel> Levels;};
- struct FCarStats {double Top=0,ZeroTo100=0,Handling=0,Braking=0;int32 PI=100;FString Class;};
+ struct FCarStats {double Top=0,ZeroTo100=0,Handling=0,Braking=0;int32 Index=100;FString Class;};
  struct FLine {FString Speaker,Text;};
  struct FRival {int32 Rank=0;FString Name,Car,Duel,Bio;int32 Wins=0,Reputation=0;float Skill=1;TMap<FString,TArray<FString>> Lines;};
  struct FRacer {FString Name,Car;float Skill=.85f;};
