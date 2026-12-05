@@ -18,6 +18,8 @@
 #include "Misc/Paths.h"
 #include "Dom/JsonObject.h"
 #include "Engine/PointLight.h"
+#include "RuptureAudio.h"
+#include "Kismet/GameplayStatics.h"
 #include "Components/PointLightComponent.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -84,15 +86,16 @@ void ARuptureCareer::BeginPlay(){
  if(APlayerController* PC=GetWorld()->GetFirstPlayerController())Pawn=Cast<ARuptureDrivePawn>(PC->GetPawn());
 }
 void ARuptureCareer::EndPlay(const EEndPlayReason::Type Reason){
+ if(bSlowMo)UGameplayStatics::SetGlobalTimeDilation(GetWorld(),1.f);
  if(Phase==EPhase::Racing||Phase==EPhase::Finish)WriteSave();
  Super::EndPlay(Reason);
 }
 
 bool ARuptureCareer::LocksPlayer()const{
- return Phase==EPhase::Story||Phase==EPhase::Transfer||Phase==EPhase::Intro||Phase==EPhase::Countdown||Phase==EPhase::Finish||Phase==EPhase::Reveal||Phase==EPhase::Garage;
+ return Phase==EPhase::Story||Phase==EPhase::Transfer||Phase==EPhase::Intro||Phase==EPhase::Countdown||(Phase==EPhase::Finish&&!bSlowMo)||Phase==EPhase::Reveal||Phase==EPhase::Garage;
 }
 bool ARuptureCareer::IsCinematic()const{
- return Phase==EPhase::Story||Phase==EPhase::Intro||Phase==EPhase::Finish||Phase==EPhase::Reveal;
+ return Phase==EPhase::Story||Phase==EPhase::Intro||Phase==EPhase::Countdown||Phase==EPhase::Finish||Phase==EPhase::Reveal;
 }
 
 void ARuptureCareer::LoadData(){
@@ -140,6 +143,7 @@ bool ARuptureCareer::ParseData(const FString& Json){
   const auto O=V->AsObject();if(!O.IsValid())continue;
   FRacer R;R.Name=O->GetStringField(TEXT("name"));R.Car=O->GetStringField(TEXT("car"));R.Skill=O->GetNumberField(TEXT("skill"));Racers.Add(R);
  }
+ B->TryGetStringArrayField(TEXT("policeLines"),PoliceLines);
  const TSharedPtr<FJsonObject>* RacerLinePtr=nullptr;if(B->TryGetObjectField(TEXT("racerLines"),RacerLinePtr)&&RacerLinePtr)ReadPools(*RacerLinePtr,RacerLines);
  const TArray<TSharedPtr<FJsonValue>>* RivalRows=nullptr;
  if(!B->TryGetArrayField(TEXT("rivals"),RivalRows)||!RivalRows||RivalRows->IsEmpty()){DataError=TEXT("Blacklist vide");return false;}
@@ -315,9 +319,11 @@ void ARuptureCareer::OnEventKey(){
  switch(Phase){
  case EPhase::Idle:{
   if(bBoardOpen){
+   if(Heat>0){SetNotice(TEXT("Sème d'abord la police !"));return;}
    if(Selectable.IsValidIndex(Selected)){const int32 V=Selectable[Selected];if(V==2000)PlaceHome();else if(V>=1000)EnterGarage(V-1000);else StartEvent(V);}
    return;
   }
+  if(Heat>0){SetNotice(TEXT("Sème d'abord la police !"));return;}
   float GarageMetres=0;const int32 Garage=NearestGarage(GarageMetres);
   if(Garage!=INDEX_NONE&&GarageMetres<35.f&&Pawn->SpeedKmh()<30.f){EnterGarage(Garage);return;}
   float Metres=0;const int32 Near=NearestAvailableStart(Metres);
@@ -325,8 +331,8 @@ void ARuptureCareer::OnEventKey(){
   else if(Selectable.Num()>0)SetNotice(TEXT("Tab : ouvrir la Blacklist pour choisir une course"));
   return;}
  case EPhase::Story:LineClock=100.f;return;
- case EPhase::Intro:if(PhaseClock>.6f){StopCamera();Phase=EPhase::Countdown;PhaseClock=0;LastCount=4;}return;
- case EPhase::Finish:if(PhaseClock>1.5f)PhaseClock=100.f;return;
+ case EPhase::Intro:if(PhaseClock>.6f)BeginCountdown();return;
+ case EPhase::Finish:if(!bSlowMo&&PhaseClock>1.5f)PhaseClock=100.f;return;
  case EPhase::Reveal:if(ShotClock>.6f)ShotIndex=Shots.Num();return;
  default:return;
  }
@@ -353,13 +359,14 @@ void ARuptureCareer::PlayShots(const TArray<FShot>& NewShots){
  if(!Cine)return;
  const bool bWasActive=ShotIndex>=0;
  Shots=NewShots;ShotIndex=0;ShotClock=0;TickCamera(0);
+ if(!Shots[0].Title.IsEmpty()){CardTitle=Shots[0].Title;CardSubtitle=Shots[0].Subtitle;}
  if(!bWasActive||PC->GetViewTarget()!=Cine.Get())PC->SetViewTargetWithBlend(Cine.Get(),.6f,VTBlend_Cubic);
 }
 void ARuptureCareer::TickCamera(float Dt){
  if(!Cine||!Shots.IsValidIndex(FMath::Min(ShotIndex,Shots.Num()-1))||ShotIndex<0)return;
  ShotClock+=Dt;
  if(ShotIndex<Shots.Num()&&ShotClock>=Shots[ShotIndex].Duration){
-  if(ShotIndex+1<Shots.Num()){++ShotIndex;ShotClock=0;}else ShotIndex=Shots.Num();
+  if(ShotIndex+1<Shots.Num()){++ShotIndex;ShotClock=0;if(!Shots[ShotIndex].Title.IsEmpty()){CardTitle=Shots[ShotIndex].Title;CardSubtitle=Shots[ShotIndex].Subtitle;}}else ShotIndex=Shots.Num();
  }
  const int32 I=FMath::Min(ShotIndex,Shots.Num()-1);const FShot& S=Shots[I];
  const float T=ShotIndex>=Shots.Num()?1.f:Smooth(ShotClock/FMath::Max(.01f,S.Duration));
@@ -402,11 +409,11 @@ void ARuptureCareer::ShowRevealCar(int32 RI){
  }
  FShot S;S.Follow=Showcase.Get();S.Yaw0=Yaw-55;S.Yaw1=Yaw+35;S.Radius=720;S.Height=140;S.Duration=4.5f;S.Fov=48;
  PlayShots({S});
- const bool bPinkSlip=PendingPinkSlip==RI;
- CardTitle=FString::Printf(TEXT("#%d  %s"),R.Rank,*R.Name.ToUpper());
- CardSubtitle=bPinkSlip?TEXT("Nouvelle voiture : ")+CarLabel(R.Car):CarLabel(R.Car)+TEXT("  -  ")+R.Bio;
+ const bool bPinkSlip=PendingPinkSlip==RI,bChallenge=PendingChallenge==RI;
+ CardTitle=bChallenge?FString::Printf(TEXT("DÉFI DISPONIBLE  -  #%d %s"),R.Rank,*R.Name.ToUpper()):FString::Printf(TEXT("#%d  %s"),R.Rank,*R.Name.ToUpper());
+ CardSubtitle=bPinkSlip?TEXT("Nouvelle voiture : ")+CarLabel(R.Car):bChallenge?CarLabel(R.Car)+TEXT("  -  Le duel t'attend dans la Blacklist (Tab)"):CarLabel(R.Car)+TEXT("  -  ")+R.Bio;
  Queue.Reset();LineClock=0;Current={};
- Say(R.Name,R.Lines.Find(bPinkSlip?TEXT("lose"):TEXT("taunt")));
+ Say(R.Name,R.Lines.Find(bPinkSlip?TEXT("lose"):bChallenge?TEXT("intro"):TEXT("taunt")));
 }
 
 // ---------------------------------------------------------------- race
@@ -423,7 +430,8 @@ bool ARuptureCareer::GroundAt(FVector& P,AActor* Ignore)const{return RuptureRoad
 
 void ARuptureCareer::StartEvent(int32 Index){
  if(!Pawn||!Events.IsValidIndex(Index)||!IsEventAvailable(Index))return;
- bBoardOpen=false;ApplyAllowedCars();
+ if(Heat>0)return;
+ bBoardOpen=false;ApplyAllowedCars();ClearPolice();
  const FEvent& E=Events[Index];FVector T;
  const FVector Start=PathAt(E,1000.f,&T);const FVector Right=FVector::CrossProduct(FVector::UpVector,T).GetSafeNormal();
  if(!Pawn->BeginTransfer(Start-Right*180.f+FVector(0,0,60),T.Rotation().Yaw)){SetNotice(TEXT("Départ indisponible : secteur absent du paquet régional"));return;}
@@ -470,28 +478,52 @@ void ARuptureCareer::BeginIntro(){
  if(Gate)Gate->Destroy();
  Gate=MakeBeacon(PathAt(E,Checkpoints[0]),FLinearColor(.1f,.9f,1),40,1.2f);
 
- // Cinematic: wide shot of the grid, the rival up close, then behind the player.
+ SpawnCivilians();
+ // Cinematic. Street race: wide shot of the grid, an opponent up close, then the player.
+ // Blacklist duel: face-off of both cars, the rival, then the player's car with its class.
  const FVector Grid=PathAt(E,1400.f);
  TArray<FShot> Seq;
- FShot Wide;Wide.Center=Grid;Wide.Yaw0=FwdYaw-75;Wide.Yaw1=FwdYaw+70;Wide.Radius=2100;Wide.Height=750;Wide.Duration=4.f;Wide.Fov=55;Seq.Add(Wide);
- if(Opponents.Num()>0){
-  FShot Close;Close.Follow=Opponents[0].Actor.Get();Close.Yaw0=FwdYaw-30;Close.Yaw1=FwdYaw+25;Close.Radius=640;Close.Height=105;Close.Duration=3.6f;Close.Fov=44;Seq.Add(Close);
- }
- FShot Behind;Behind.Follow=Pawn.Get();Behind.Yaw0=FwdYaw+200;Behind.Yaw1=FwdYaw+180;Behind.Radius=800;Behind.Height=230;Behind.Duration=2.2f;Behind.Fov=60;Seq.Add(Behind);
- PlayShots(Seq);
+ FString PlayerCard;
+ {const FCarStats St=Stats(Pawn->GetSpec());PlayerCard=FString::Printf(TEXT("%s  -  %s %d"),*CarLabel(CurrentCarName()),*St.Class,St.Index);}
  if(bDuel){
   const FRival* R=RivalByRank(E.Rival);
-  CardTitle=FString::Printf(TEXT("BLACKLIST #%d  -  %s"),E.Rival,R?*R->Name.ToUpper():TEXT(""));
-  CardSubtitle=E.Name+TEXT("  -  ")+(R?CarLabel(R->Car):FString());
+  FShot Face;Face.Center=PathAt(E,1000.f);Face.Yaw0=FwdYaw-14;Face.Yaw1=FwdYaw+14;Face.Radius=1150;Face.Height=55;Face.Duration=3.8f;Face.Fov=38;
+  Face.Title=FString::Printf(TEXT("BLACKLIST #%d"),E.Rival);Face.Subtitle=FString::Printf(TEXT("%s  contre  toi  -  %s"),R?*R->Name:TEXT(""),*E.Name);Seq.Add(Face);
+  if(Opponents.Num()>0){
+   FShot Close;Close.Follow=Opponents[0].Actor.Get();Close.Yaw0=FwdYaw-35;Close.Yaw1=FwdYaw+20;Close.Radius=600;Close.Height=95;Close.Duration=3.8f;Close.Fov=42;
+   Close.Title=FString::Printf(TEXT("#%d  %s"),E.Rival,R?*R->Name.ToUpper():TEXT(""));
+   if(R){FRuptureCarSpec S;Pawn->GetBaseSpec(R->Car,S);const FCarStats St=Stats(S);Close.Subtitle=FString::Printf(TEXT("%s  -  %s %d  -  %s"),*CarLabel(R->Car),*St.Class,St.Index,*R->Bio);}
+   Seq.Add(Close);
+  }
+  FShot Me;Me.Follow=Pawn.Get();Me.Yaw0=FwdYaw+25;Me.Yaw1=FwdYaw-15;Me.Radius=620;Me.Height=85;Me.Duration=2.8f;Me.Fov=42;Me.Title=TEXT("TOI");Me.Subtitle=PlayerCard;Seq.Add(Me);
   if(Opponents.Num()>0)SayRival(Opponents[0],TEXT("intro"));
  }else{
-  CardTitle=E.Name.ToUpper();
-  if(bChrono)CardSubtitle=FString::Printf(TEXT("Contre-la-montre  -  %.1f km  -  temps \u00e0 battre %s  -  %s"),E.Length/100000.f,*Clock(TargetTime),*Money(E.Purse));
-  else if(E.Mode==TEXT("radar"))CardSubtitle=FString::Printf(TEXT("Radars  -  passe le plus vite possible devant les 3 radars  -  %.1f km  -  %s"),E.Length/100000.f,*Money(E.Purse));
-  else CardSubtitle=FString::Printf(TEXT("Sprint  -  %s  -  %.1f km  -  %d adversaires  -  %s"),*E.City,E.Length/100000.f,Opponents.Num(),*Money(E.Purse));
-  if(Opponents.Num()>0)SayRival(Opponents[FMath::RandRange(0,Opponents.Num()-1)],TEXT("start"));
+  FShot Wide;Wide.Center=Grid;Wide.Yaw0=FwdYaw-75;Wide.Yaw1=FwdYaw+70;Wide.Radius=2100;Wide.Height=750;Wide.Duration=4.f;Wide.Fov=55;
+  Wide.Title=E.Name.ToUpper();
+  if(bChrono)Wide.Subtitle=FString::Printf(TEXT("Contre-la-montre  -  %.1f km  -  temps à battre %s  -  %s"),E.Length/100000.f,*Clock(TargetTime),*Money(E.Purse));
+  else if(E.Mode==TEXT("radar"))Wide.Subtitle=FString::Printf(TEXT("Radars  -  passe le plus vite possible devant les 3 radars  -  %.1f km  -  %s"),E.Length/100000.f,*Money(E.Purse));
+  else Wide.Subtitle=FString::Printf(TEXT("Sprint  -  %s  -  %.1f km  -  %d adversaires  -  %s"),*E.City,E.Length/100000.f,Opponents.Num(),*Money(E.Purse));
+  Seq.Add(Wide);
+  if(Opponents.Num()>0){
+   FShot Close;Close.Follow=Opponents[0].Actor.Get();Close.Yaw0=FwdYaw-30;Close.Yaw1=FwdYaw+25;Close.Radius=640;Close.Height=105;Close.Duration=3.2f;Close.Fov=44;
+   Close.Title=Opponents[0].Name.ToUpper();Close.Subtitle=CarLabel(Opponents[0].Car);Seq.Add(Close);
+   SayRival(Opponents[FMath::RandRange(0,Opponents.Num()-1)],TEXT("start"));
+  }
+  FShot Me;Me.Follow=Pawn.Get();Me.Yaw0=FwdYaw+30;Me.Yaw1=FwdYaw-10;Me.Radius=650;Me.Height=90;Me.Duration=2.4f;Me.Fov=44;Me.Title=TEXT("TOI");Me.Subtitle=PlayerCard;Seq.Add(Me);
  }
+ PlayShots(Seq);
  Phase=EPhase::Intro;PhaseClock=0;
+}
+
+void ARuptureCareer::BeginCountdown(){
+ // 3, 2, 1: front of the player's car, an opponent, then behind the grid; GO hands back the wheel.
+ const FEvent& E=Events[ActiveEvent];FVector T;PathAt(E,0,&T);const float FwdYaw=T.Rotation().Yaw;
+ TArray<FShot> Seq;
+ FShot A;A.Follow=Pawn.Get();A.Yaw0=FwdYaw+35;A.Yaw1=FwdYaw+15;A.Radius=470;A.Height=45;A.Duration=1.f;A.Fov=48;Seq.Add(A);
+ FShot B;B.Follow=Opponents.Num()>0?Cast<AActor>(Opponents[0].Actor.Get()):Cast<AActor>(Pawn.Get());B.Yaw0=FwdYaw-70;B.Yaw1=FwdYaw-45;B.Radius=520;B.Height=70;B.Duration=1.f;B.Fov=46;Seq.Add(B);
+ FShot C;C.Follow=Pawn.Get();C.Yaw0=FwdYaw+192;C.Yaw1=FwdYaw+180;C.Radius=640;C.Height=170;C.Duration=1.1f;C.Fov=62;Seq.Add(C);
+ PlayShots(Seq);CardTitle.Empty();CardSubtitle.Empty();
+ Phase=EPhase::Countdown;PhaseClock=0;LastCount=4;
 }
 
 void ARuptureCareer::BeginRace(){Phase=EPhase::Racing;PhaseClock=0;RaceClock=0;}
@@ -541,6 +573,16 @@ void ARuptureCareer::TickOpponent(FOpponent& O,const FEvent& E,float Dt){
   else if(bBoss&&Rel<0&&Rel>-2500.f)O.TargetLateral=FMath::Lerp(O.TargetLateral,PlayerLateral,.6f);
   // Keep a car's width from the other opponents.
   for(const FOpponent& Other:Opponents)if(&Other!=&O&&FMath::Abs(Other.S-O.S)<700.f&&FMath::Abs(Other.Lateral-O.Lateral)<210.f)O.TargetLateral+=O.Lateral>=Other.Lateral?200.f:-200.f;
+  // Traffic: overtake slow cars on the free lane, keep right when a car comes the other way.
+  bool bSameAhead=false,bOncoming=false;float SlowCar=0;
+  for(const FCivilian& C:Civilians){
+   const float D=C.S-O.S;
+   if(!C.bOncoming&&D>0&&D<3500.f){bSameAhead=true;SlowCar=C.Speed;}
+   if(C.bOncoming&&D>0&&D<6000.f)bOncoming=true;
+  }
+  if(bSameAhead&&!bOncoming)O.TargetLateral=-200.f;
+  else if(bOncoming)O.TargetLateral=FMath::Max(O.TargetLateral,150.f);
+  if(bSameAhead&&bOncoming)O.Speed=FMath::Min(O.Speed,FMath::Max(SlowCar,O.Speed-Dt*RivalBrake));
  }else if(O.FinishTime>=0){
   O.Speed=FMath::Max(0.f,O.Speed-Dt*500.f);O.TargetLateral=380.f;O.S=FMath::Min(E.Length,O.S+O.Speed*Dt);
  }
@@ -594,6 +636,7 @@ void ARuptureCareer::TickRace(float Dt){
    if(BumpCooldown<=0&&O.Actor.IsValid()&&FVector::Dist(O.Actor->GetActorLocation(),PP)<380.f){SayRival(O,TEXT("bump"));BumpCooldown=12.f;TalkCooldown=FMath::Max(TalkCooldown,4.f);}
   }
  }
+ TickCivilians(Dt,E);
  for(FOpponent& O:Opponents)TickOpponent(O,E,Dt);
 }
 
@@ -630,8 +673,10 @@ void ARuptureCareer::FinishRace(){
  }
  ApplyRewards();
  if(Gate){Gate->Destroy();Gate=nullptr;}
- FShot S;S.Follow=Pawn.Get();const float Yaw=Pawn->GetActorRotation().Yaw;S.Yaw0=Yaw+20;S.Yaw1=Yaw+140;S.Radius=900;S.Height=240;S.Duration=7.f;S.Fov=50;
+ // Finish line: slow motion with a low side tracking shot, then the results orbit.
+ FShot S;S.Follow=Pawn.Get();const float Yaw=Pawn->GetActorRotation().Yaw;S.Yaw0=Yaw+70;S.Yaw1=Yaw+118;S.Radius=680;S.Height=85;S.Duration=.8f;S.Fov=44;
  PlayShots({S});
+ UGameplayStatics::SetGlobalTimeDilation(GetWorld(),.3f);bSlowMo=true;
  Phase=EPhase::Finish;PhaseClock=0;
 }
 
@@ -677,7 +722,7 @@ void ARuptureCareer::ApplyRewards(){
 
 void ARuptureCareer::EndRaceCleanup(){
  for(AActor* A:Spawned)if(A)A->Destroy();
- Spawned.Reset();Opponents.Reset();
+ Spawned.Reset();Opponents.Reset();Civilians.Reset();
  if(Gate){Gate->Destroy();Gate=nullptr;}
  ActiveEvent=-1;
 }
@@ -688,9 +733,12 @@ void ARuptureCareer::Tick(float Dt){
  if(Dt<=0)return;
  if(!Pawn)if(APlayerController* PC=GetWorld()->GetFirstPlayerController())Pawn=Cast<ARuptureDrivePawn>(PC->GetPawn());
  if(!Pawn)return;
- if(NoticeClock>0)NoticeClock-=Dt;
- PhaseClock+=Dt;
+ // Real time even during the finish-line slow motion.
+ const float Real=bSlowMo?Dt/FMath::Max(.05f,UGameplayStatics::GetGlobalTimeDilation(GetWorld())):Dt;
+ if(NoticeClock>0)NoticeClock-=Real;
+ PhaseClock+=Real;
  TickCamera(Dt);
+ if(bDataReady&&Save&&Pawn->GetCarIndex()!=LastPaintedCar)ApplyCarPaint();
  // Subtitles
  if(!Current.Text.IsEmpty()){LineClock+=Dt;if(LineClock>FMath::Clamp(Current.Text.Len()*.07f,3.f,6.f)){Current={};LineClock=0;}}
  if(Current.Text.IsEmpty()&&Queue.Num()>0){Current=Queue[0];Queue.RemoveAt(0);LineClock=0;}
@@ -705,7 +753,7 @@ void ARuptureCareer::Tick(float Dt){
   SpawnGarageBeacons();RefreshStarts();Phase=EPhase::Idle;
   if(!Save->bIntroSeen){Save->bIntroSeen=true;WriteSave();BeginStory(IntroLines);}
   return;
- case EPhase::Idle:return;
+ case EPhase::Idle:TickPolice(Dt);return;
  case EPhase::Garage:TickGarage(Dt);return;
  case EPhase::Story:
   if(Current.Text.IsEmpty()&&Queue.IsEmpty()&&PhaseClock>1.f){
@@ -718,19 +766,30 @@ void ARuptureCareer::Tick(float Dt){
   return;
  case EPhase::Intro:
   TickRace(Dt);
-  if(ShotIndex>=Shots.Num()){StopCamera();Phase=EPhase::Countdown;PhaseClock=0;LastCount=4;}
+  if(ShotIndex>=Shots.Num())BeginCountdown();
   return;
  case EPhase::Countdown:
   TickRace(Dt);
-  if(PhaseClock>=3.f)BeginRace();
+  if(PhaseClock>=3.f){StopCamera();BeginRace();}
   return;
  case EPhase::Racing:TickRace(Dt);return;
  case EPhase::Finish:
   TickRace(Dt);
+  if(bSlowMo){
+   if(PhaseClock>2.6f){
+    UGameplayStatics::SetGlobalTimeDilation(GetWorld(),1.f);bSlowMo=false;PhaseClock=0;
+    FShot S;S.Follow=Pawn.Get();const float Yaw=Pawn->GetActorRotation().Yaw;S.Yaw0=Yaw+20;S.Yaw1=Yaw+140;S.Radius=900;S.Height=240;S.Duration=7.f;S.Fov=50;
+    PlayShots({S});
+   }
+   return;
+  }
   if(PhaseClock>7.f){
    StopCamera();EndRaceCleanup();
    TArray<int32> Reveal;TArray<FLine> After;
    if(PendingPinkSlip!=INDEX_NONE)Reveal.Add(PendingPinkSlip);
+   // A rival who becomes challengeable gets his own entrance.
+   const int32 Next=NextRivalIndex();
+   if(Next!=INDEX_NONE&&RivalUnlocked(Next)&&Save->AnnouncedRival<Next&&!bPendingNoticed){Save->AnnouncedRival=Next;PendingChallenge=Next;Reveal.Add(Next);WriteSave();}
    if(bPendingNoticed){bPendingNoticed=false;for(int32 I=0;I<Rivals.Num();++I)Reveal.Add(I);After=NoticedLines;}
    AfterReveal=After;
    if(Reveal.Num()>0)BeginReveal(Reveal);
@@ -740,6 +799,7 @@ void ARuptureCareer::Tick(float Dt){
  case EPhase::Reveal:
   if(ShotIndex>=Shots.Num()&&ShotClock>.2f){
    if(RevealRivals.IsValidIndex(RevealIndex)&&RevealRivals[RevealIndex]==PendingPinkSlip)PendingPinkSlip=INDEX_NONE;
+   else if(RevealRivals.IsValidIndex(RevealIndex)&&RevealRivals[RevealIndex]==PendingChallenge)PendingChallenge=INDEX_NONE;
    ++RevealIndex;
    if(RevealRivals.IsValidIndex(RevealIndex))ShowRevealCar(RevealRivals[RevealIndex]);
    else{
@@ -762,13 +822,14 @@ void ARuptureCareer::DrawCareerHUD(AHUD* HUD,UCanvas* Canvas){
  auto Centered=[&](const FString& Text,float Y,UFont* Font,float Scale,const FLinearColor& Color){
   float TW=0,TH=0;HUD->GetTextSize(Text,TW,TH,Font,Scale);HUD->DrawText(Text,Color,(W-TW)*.5f,Y,Font,Scale);
  };
+ if(Phase==EPhase::Finish&&bSlowMo){const float Bar=H*.11f;HUD->DrawRect(FLinearColor::Black,0,0,W,Bar);HUD->DrawRect(FLinearColor::Black,0,H-Bar,W,Bar);return;}
  if(IsCinematic()){
   const float Bar=H*.11f;HUD->DrawRect(FLinearColor::Black,0,0,W,Bar);HUD->DrawRect(FLinearColor::Black,0,H-Bar,W,Bar);
   if(!CardTitle.IsEmpty()&&Phase!=EPhase::Finish){
    HUD->DrawText(CardTitle,Accent,W*.07f,H*.16f,Big,1.9f);
    HUD->DrawText(CardSubtitle,White,W*.07f,H*.16f+56,Small,1.25f);
   }
-  if(Phase!=EPhase::Finish)HUD->DrawText(TEXT("E : passer"),Dim,W-170,H-Bar*.62f,Small,1.1f);
+  if(Phase!=EPhase::Finish&&Phase!=EPhase::Countdown)HUD->DrawText(TEXT("E : passer"),Dim,W-170,H-Bar*.62f,Small,1.1f);
  }
  if(!Current.Text.IsEmpty()){
   const float BoxW=FMath::Min(900.f,W*.8f),X=(W-BoxW)*.5f,Y=H*(IsCinematic()?.74f:.70f);
@@ -817,6 +878,7 @@ void ARuptureCareer::DrawCareerHUD(AHUD* HUD,UCanvas* Canvas){
   return;
  }
  if(Phase!=EPhase::Idle)return;
+ DrawPolice(HUD,Canvas);
 
  // Free roam: progress line and nearest event.
  HUD->DrawText(FString::Printf(TEXT("Réputation %d   -   %s"),Save->Reputation,*Money(Save->Money)),Dim,30,66,Small,1.15f);
@@ -1002,6 +1064,21 @@ const TCHAR* Turntables[]={TEXT("Rotation lente"),TEXT("Rotation rapide"),TEXT("
 const TCHAR* DecorRows[]={TEXT("Sol"),TEXT("Murs"),TEXT("Néons"),TEXT("Éclairage"),TEXT("Plateau tournant")};
 const int32 DecorCounts[]={4,4,6,4,3};
 }
+// ---------------------------------------------------------------- paint and rims
+namespace {
+const FDecorOption Paints[]={{TEXT("D'origine"),FLinearColor::White},{TEXT("Noir"),FLinearColor(.01f,.01f,.012f)},{TEXT("Blanc"),FLinearColor(.85f,.86f,.87f)},
+ {TEXT("Gris Nardo"),FLinearColor(.33f,.34f,.34f)},{TEXT("Argent"),FLinearColor(.6f,.62f,.64f)},{TEXT("Rouge"),FLinearColor(.6f,.02f,.02f)},
+ {TEXT("Rouge corsa"),FLinearColor(.9f,.04f,.02f)},{TEXT("Bleu"),FLinearColor(.03f,.12f,.6f)},{TEXT("Bleu nuit"),FLinearColor(.01f,.02f,.1f)},
+ {TEXT("Jaune"),FLinearColor(.95f,.7f,.02f)},{TEXT("Orange"),FLinearColor(1,.28f,.02f)},{TEXT("Vert anglais"),FLinearColor(.01f,.1f,.04f)},
+ {TEXT("Vert lime"),FLinearColor(.35f,.8f,.05f)},{TEXT("Violet"),FLinearColor(.25f,.04f,.5f)},{TEXT("Rose"),FLinearColor(.9f,.25f,.5f)},{TEXT("Bronze"),FLinearColor(.42f,.24f,.09f)}};
+const TCHAR* Finishes[]={TEXT("Brillant"),TEXT("Métallisé"),TEXT("Mat")};
+const FDecorOption Rims[]={{TEXT("D'origine"),FLinearColor::White},{TEXT("Noir brillant"),FLinearColor(.012f,.012f,.014f)},{TEXT("Argent"),FLinearColor(.7f,.72f,.74f)},
+ {TEXT("Gunmetal"),FLinearColor(.12f,.13f,.14f)},{TEXT("Bronze"),FLinearColor(.4f,.24f,.09f)},{TEXT("Or"),FLinearColor(.8f,.58f,.15f)},{TEXT("Blanc"),FLinearColor(.9f,.9f,.9f)},
+ {TEXT("Couleur carrosserie"),FLinearColor::White}};
+const TCHAR* PaintRows[]={TEXT("Couleur"),TEXT("Finition"),TEXT("Jantes")};
+const int32 PaintCounts[]={UE_ARRAY_COUNT(Paints),UE_ARRAY_COUNT(Finishes),UE_ARRAY_COUNT(Rims)};
+const TCHAR* PaintKeys[]={TEXT(":paint"),TEXT(":finish"),TEXT(":rim")};
+}
 int32 ARuptureCareer::DecorValue(int32 Row)const{
  return Save&&Save->Decor.IsValidIndex(Row)?FMath::Clamp(Save->Decor[Row],0,DecorCounts[Row]-1):0;
 }
@@ -1065,6 +1142,8 @@ void ARuptureCareer::PlaceHome(){
 void ARuptureCareer::EnterGarage(int32 Index){
  if(!Pawn||!Garages.IsValidIndex(Index)||Phase!=EPhase::Idle)return;
  bBoardOpen=false;ActiveGarage=Index;GarageTab=0;GarageRow=0;GarageDepth=0;
+ if(Pawn->HasFlatTyres()){Pawn->SetFlatTyres(false);SetNotice(TEXT("Pneus changés"));}
+ ClearPolice();
  // Showroom built high above the garage: same streamed sector, isolated from the street.
  ShowroomCenter=Garages[Index].Road+FVector(0,0,30000);
  BuildShowroom();
@@ -1100,7 +1179,7 @@ void ARuptureCareer::OnUIKey(int32 Key){
   return;
  }
  if(Phase!=EPhase::Garage||PhaseClock<.3f)return;
- const int32 Tabs=5;
+ const int32 Tabs=6;
  if(GarageDepth==1){
   const int32 N=UpgradeGroups.IsValidIndex(GarageRow)?UpgradeGroups[GarageRow].Levels.Num():1;
   if(Key==0)GarageLevel=(GarageLevel+N-1)%N;
@@ -1109,7 +1188,7 @@ void ARuptureCareer::OnUIKey(int32 Key){
   else if(Key==5||Key==2)GarageDepth=0;
   return;
  }
- const int32 Rows=GarageTab==0?UpgradeGroups.Num():GarageTab==3?5:GarageTab==4?1:GarageCars.Num();
+ const int32 Rows=GarageTab==0?UpgradeGroups.Num():GarageTab==3?5:GarageTab==4?3:GarageTab==5?1:GarageCars.Num();
  if(Key==2||Key==3){GarageTab=(GarageTab+(Key==3?1:Tabs-1))%Tabs;GarageRow=0;RefreshGarageCars();}
  else if(Key==0&&Rows>0)GarageRow=(GarageRow+Rows-1)%Rows;
  else if(Key==1&&Rows>0)GarageRow=(GarageRow+1)%Rows;
@@ -1153,6 +1232,12 @@ void ARuptureCareer::GarageConfirm(){
   while(Save->Decor.Num()<5)Save->Decor.Add(0);
   Save->Decor[GarageRow]=(DecorValue(GarageRow)+1)%DecorCounts[GarageRow];
   BuildShowroom();WriteSave();return;}
+ case 4:{
+  // Paint: Enter cycles colour, finish or rims of the car on the turntable (free, like Forza).
+  if(!Save->OwnedCars.Contains(Car)){SetNotice(TEXT("Voiture d'essai : achète-la pour la peindre"));return;}
+  const FString Key=Car+PaintKeys[GarageRow];const int32* V=Save->Upgrades.Find(Key);
+  Save->Upgrades.Add(Key,((V?*V:0)+1)%PaintCounts[GarageRow]);
+  ApplyCarPaint();WriteSave();return;}
  default:ExitGarage();return;
  }
 }
@@ -1173,10 +1258,10 @@ void ARuptureCareer::DrawGarage(AHUD* HUD,UCanvas* Canvas){
  // Top bar: garage name, tabs, money.
  HUD->DrawRect(FLinearColor(0,0,0,.72f),0,0,W,96);
  HUD->DrawText(Garages.IsValidIndex(ActiveGarage)?Garages[ActiveGarage].Name.ToUpper():TEXT("GARAGE"),Accent,W*.04f,14,Big,1.2f);
- const TCHAR* TabNames[]={TEXT("AMÉLIORATIONS"),TEXT("MES VOITURES"),TEXT("CONCESSION"),TEXT("DÉCOR"),TEXT("QUITTER")};
- for(int32 T=0;T<5;++T){
-  const float X=W*.04f+T*W*.135f;const bool bSel=T==GarageTab;
-  if(bSel)HUD->DrawRect(Accent,X,84,W*.12f,4);
+ const TCHAR* TabNames[]={TEXT("AMÉLIORATIONS"),TEXT("MES VOITURES"),TEXT("CONCESSION"),TEXT("DÉCOR"),TEXT("PEINTURE"),TEXT("QUITTER")};
+ for(int32 T=0;T<6;++T){
+  const float X=W*.04f+T*W*.115f;const bool bSel=T==GarageTab;
+  if(bSel)HUD->DrawRect(Accent,X,84,W*.1f,4);
   HUD->DrawText(TabNames[T],bSel?White:Dim,X,56,Small,1.2f);
  }
  HUD->DrawText(Money(Save->Money),White,W-260,22,Big,1.2f);
@@ -1227,6 +1312,18 @@ void ARuptureCareer::DrawGarage(AHUD* HUD,UCanvas* Canvas){
    HUD->DrawText(FString::Printf(TEXT("%s   (%d/%d)"),Value,V+1,DecorCounts[R]),Accent,LX,Y+24,Small,1.05f);
   }
   HUD->DrawText(TEXT("Entrée : changer"),Dim,LX,LY+5*58.f+30,Small,1.05f);
+ }else if(GarageTab==4){
+  HUD->DrawRect(Panel,LX-12,LY-12,LW+24,40+3*58.f);
+  for(int32 R=0;R<3;++R){
+   const bool bSel=R==GarageRow;const float Y=LY+R*58.f;
+   const int32* V=Save->Upgrades.Find(Car+PaintKeys[R]);const int32 Value=V?FMath::Clamp(*V,0,PaintCounts[R]-1):0;
+   if(bSel)HUD->DrawRect(FLinearColor(1,.48f,.08f,.22f),LX-12,Y-6,LW+24,54);
+   HUD->DrawText(FString(PaintRows[R]).ToUpper(),bSel?White:Dim,LX,Y,Small,1.25f);
+   const TCHAR* Name=R==0?Paints[Value].Name:R==1?Finishes[Value]:Rims[Value].Name;
+   if(R!=1&&Value>0){const FLinearColor Swatch=R==0?Paints[Value].Color:Rims[Value].Color;HUD->DrawRect(Swatch,LX+LW-40,Y+4,30,30);}
+   HUD->DrawText(FString::Printf(TEXT("%s   (%d/%d)"),Name,Value+1,PaintCounts[R]),Accent,LX,Y+24,Small,1.05f);
+  }
+  HUD->DrawText(bOwned?TEXT("Entrée : changer  -  gratuit"):TEXT("Voiture d'essai : achète-la pour la peindre"),bOwned?Dim:Bad,LX,LY+3*58.f+30,Small,1.05f);
  }else{
   HUD->DrawRect(Panel,LX-12,LY-12,LW+24,70);
   HUD->DrawText(TEXT("Reprendre la route"),White,LX,LY+6,Big,1.f);
@@ -1270,4 +1367,68 @@ void ARuptureCareer::DrawGarage(AHUD* HUD,UCanvas* Canvas){
  if(NoticeClock>0&&!Notice.IsEmpty()){float TW=0,TH=0;HUD->GetTextSize(Notice,TW,TH,Small,1.3f);HUD->DrawRect(FLinearColor(0,0,0,.75f),(W-TW)*.5f-16,H-150,TW+32,44);HUD->DrawText(Notice,Accent,(W-TW)*.5f,H-140,Small,1.3f);}
  HUD->DrawRect(FLinearColor(0,0,0,.72f),0,H-60,W,60);
  HUD->DrawText(TEXT("Q/D ou ←/→ : onglets     Z/S ou ↑/↓ : choisir     Entrée / E : valider     Retour arrière : retour / sortir"),Dim,W*.04f,H-40,Small,1.1f);
+}
+
+// ---------------------------------------------------------------- race traffic
+int32 ARuptureCareer::CivilianModel(int32 Seed)const{
+ TArray<int32> Pool;
+ if(Traffic&&Pawn)for(int32 I=0;I<Traffic->CarNames.Num();++I)if(!Pawn->GetCarCatalog().Contains(Traffic->CarNames[I]))Pool.Add(I);
+ return Pool.Num()>0?Pool[FMath::Abs(Seed)%Pool.Num()]:0;
+}
+void ARuptureCareer::SpawnCivilians(){
+ const FEvent& E=Events[ActiveEvent];
+ const int32 N=FMath::Clamp(int32(E.Length/45000.f)+4,4,12);
+ FActorSpawnParameters SP;SP.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+ for(int32 I=0;I<N;++I){
+  FCivilian C;C.bOncoming=I%2==1;
+  C.S=FMath::Clamp(FMath::Lerp(25000.f,E.Length-5000.f,(I+.5f)/N)+FMath::FRandRange(-6000.f,6000.f),15000.f,FMath::Max(15000.f,E.Length-3000.f));
+  C.Cruise=FMath::FRandRange(45.f,75.f)/.036f;C.Speed=C.Cruise;C.Lateral=C.bOncoming?-230.f:230.f;
+  FVector T;FVector P=PathAt(E,C.S,&T)+FVector::CrossProduct(FVector::UpVector,T).GetSafeNormal()*C.Lateral;GroundAt(P,Pawn);C.Z=P.Z;
+  ARuptureRivalCar* Car=GetWorld()->SpawnActor<ARuptureRivalCar>(ARuptureRivalCar::StaticClass(),P+FVector(0,0,60),FRotator(0,T.Rotation().Yaw+(C.bOncoming?180.f:0.f),0),SP);
+  if(!Car)continue;
+  Car->SetModel(Traffic->GetModel(CivilianModel(I*7+ActiveEvent)),Traffic->ModelYawOffset);
+  C.Actor=Car;Spawned.Add(Car);Civilians.Add(C);
+ }
+}
+void ARuptureCareer::TickCivilians(float Dt,const FEvent& E){
+ const FVector PP=Pawn->GetActorLocation();
+ for(FCivilian& C:Civilians){
+  ARuptureRivalCar* Car=C.Actor.Get();if(!Car)continue;
+  const float Dir=C.bOncoming?-1.f:1.f;
+  if(C.Stunned>0){C.Stunned-=Dt;C.Speed=FMath::Max(0.f,C.Speed-Dt*900.f);}
+  else{
+   float Want=C.Cruise;
+   // Drivers brake for whatever is in front of them in their lane.
+   auto Blocked=[&](float OtherS,float OtherLateral){const float Gap=(OtherS-C.S)*Dir;return Gap>0&&Gap<1800.f&&FMath::Abs(OtherLateral-C.Lateral)<240.f?Gap:-1.f;};
+   float Gap=Blocked(PlayerS,PlayerLateral);
+   for(const FOpponent& O:Opponents){const float G=Blocked(O.S,O.Lateral);if(G>0)Gap=Gap>0?FMath::Min(Gap,G):G;}
+   if(Gap>0)Want=FMath::Min(Want,FMath::Max(0.f,(Gap-500.f)/1300.f)*C.Cruise);
+   C.Speed=FMath::FInterpConstantTo(C.Speed,Want,Dt,Want<C.Speed?800.f:250.f);
+  }
+  C.S+=Dir*C.Speed*Dt;
+  // Recycle cars left behind: they reappear 500-900 m ahead of the player.
+  if((C.bOncoming?C.S<PlayerS-6000.f:C.S<PlayerS-25000.f)||C.S<500.f||C.S>E.Length-500.f){
+   const float Ahead=PlayerS+FMath::FRandRange(50000.f,90000.f);
+   if(Ahead<E.Length-3000.f){C.S=Ahead;C.Stunned=0;C.Speed=C.Cruise;}
+   else{Car->SetActorHiddenInGame(true);Car->SetActorEnableCollision(false);continue;}
+  }
+  FVector T;FVector P=PathAt(E,C.S,&T)+FVector::CrossProduct(FVector::UpVector,T).GetSafeNormal()*C.Lateral;
+  if(FVector::DistSquared2D(P,PP)<FMath::Square(150000.f)){
+   FVector G=P;if(GroundAt(G,Car))C.Z=FMath::FInterpTo(C.Z,float(G.Z),Dt,10.f);
+  }else C.Z=float(P.Z);
+  P.Z=C.Z+60.f;
+  // Hit by the player: the car stops for a few seconds.
+  if(FVector::Dist(P,PP)<380.f&&Pawn->SpeedKmh()>25.f&&C.Stunned<=0)C.Stunned=4.f;
+  Car->SetActorLocationAndRotation(P,FRotator(0,T.Rotation().Yaw+(C.bOncoming?180.f:0.f),0));
+ }
+}
+
+void ARuptureCareer::ApplyCarPaint(){
+ if(!Pawn||!Save)return;
+ LastPaintedCar=Pawn->GetCarIndex();
+ const FString Car=CurrentCarName();
+ auto Get=[&](int32 Row){const int32* V=Save->Upgrades.Find(Car+PaintKeys[Row]);return V?FMath::Clamp(*V,0,PaintCounts[Row]-1):0;};
+ const int32 Paint=Get(0),Finish=Get(1),Rim=Get(2);
+ const FLinearColor Body=Paints[Paint].Color;
+ Pawn->SetPaint(Paint>0,Body,Finish,Rim>0,Rim==7?(Paint>0?Body:FLinearColor(.5f,.5f,.5f)):Rims[Rim].Color);
 }

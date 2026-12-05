@@ -44,7 +44,7 @@ for (const c of cars) {
   if (c.red > c.powerRpm + 50) curve.push([c.red, Math.round(powerTorque * .93)]);
   const frontDrive = c.frontDrive ?? 0;
   out[stem] = {
-    name: c.name, brand: c.brand, year: c.year, engine: c.engine, hp: c.hp, torque: c.torque, mass: c.mass,
+    name: c.name, brand: c.brand, year: c.year, engine: c.engine, cylinders: c.cyl || 4, turbo: turbo(c), hp: c.hp, torque: c.torque, mass: c.mass,
     top: c.top, limited: !!c.limited, redline: c.red, ratios, final: c.final, tyreRadius: c.radius || .329,
     frontDrive, drive: frontDrive > .9 ? 'Traction' : frontDrive > 0 ? 'Intégrale' : 'Propulsion',
     gearbox: c.box || 'manual6', grip: c.grip || 1, frontWeight: c.frontWeight || .5, dragArea: c.dragArea || .72,

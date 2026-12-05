@@ -2,6 +2,10 @@
 #include "RuptureRegion.h"
 #include "RuptureChaosTrial.h"
 #include "RuptureCareer.h"
+#include "RuptureAudio.h"
+#include "Components/AudioComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/Texture.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PoseableMeshComponent.h"
@@ -89,6 +93,8 @@ ARuptureDrivePawn::ARuptureDrivePawn(){
  static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
  static ConstructorHelpers::FObjectFinder<UMaterialInterface> ShapeMaterial(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
  if(Cylinder.Succeeded())BeaconMesh=Cylinder.Object;
+ static ConstructorHelpers::FObjectFinder<UTexture> White(TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+ if(White.Succeeded())WhiteTexture=White.Object;
  if(ShapeMaterial.Succeeded())BeaconMaterial=ShapeMaterial.Object;
  Arm=CreateDefaultSubobject<USpringArmComponent>(TEXT("Orbit"));Arm->SetupAttachment(Chassis);Arm->SetUsingAbsoluteRotation(true);
  Arm->TargetArmLength=620;Arm->TargetOffset=FVector(0,0,90);Arm->bDoCollisionTest=true;Arm->bEnableCameraLag=true;Arm->CameraLagSpeed=12;Arm->bEnableCameraRotationLag=true;Arm->CameraRotationLagSpeed=10;
@@ -112,6 +118,7 @@ void ARuptureDrivePawn::BeginPlay(){
  // Blacklist career; kept out of the automated driving test.
  if(!bSmokeTest){
   LoadCarCatalog();RefreshSpec();
+  {URuptureSynth* Synth=nullptr;EngineAudio=RuptureMakeSynthSound(this,URuptureSynth::Engine,false,Synth);EngineSynth=Synth;}
   FActorSpawnParameters P;P.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
   Career=GetWorld()->SpawnActor<ARuptureCareer>(ARuptureCareer::StaticClass(),FTransform::Identity,P);
  }
@@ -168,11 +175,12 @@ void ARuptureDrivePawn::ApplyModel(){
   bHasWheelRig=ValidWheels==4;
   if(!bHasWheelRig)UE_LOG(LogTemp,Warning,TEXT("Rupture: invalid wheel rig for %s (%d valid wheels)"),*VehicleName(),ValidWheels);
  }
+ Visual->EmptyOverrideMaterials();AnimatedVisual->EmptyOverrideMaterials();
  AnimatedVisual->SetSkinnedAssetAndUpdate(bHasWheelRig?Mesh:nullptr);
  AnimatedVisual->SetHiddenInGame(!bHasWheelRig);
  Visual->SetHiddenInGame(bHasWheelRig);
  if(!bHasWheelRig)FitCar(Visual,Traffic->GetModel(CarIndex),-73,Traffic->ModelYawOffset);
- if(!bSmokeTest)RefreshSpec();
+ if(!bSmokeTest){RefreshSpec();ApplyPaint();}
 }
 void ARuptureDrivePawn::NextCar(){if(Career&&Career->IsBusy())return;if(!bMenuOpen&&bDriveReady&&Traffic&&Traffic->CarModels.Num()>0&&SpeedKmh()<5){CarIndex=(CarIndex+1)%Traffic->CarModels.Num();ApplyModel();}}
 void ARuptureDrivePawn::Reset(){
@@ -455,6 +463,12 @@ void ARuptureDrivePawn::SmokeWheelInputs(double Elapsed){
 }
 void ARuptureDrivePawn::Tick(float Dt){
  Super::Tick(Dt);if(Dt<=0)return;
+ if(EngineSynth){
+  // Engine note follows the gearbox model; quiet idle in the garage, silent while loading.
+  EngineSynth->Rpm=bShowroom?FMath::Max(850.f,EngineRpm):EngineRpm;EngineSynth->Load=bShowroom?0.f:Throttle;
+  EngineSynth->Cylinders=float(Spec.Cylinders);EngineSynth->Turbo=Spec.bTurbo?1.f:0.f;
+  EngineSynth->Volume=(!bDriveReady&&!bShowroom)?0.f:bShowroom?.18f:.42f;
+ }
  if(bShowroom)return;
  if(!bDriveReady){CheckStartup(Dt);SmokeTick();return;}
  if(!Chassis->IsSimulatingPhysics())return;
@@ -619,7 +633,7 @@ int32 ARuptureDrivePawn::ApplySuspension(float Dt,bool bAllowDrive){
   Fx-=Spring*.015*FMath::Clamp(Long/90.,-1.,1.);
   if(Braking||(!Front&&bHand)){const double BrakeLimit=Braking?Reverse*Spring*.98*Spec.Brake:Spring*.9;Fx-=FMath::Clamp(Long*750.*Spec.Brake,-BrakeLimit,BrakeLimit);}
   const double Aero=1.+Spec.Downforce*FMath::Min(1.,FMath::Square(Speed/250.));
-  const double Grip=Spring*((!Front&&bHand)?.32:.98)*Spec.Grip*Aero;const double Fy=FMath::Clamp(-Lat*(bHand&&!Front?210.:1000.),-Grip,Grip);
+  const double Grip=Spring*((!Front&&bHand)?.32:.98)*Spec.Grip*Aero*(bFlatTyres?.55:1.);const double Fy=FMath::Clamp(-Lat*(bHand&&!Front?210.:1000.),-Grip,Grip);
   FVector Force=WheelF*Fx+WheelR*Fy;Force=Force.GetClampedToMaxSize(Grip);
   Chassis->AddForceAtLocation(Force,Hit.ImpactPoint);
  }
@@ -777,7 +791,7 @@ void ARuptureDrivePawn::LoadCarCatalog(){
   O->TryGetNumberField(TEXT("hp"),C.Hp);O->TryGetNumberField(TEXT("torque"),C.TorquePeak);O->TryGetNumberField(TEXT("mass"),C.MassKg);
   O->TryGetNumberField(TEXT("top"),C.TopKmh);O->TryGetBoolField(TEXT("limited"),C.bLimited);O->TryGetNumberField(TEXT("redline"),C.Redline);
   O->TryGetNumberField(TEXT("final"),C.Final);O->TryGetNumberField(TEXT("tyreRadius"),C.TyreRadiusM);O->TryGetNumberField(TEXT("frontDrive"),C.FrontShare);
-  O->TryGetNumberField(TEXT("grip"),C.Grip);O->TryGetNumberField(TEXT("dragArea"),C.CdA);O->TryGetNumberField(TEXT("downforce"),C.Downforce);O->TryGetNumberField(TEXT("frontWeight"),C.FrontWeight);
+  O->TryGetNumberField(TEXT("grip"),C.Grip);O->TryGetNumberField(TEXT("dragArea"),C.CdA);O->TryGetNumberField(TEXT("downforce"),C.Downforce);O->TryGetNumberField(TEXT("frontWeight"),C.FrontWeight);O->TryGetNumberField(TEXT("cylinders"),C.Cylinders);O->TryGetBoolField(TEXT("turbo"),C.bTurbo);
   const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;
   if(O->TryGetArrayField(TEXT("ratios"),Rows)&&Rows&&Rows->Num()>0){C.Ratios.Reset();for(const auto& V:*Rows)C.Ratios.Add(V->AsNumber());}
   if(O->TryGetArrayField(TEXT("torqueCurve"),Rows)&&Rows&&Rows->Num()>1){
@@ -823,6 +837,64 @@ void ARuptureDrivePawn::ExitShowroom(const FVector& Road,float Yaw){
   SpawnAnchor=GetActorLocation();bDriveReady=false;LoadingSeconds=GroundStableSeconds=0;
  }
 }
+namespace {
+bool NameHas(const FString& Name,std::initializer_list<const TCHAR*> Words){
+ for(const TCHAR* W:Words)if(Name.Contains(W,ESearchCase::IgnoreCase))return true;
+ return false;
+}
+void Recolor(UMaterialInstanceDynamic* M,UTexture* White,const FLinearColor& Color,double Metallic,double Roughness){
+ TArray<FMaterialParameterInfo> Infos;TArray<FGuid> Ids;
+ M->GetAllVectorParameterInfo(Infos,Ids);
+ for(const FMaterialParameterInfo& P:Infos){
+  const FString N=P.Name.ToString();
+  if(NameHas(N,{TEXT("basecolor"),TEXT("base color"),TEXT("albedo"),TEXT("diffuse"),TEXT("tint")})||N.Equals(TEXT("Color"),ESearchCase::IgnoreCase))
+   M->SetVectorParameterValue(P.Name,Color);
+ }
+ Infos.Reset();Ids.Reset();M->GetAllTextureParameterInfo(Infos,Ids);
+ for(const FMaterialParameterInfo& P:Infos){
+  const FString N=P.Name.ToString();
+  if(White&&NameHas(N,{TEXT("basecolor"),TEXT("base color"),TEXT("albedo"),TEXT("diffuse")}))M->SetTextureParameterValue(P.Name,White);
+ }
+ Infos.Reset();Ids.Reset();M->GetAllScalarParameterInfo(Infos,Ids);
+ for(const FMaterialParameterInfo& P:Infos){
+  const FString N=P.Name.ToString();
+  if(NameHas(N,{TEXT("metallic"),TEXT("metalness")}))M->SetScalarParameterValue(P.Name,float(Metallic));
+  else if(NameHas(N,{TEXT("roughness")}))M->SetScalarParameterValue(P.Name,float(Roughness));
+ }
+}
+}
+void RupturePaintMesh(UMeshComponent* Mesh,UTexture* White,const FLinearColor* Body,int32 Finish,const FLinearColor* Rim){
+ if(!Mesh)return;
+ const TArray<FName> Slots=Mesh->GetMaterialSlotNames();
+ for(int32 I=0;I<Mesh->GetNumMaterials();++I){
+  UMaterialInterface* Base=Mesh->GetMaterial(I);if(!Base)continue;
+  const FString Name=(Slots.IsValidIndex(I)?Slots[I].ToString():FString())+TEXT(" ")+Base->GetName();
+  const bool bBody=NameHas(Name,{TEXT("bodywork"),TEXT("paint"),TEXT("carross"),TEXT("body")})&&!NameHas(Name,{TEXT("under"),TEXT("glass")});
+  const bool bRimSlot=NameHas(Name,{TEXT("alloy"),TEXT("rim"),TEXT("wheel"),TEXT("jante")});
+  if(bBody&&Body){
+   UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Base,Mesh);
+   Recolor(M,White,*Body,Finish==1?.75:Finish==2?0.:.2,Finish==1?.28:Finish==2?.72:.18);
+   Mesh->SetMaterial(I,M);
+  }else if(bRimSlot&&Rim){
+   UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Base,Mesh);
+   Recolor(M,White,*Rim,.85,.22);
+   Mesh->SetMaterial(I,M);
+  }
+ }
+}
+UTexture* ARuptureDrivePawn::GetWhiteTexture()const{return WhiteTexture;}
+void ARuptureDrivePawn::SetPaint(bool bNewPaint,const FLinearColor& Body,int32 Finish,bool bNewRim,const FLinearColor& Rim){
+ bPaint=bNewPaint;PaintColor=Body;PaintFinish=Finish;bRimPaint=bNewRim;RimColor=Rim;
+ Visual->EmptyOverrideMaterials();AnimatedVisual->EmptyOverrideMaterials();
+ ApplyPaint();
+}
+void ARuptureDrivePawn::ApplyPaint(){
+ const FLinearColor* Body=bPaint?&PaintColor:nullptr;const FLinearColor* Rim=bRimPaint?&RimColor:nullptr;
+ if(!Body&&!Rim)return;
+ RupturePaintMesh(Visual,WhiteTexture,Body,PaintFinish,Rim);
+ RupturePaintMesh(AnimatedVisual,WhiteTexture,Body,PaintFinish,Rim);
+}
+void ARuptureDrivePawn::SetFlatTyres(bool bFlat){bFlatTyres=bFlat;}
 ARuptureGameMode::ARuptureGameMode(){DefaultPawnClass=ARuptureDrivePawn::StaticClass();HUDClass=ARuptureHUD::StaticClass();}
 void ARuptureHUD::DrawHUD(){
  Super::DrawHUD();if(!Canvas||!GEngine)return;
