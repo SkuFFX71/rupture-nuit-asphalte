@@ -63,18 +63,6 @@ public:
  UPROPERTY(SaveGame) float Yaw=0;
  UPROPERTY(SaveGame) int32 CarIndex=0;
  UPROPERTY(SaveGame) int32 DestinationIndex=0;
- bool bMenuOpen=false,bRestoreChecked=false;
- float SaveClock=0;
- FString MenuStatus;
- void ToggleMenu();
- void QualityLow();
- void QualityMedium();
- void QualityHigh();
- void ApplyQuality(int32 Level);
- void CycleQuality();
- void SaveProgress();
- void RestoreProgress();
- void QuitGame();
 };
 
 UCLASS()
@@ -107,6 +95,20 @@ private:
  UPROPERTY() TObjectPtr<ARuptureTraffic> Traffic;
  UPROPERTY() TObjectPtr<ARuptureRegion> Region;
  bool bDriveReady=false,bLoadingError=false,bStreamGuard=false;
+ bool bMenuOpen=false,bRestoreChecked=false;
+ float SaveClock=0;
+ FString MenuStatus;
+ void ToggleMenu();
+ void QualityLow();
+ void QualityMedium();
+ void QualityHigh();
+ void ApplyQuality(int32 Level);
+ void CycleQuality();
+ void SaveProgress();
+ void RestoreProgress();
+ void QuitGame();
+ void VehicleOrSave();
+ void ResetOrQuit();
  bool bSmokeTest=false,bSmokeFinished=false;
  double SmokeStart=0,SmokeDriveStart=0;
  FVector SmokeOrigin=FVector::ZeroVector;
