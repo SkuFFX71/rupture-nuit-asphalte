@@ -35,6 +35,12 @@ public:
  UPROPERTY(SaveGame) TArray<FString> OwnedCars;
  // Garage: "car:group" -> installed level, "car:group:max" -> best level bought.
  UPROPERTY(SaveGame) TMap<FString,int32> Upgrades;
+ // The player's hideout (own garage), placed anywhere on the map.
+ UPROPERTY(SaveGame) bool bHasHome=false;
+ UPROPERTY(SaveGame) FVector Home=FVector::ZeroVector;
+ UPROPERTY(SaveGame) float HomeYaw=0;
+ // Garage interior: floor, walls, neon, lighting, turntable.
+ UPROPERTY(SaveGame) TArray<int32> Decor;
 };
 
 // A racing opponent: kinematic car following the race line, solid for the player.
@@ -94,7 +100,8 @@ private:
  struct FRival {int32 Rank=0;FString Name,Car,Duel,Bio;int32 Wins=0,Reputation=0;float Skill=1;TMap<FString,TArray<FString>> Lines;};
  struct FRacer {FString Name,Car;float Skill=.85f;};
  struct FEvent {
-  FString Id,Name,City,Kind;int32 Purse=0,Rival=0;float Pace=60,Length=0;
+  FString Id,Name,City,Kind,Mode=TEXT("sprint");int32 Purse=0,Rival=0,Tier=0;float Pace=60,Length=0,BaseTime=0;
+  TArray<float> Radars;   // speed cameras, cm along the route
   TArray<FVector> Points; // world, cm
   TArray<float> Dist;     // cumulative cm
   TArray<float> Profile;  // reachable speed at skill 1, cm/s
@@ -104,6 +111,7 @@ private:
   FString Name,Car;int32 Rank=0;float Skill=.85f;
   float S=0,Speed=0,Lateral=0,TargetLateral=0,Z=0;
   float FinishTime=-1;bool bAheadOfPlayer=true;
+  TArray<float> RadarKmh;
  };
  struct FShot {FVector Center=FVector::ZeroVector;TWeakObjectPtr<AActor> Follow;float Yaw0=0,Yaw1=0,Radius=900,Height=250,Duration=3,Fov=55;};
 
@@ -154,6 +162,7 @@ private:
  float RaceClock=0,PhaseClock=0,PlayerS=0,PlayerLateral=0,PlayerFinish=-1,OffTrackClock=0,TalkCooldown=0,BumpCooldown=0;
  int32 PlayerSegment=0,Checkpoint=0,FinalPosition=0,LastCount=4;
  TArray<float> Checkpoints;
+ TArray<float> PlayerRadarKmh;float TargetTime=0;
  TArray<int32> Selectable;int32 Selected=0;
  FString ResultTitle;TArray<FString> ResultRows;
  bool bPendingNoticed=false,bPendingEnding=false;int32 PendingPinkSlip=-1;
@@ -204,6 +213,9 @@ private:
  void SpawnGarageBeacons();
  int32 NearestGarage(float& OutMetres) const;
  void EnterGarage(int32 Index);
+ void BuildShowroom();
+ void PlaceHome();
+ int32 DecorValue(int32 Row) const;
  void ExitGarage();
  void TickGarage(float Dt);
  void GarageConfirm();

@@ -161,6 +161,9 @@ bool ARuptureCareer::ParseData(const FString& Json){
   FEvent E;E.Id=O->GetStringField(TEXT("id"));E.Name=O->GetStringField(TEXT("name"));E.City=O->GetStringField(TEXT("city"));
   E.Kind=O->GetStringField(TEXT("kind"));E.Purse=O->GetIntegerField(TEXT("purse"));E.Pace=O->GetNumberField(TEXT("pace"));
   O->TryGetNumberField(TEXT("rival"),E.Rival);
+  O->TryGetStringField(TEXT("mode"),E.Mode);O->TryGetNumberField(TEXT("tier"),E.Tier);
+  const TArray<TSharedPtr<FJsonValue>>* RadarRows=nullptr;
+  if(O->TryGetArrayField(TEXT("radars"),RadarRows)&&RadarRows)for(const auto& R:*RadarRows)E.Radars.Add(float(R->AsNumber()*100.));
   const TArray<TSharedPtr<FJsonValue>>* Pts=nullptr;if(!O->TryGetArrayField(TEXT("points"),Pts)||!Pts||Pts->Num()<2)continue;
   for(const auto& P:*Pts){
    const TArray<TSharedPtr<FJsonValue>>* C=nullptr;if(!P->TryGetArray(C)||!C||C->Num()<3)continue;
@@ -187,6 +190,8 @@ bool ARuptureCareer::ParseData(const FString& Json){
    const float Ds=E.Dist[I+1]-E.Dist[I];
    E.Profile[I]=FMath::Min(E.Profile[I],FMath::Sqrt(FMath::Square(E.Profile[I+1])+2*RivalBrake*Ds));
   }
+  // Time along the profile at skill 1 (chrono targets).
+  for(int32 I=0;I+1<N;++I)E.BaseTime+=(E.Dist[I+1]-E.Dist[I])/FMath::Max(300.f,.5f*(E.Profile[I]+E.Profile[I+1]));
   Events.Add(MoveTemp(E));
  }
  if(Events.IsEmpty()){DataError=TEXT("Aucune épreuve dans la région");return false;}
@@ -227,7 +232,8 @@ bool ARuptureCareer::IsEventAvailable(int32 I)const{
   const int32 R=NextRivalIndex();
   return R!=INDEX_NONE&&Rivals[R].Rank==E.Rival&&RivalUnlocked(R);
  }
- return true;
+ // Street races open tier by tier: each Blacklist rival beaten unlocks four new races.
+ return E.Tier<=Save->RivalsBeaten;
 }
 void ARuptureCareer::RefreshSelectable(){
  Selectable.Reset();
@@ -237,6 +243,8 @@ void ARuptureCareer::RefreshSelectable(){
  }
  // Garages after the races (index 1000+).
  for(int32 I=0;I<Garages.Num();++I)Selectable.Add(1000+I);
+ // Move the hideout here (when parked).
+ if(Pawn&&Pawn->SpeedKmh()<5.f&&Garages.Num()>0)Selectable.Add(2000);
  Selected=FMath::Clamp(Selected,0,FMath::Max(0,Selectable.Num()-1));
 }
 ARuptureBeacon* ARuptureCareer::MakeBeacon(const FVector& Where,const FLinearColor& Color,float HeightMetres,float RadiusMetres){
@@ -276,10 +284,13 @@ FString ARuptureCareer::CarLabel(const FString& Stem)const{
  return Stem;
 }
 FString ARuptureCareer::EventLabel(int32 I)const{
+ if(I==2000)return TEXT("Installer ma planque ici");
+ if(I==1000)return TEXT("Ma planque - am\u00e9liorations, d\u00e9cor");
  if(I>=1000&&Garages.IsValidIndex(I-1000))return Garages[I-1000].Name+TEXT(" - am\u00e9liorations, concession");
  if(!Events.IsValidIndex(I))return FString();
  const FEvent& E=Events[I];
- return FString::Printf(TEXT("%s - %s (%.1f km)"),*E.Name,*E.City,E.Length/100000.f);
+ const TCHAR* Mode=E.Kind==TEXT("duel")?TEXT("DUEL"):E.Mode==TEXT("chrono")?TEXT("CHRONO"):E.Mode==TEXT("radar")?TEXT("RADARS"):TEXT("SPRINT");
+ return FString::Printf(TEXT("[%s] %s - %s (%.1f km)"),Mode,*E.Name,*E.City,E.Length/100000.f);
 }
 void ARuptureCareer::ApplyAllowedCars(){
  // Every car can be driven freely; career races need a car you own.
@@ -304,7 +315,7 @@ void ARuptureCareer::OnEventKey(){
  switch(Phase){
  case EPhase::Idle:{
   if(bBoardOpen){
-   if(Selectable.IsValidIndex(Selected)){const int32 V=Selectable[Selected];if(V>=1000)EnterGarage(V-1000);else StartEvent(V);}
+   if(Selectable.IsValidIndex(Selected)){const int32 V=Selectable[Selected];if(V==2000)PlaceHome();else if(V>=1000)EnterGarage(V-1000);else StartEvent(V);}
    return;
   }
   float GarageMetres=0;const int32 Garage=NearestGarage(GarageMetres);
@@ -428,7 +439,8 @@ void ARuptureCareer::BeginIntro(){
  const float FwdYaw=T.Rotation().Yaw;
  // Grid: the player starts at 10 m on the left lane.
  struct FSlot{float S,Lateral;};
- TArray<FSlot> Slots=bDuel?TArray<FSlot>{{1000,180}}:TArray<FSlot>{{1800,180},{1800,-180},{1000,180}};
+ const bool bChrono=E.Mode==TEXT("chrono");
+ TArray<FSlot> Slots=bDuel?TArray<FSlot>{{1000,180}}:bChrono?TArray<FSlot>():TArray<FSlot>{{1800,180},{1800,-180},{1000,180}};
  Opponents.Reset();
  const int32 Beaten=Save?Save->RivalsBeaten:0;
  for(int32 I=0;I<Slots.Num();++I){
@@ -449,7 +461,9 @@ void ARuptureCareer::BeginIntro(){
   Car->SetModel(Traffic->GetModel(Model),Traffic->ModelYawOffset);
   O.Actor=Car;Spawned.Add(Car);Opponents.Add(O);
  }
- Checkpoints.Reset();
+ Checkpoints.Reset();PlayerRadarKmh.Reset();
+ TargetTime=bChrono?E.BaseTime/(.86f+.022f*E.Tier):0.f;
+ for(float R:E.Radars)if(ARuptureBeacon* B=MakeBeacon(PathAt(E,R),FLinearColor(1,.85f,.05f),30,.7f))Spawned.Add(B);
  for(float S=CheckpointSpacing;S<E.Length-5000.f;S+=CheckpointSpacing)Checkpoints.Add(S);
  Checkpoints.Add(E.Length);
  Checkpoint=0;PlayerS=1000;PlayerSegment=0;PlayerFinish=-1;RaceClock=0;OffTrackClock=0;TalkCooldown=4;BumpCooldown=0;
@@ -472,7 +486,9 @@ void ARuptureCareer::BeginIntro(){
   if(Opponents.Num()>0)SayRival(Opponents[0],TEXT("intro"));
  }else{
   CardTitle=E.Name.ToUpper();
-  CardSubtitle=FString::Printf(TEXT("%s  -  %.1f km  -  %d adversaires  -  %s"),*E.City,E.Length/100000.f,Opponents.Num(),*Money(E.Purse));
+  if(bChrono)CardSubtitle=FString::Printf(TEXT("Contre-la-montre  -  %.1f km  -  temps \u00e0 battre %s  -  %s"),E.Length/100000.f,*Clock(TargetTime),*Money(E.Purse));
+  else if(E.Mode==TEXT("radar"))CardSubtitle=FString::Printf(TEXT("Radars  -  passe le plus vite possible devant les 3 radars  -  %.1f km  -  %s"),E.Length/100000.f,*Money(E.Purse));
+  else CardSubtitle=FString::Printf(TEXT("Sprint  -  %s  -  %.1f km  -  %d adversaires  -  %s"),*E.City,E.Length/100000.f,Opponents.Num(),*Money(E.Purse));
   if(Opponents.Num()>0)SayRival(Opponents[FMath::RandRange(0,Opponents.Num()-1)],TEXT("start"));
  }
  Phase=EPhase::Intro;PhaseClock=0;
@@ -512,7 +528,8 @@ void ARuptureCareer::TickOpponent(FOpponent& O,const FEvent& E,float Dt){
   const float Top=FMath::Clamp(E.Pace*1.8f,140.f,250.f)/.036f;
   if(O.Speed<Target)O.Speed=FMath::Min(Target,O.Speed+Dt*720.f*O.Skill*FMath::Clamp(1.f-O.Speed/(Top*1.15f),.15f,1.f));
   else O.Speed=FMath::Max(Target,O.Speed-Dt*RivalBrake*1.1f);
-  O.S+=O.Speed*Dt;
+  const float Before=O.S;O.S+=O.Speed*Dt;
+  for(int32 K=O.RadarKmh.Num();K<E.Radars.Num()&&Before<E.Radars[K]&&O.S>=E.Radars[K];K=O.RadarKmh.Num())O.RadarKmh.Add(O.Speed*.036f);
   if(O.S>=E.Length){O.S=E.Length;O.FinishTime=RaceClock;}
   // Racing line: drift to the inside of the next corner.
   FVector T0,T1;PathAt(E,O.S,&T0);PathAt(E,O.S+4000.f,&T1);
@@ -546,6 +563,10 @@ void ARuptureCareer::TickRace(float Dt){
  if(Phase==EPhase::Racing){
   RaceClock+=Dt;TalkCooldown-=Dt;BumpCooldown-=Dt;
   if(!Pawn->IsLoading())UpdatePlayerProgress(E);
+  if(PlayerRadarKmh.Num()<E.Radars.Num()&&PlayerS>=E.Radars[PlayerRadarKmh.Num()]&&FMath::Abs(PlayerLateral)<3000.f){
+   PlayerRadarKmh.Add(Pawn->SpeedKmh());
+   SetNotice(FString::Printf(TEXT("Radar %d : %.0f km/h"),PlayerRadarKmh.Num(),PlayerRadarKmh.Last()),2.5f);
+  }
   // Checkpoints
   if(Checkpoints.IsValidIndex(Checkpoint)&&PlayerS>=Checkpoints[Checkpoint]-600.f&&FMath::Abs(PlayerLateral)<4000.f){
    ++Checkpoint;
@@ -580,13 +601,33 @@ void ARuptureCareer::FinishRace(){
  const FEvent& E=Events[ActiveEvent];
  for(FOpponent& O:Opponents)if(O.FinishTime<0)O.FinishTime=RaceClock+(E.Length-O.S)/FMath::Max(O.Speed,1500.f);
  FinalPosition=1;for(const FOpponent& O:Opponents)if(O.FinishTime<PlayerFinish)++FinalPosition;
+ auto Sum=[](const TArray<float>& V){float T=0;for(float X:V)T+=X;return T;};
+ if(E.Mode==TEXT("radar")){
+  // Radars: total speed at the cameras decides; missing cameras count at the current speed.
+  while(PlayerRadarKmh.Num()<E.Radars.Num())PlayerRadarKmh.Add(0.f);
+  FinalPosition=1;
+  for(FOpponent& O:Opponents){while(O.RadarKmh.Num()<E.Radars.Num())O.RadarKmh.Add(O.Speed*.036f);if(Sum(O.RadarKmh)>Sum(PlayerRadarKmh))++FinalPosition;}
+  ResultRows.Reset();
+  struct FScore{FString Name;float Total;bool bPlayer;};TArray<FScore> Scores;
+  Scores.Add({TEXT("Toi"),Sum(PlayerRadarKmh),true});
+  for(const FOpponent& O:Opponents)Scores.Add({O.Name,Sum(O.RadarKmh),false});
+  Scores.Sort([](const FScore& A,const FScore& B){return A.Total>B.Total;});
+  for(int32 I=0;I<Scores.Num();++I)ResultRows.Add(FString::Printf(TEXT("%d.  %-18s %.0f km/h cumul\u00e9s%s"),I+1,*Scores[I].Name,Scores[I].Total,Scores[I].bPlayer?TEXT("   <"):TEXT("")));
+ }else if(E.Mode==TEXT("chrono")){
+  FinalPosition=PlayerFinish<=TargetTime?1:2;
+  ResultRows.Reset();
+  ResultRows.Add(FString::Printf(TEXT("Ton temps         %s"),*Clock(PlayerFinish)));
+  ResultRows.Add(FString::Printf(TEXT("Temps \u00e0 battre   %s"),*Clock(TargetTime)));
+ }
  // Result rows sorted by time.
  struct FRow{FString Name;float Time;bool bPlayer;};TArray<FRow> Rows;
  Rows.Add({TEXT("Toi"),PlayerFinish,true});
  for(const FOpponent& O:Opponents)Rows.Add({O.Rank>0?FString::Printf(TEXT("#%d %s"),O.Rank,*O.Name):O.Name,O.FinishTime,false});
  Rows.Sort([](const FRow& A,const FRow& B){return A.Time<B.Time;});
- ResultRows.Reset();
- for(int32 I=0;I<Rows.Num();++I)ResultRows.Add(FString::Printf(TEXT("%d.  %-18s %s%s"),I+1,*Rows[I].Name,*Clock(Rows[I].Time),Rows[I].bPlayer?TEXT("   <"):TEXT("")));
+ if(E.Mode!=TEXT("radar")&&E.Mode!=TEXT("chrono")){
+  ResultRows.Reset();
+  for(int32 I=0;I<Rows.Num();++I)ResultRows.Add(FString::Printf(TEXT("%d.  %-18s %s%s"),I+1,*Rows[I].Name,*Clock(Rows[I].Time),Rows[I].bPlayer?TEXT("   <"):TEXT("")));
+ }
  ApplyRewards();
  if(Gate){Gate->Destroy();Gate=nullptr;}
  FShot S;S.Follow=Pawn.Get();const float Yaw=Pawn->GetActorRotation().Yaw;S.Yaw0=Yaw+20;S.Yaw1=Yaw+140;S.Radius=900;S.Height=240;S.Duration=7.f;S.Fov=50;
@@ -617,11 +658,12 @@ void ARuptureCareer::ApplyRewards(){
  }else{
   const bool bRepeat=Save->WonEvents.Contains(E.Id);
   const float Scale=bRepeat?RepeatFraction:1.f;
-  const int32 Cash=FMath::RoundToInt(E.Purse*(PurseShare.IsValidIndex(FinalPosition-1)?PurseShare[FinalPosition-1]:0.f)*Scale);
-  const int32 Rep=FMath::RoundToInt((bWin?WinRep+RepPerRival*Save->RivalsBeaten:FinalPosition<=3?PodiumRep:0)*Scale);
+  const bool bChrono=E.Mode==TEXT("chrono");
+  const int32 Cash=bChrono&&!bWin?0:FMath::RoundToInt(E.Purse*(PurseShare.IsValidIndex(FinalPosition-1)?PurseShare[FinalPosition-1]:0.f)*Scale);
+  const int32 Rep=bChrono&&!bWin?0:FMath::RoundToInt((bWin?WinRep+RepPerRival*Save->RivalsBeaten:FinalPosition<=3?PodiumRep:0)*Scale);
   Save->Money+=Cash;Save->Reputation+=Rep;
   if(bWin)Save->WonEvents.AddUnique(E.Id);
-  ResultTitle=bWin?TEXT("VICTOIRE"):FString::Printf(TEXT("%de PLACE"),FinalPosition);
+  ResultTitle=bWin?TEXT("VICTOIRE"):bChrono?FString(TEXT("TEMPS D\u00c9PASS\u00c9")):FString::Printf(TEXT("%de PLACE"),FinalPosition);
   Rewards=FString::Printf(TEXT("+%s   +%d réputation%s"),*Money(Cash),Rep,bRepeat?TEXT("   (course déjà gagnée)"):TEXT(""));
   if(Opponents.Num()>0)SayRival(Opponents[0],bWin?TEXT("lose"):TEXT("win"));
   if(!Save->bNoticed){
@@ -658,7 +700,9 @@ void ARuptureCareer::Tick(float Dt){
   Region=Pawn->GetRegion();Traffic=Pawn->GetTraffic();
   if(!Region||!Traffic||!Region->IsIndexReady()||Pawn->IsLoading())return;
   LoadData();if(!bDataReady){Phase=EPhase::Idle;return;}
-  LoadSave();LoadUpgrades();PushTunings();SpawnGarageBeacons();RefreshStarts();Phase=EPhase::Idle;
+  LoadSave();LoadUpgrades();PushTunings();
+  if(Save->bHasHome&&Garages.Num()>0){Garages[0].Road=Save->Home;Garages[0].Yaw=Save->HomeYaw;}
+  SpawnGarageBeacons();RefreshStarts();Phase=EPhase::Idle;
   if(!Save->bIntroSeen){Save->bIntroSeen=true;WriteSave();BeginStory(IntroLines);}
   return;
  case EPhase::Idle:return;
@@ -758,6 +802,13 @@ void ARuptureCareer::DrawCareerHUD(AHUD* HUD,UCanvas* Canvas){
   HUD->DrawText(TEXT("POSITION"),Dim,X+170,Y+22,Small,1.f);
   HUD->DrawText(Clock(RaceClock),White,X+16,Y+70,Big,1.f);
   HUD->DrawText(FString::Printf(TEXT("Passage %d / %d   -   %.2f km"),FMath::Min(Checkpoint+1,Checkpoints.Num()),Checkpoints.Num(),FMath::Max(0.f,E.Length-PlayerS)/100000.f),Dim,X+16,Y+104,Small,1.05f);
+  if(E.Mode==TEXT("chrono")){
+   const float Left=TargetTime-RaceClock;
+   HUD->DrawText(FString::Printf(TEXT("Objectif %s   (%s%.1f s)"),*Clock(TargetTime),Left>=0?TEXT("reste "):TEXT("+"),FMath::Abs(Left)),Left>=0?FLinearColor(.4f,1,.5f,1):Red,X+16,Y+124,Small,1.05f);
+  }else if(E.Mode==TEXT("radar")){
+   float Total=0;for(float V:PlayerRadarKmh)Total+=V;
+   HUD->DrawText(FString::Printf(TEXT("Radars %d/%d   -   %.0f km/h cumul\u00e9s"),PlayerRadarKmh.Num(),E.Radars.Num(),Total),Accent,X+16,Y+124,Small,1.05f);
+  }
   if(E.Kind==TEXT("duel")&&Opponents.Num()>0){
    const float Gap=(Opponents[0].S-PlayerS)/100.f;
    HUD->DrawText(FString::Printf(TEXT("%s %s%.0f m"),*Opponents[0].Name,Gap>0?TEXT("+"):TEXT(""),Gap),Gap>0?Red:FLinearColor(.4f,1,.5f,1),X+16,Y+124,Small,1.05f);
@@ -810,9 +861,9 @@ void ARuptureCareer::DrawCareerHUD(AHUD* HUD,UCanvas* Canvas){
  HUD->DrawText(TEXT("COURSES DISPONIBLES"),White,RX,Top+120,Small,1.3f);
  const int32 First=FMath::Clamp(Selected-10,0,FMath::Max(0,Selectable.Num()-14));
  for(int32 Row=0;Row<14&&First+Row<Selectable.Num();++Row){const int32 I=First+Row;
-  const int32 Ev=Selectable[I];const bool bSel=I==Selected;const bool bGarage=Ev>=1000;
+  const int32 Ev=Selectable[I];const bool bSel=I==Selected;const bool bGarage=Ev>=1000;const bool bHomeRow=Ev==1000||Ev==2000;
   const bool bWon=!bGarage&&Save->WonEvents.Contains(Events[Ev].Id);
-  const FLinearColor C=bGarage?FLinearColor(.45f,1,.6f,1):Events[Ev].Kind==TEXT("duel")?Red:bSel?Accent:White;
+  const FLinearColor C=bHomeRow?FLinearColor(1,.78f,.2f,1):bGarage?FLinearColor(.45f,1,.6f,1):Events[Ev].Kind==TEXT("duel")?Red:bSel?Accent:White;
   if(bSel)HUD->DrawRect(FLinearColor(1,1,1,.08f),RX-10,Top+152+Row*34.f,W*.4f,30);
   HUD->DrawText((bSel?TEXT("> "):TEXT("  "))+EventLabel(Ev)+(bWon?TEXT("  [gagnée]"):TEXT("")),C,RX,Top+156+Row*34.f,Small,1.15f);
  }
@@ -822,9 +873,14 @@ void ARuptureCareer::DrawCareerHUD(AHUD* HUD,UCanvas* Canvas){
 
 // ---------------------------------------------------------------- garages (Forza-style showroom)
 void ARuptureCareer::LoadGarageData(const TSharedPtr<FJsonObject>& Root){
+ if(!Root.IsValid())return;
+ TArray<TSharedPtr<FJsonValue>> All;
+ // Garages[0] is always the player's hideout.
+ const TSharedPtr<FJsonObject>* HomePtr=nullptr;
+ if(Root->TryGetObjectField(TEXT("home"),HomePtr)&&HomePtr&&HomePtr->IsValid())All.Add(MakeShared<FJsonValueObject>(*HomePtr));
  const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;
- if(!Root.IsValid()||!Root->TryGetArrayField(TEXT("garages"),Rows)||!Rows)return;
- for(const auto& V:*Rows){
+ if(Root->TryGetArrayField(TEXT("garages"),Rows)&&Rows)All.Append(*Rows);
+ for(const auto& V:All){
   const auto O=V->AsObject();if(!O.IsValid())continue;
   FGarage G;G.Name=O->GetStringField(TEXT("name"));
   G.Road=Region->RegionToWorld(O->GetNumberField(TEXT("east")),O->GetNumberField(TEXT("north")),O->GetNumberField(TEXT("height"))+.6);
@@ -912,7 +968,7 @@ ARuptureCareer::FCarStats ARuptureCareer::Stats(const FRuptureCarSpec& S){
 void ARuptureCareer::SpawnGarageBeacons(){
  for(ARuptureBeacon* B:GarageBeacons)if(B)B->Destroy();
  GarageBeacons.Reset();
- for(const FGarage& G:Garages)if(ARuptureBeacon* B=MakeBeacon(G.Road,FLinearColor(.1f,1,.35f),45,1.6f))GarageBeacons.Add(B);
+ for(int32 I=0;I<Garages.Num();++I)if(ARuptureBeacon* B=MakeBeacon(Garages[I].Road,I==0?FLinearColor(1,.75f,.1f):FLinearColor(.1f,1,.35f),I==0?60:45,1.6f))GarageBeacons.Add(B);
 }
 int32 ARuptureCareer::NearestGarage(float& OutMetres)const{
  OutMetres=TNumericLimits<float>::Max();int32 Best=INDEX_NONE;
@@ -935,11 +991,23 @@ void ARuptureCareer::RefreshGarageCars(){
  GarageRow=FMath::Clamp(GarageRow,0,FMath::Max(0,GarageCars.Num()-1));
 }
 
-void ARuptureCareer::EnterGarage(int32 Index){
- if(!Pawn||!Garages.IsValidIndex(Index)||Phase!=EPhase::Idle)return;
- bBoardOpen=false;ActiveGarage=Index;GarageTab=0;GarageRow=0;GarageDepth=0;
- // Showroom built high above the garage: same streamed sector, isolated from the street.
- ShowroomCenter=Garages[Index].Road+FVector(0,0,30000);
+
+namespace {
+struct FDecorOption {const TCHAR* Name;FLinearColor Color;};
+const FDecorOption Floors[]={{TEXT("Béton ciré"),FLinearColor(.06f,.06f,.065f)},{TEXT("Résine noire"),FLinearColor(.008f,.008f,.01f)},{TEXT("Époxy gris clair"),FLinearColor(.28f,.29f,.31f)},{TEXT("Carrelage blanc"),FLinearColor(.62f,.62f,.6f)}};
+const FDecorOption Walls[]={{TEXT("Anthracite"),FLinearColor(.05f,.055f,.065f)},{TEXT("Brique"),FLinearColor(.26f,.09f,.055f)},{TEXT("Blanc atelier"),FLinearColor(.58f,.58f,.57f)},{TEXT("Bleu nuit"),FLinearColor(.02f,.035f,.12f)}};
+const FDecorOption Neons[]={{TEXT("Orange"),FLinearColor(1,.42f,.05f)},{TEXT("Bleu"),FLinearColor(.1f,.45f,1)},{TEXT("Rouge"),FLinearColor(1,.08f,.06f)},{TEXT("Vert"),FLinearColor(.15f,1,.3f)},{TEXT("Violet"),FLinearColor(.6f,.15f,1)},{TEXT("Blanc"),FLinearColor(.95f,.95f,.95f)}};
+const TCHAR* Lightings[]={TEXT("Showroom"),TEXT("Atelier chaud"),TEXT("Nuit néon"),TEXT("Studio froid")};
+const TCHAR* Turntables[]={TEXT("Rotation lente"),TEXT("Rotation rapide"),TEXT("Arrêté")};
+const TCHAR* DecorRows[]={TEXT("Sol"),TEXT("Murs"),TEXT("Néons"),TEXT("Éclairage"),TEXT("Plateau tournant")};
+const int32 DecorCounts[]={4,4,6,4,3};
+}
+int32 ARuptureCareer::DecorValue(int32 Row)const{
+ return Save&&Save->Decor.IsValidIndex(Row)?FMath::Clamp(Save->Decor[Row],0,DecorCounts[Row]-1):0;
+}
+void ARuptureCareer::BuildShowroom(){
+ for(AActor* A:Showroom)if(A)A->Destroy();
+ Showroom.Reset();
  UStaticMesh* Cube=Pawn->GetCubeMesh();UStaticMesh* Cyl=Pawn->GetBeaconMesh();UMaterialInterface* Mat=Pawn->GetBeaconMaterial();
  FActorSpawnParameters P;P.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
  auto Box=[&](const FVector& Offset,const FVector& Size,const FLinearColor& Color){
@@ -948,12 +1016,21 @@ void ARuptureCareer::EnterGarage(int32 Index){
  auto Disc=[&](const FVector& Offset,float Radius,float Height,const FLinearColor& Color){
   if(ARuptureBeacon* B=GetWorld()->SpawnActor<ARuptureBeacon>(ARuptureBeacon::StaticClass(),ShowroomCenter+Offset*100.,FRotator::ZeroRotator,P)){B->Setup(Cyl,Mat,Color,Height,Radius);Showroom.Add(B);}
  };
- const FLinearColor Floor(.02f,.022f,.026f),Wall(.05f,.055f,.065f),Accent(1.f,.42f,.05f);
+ const FLinearColor Floor=Floors[DecorValue(0)].Color,Wall=Walls[DecorValue(1)].Color,Accent=Neons[DecorValue(2)].Color;
  Box(FVector(0,0,-.15),FVector(32,32,.3),Floor);
  Box(FVector(0,0,9.2),FVector(32,32,.3),Wall);
  Box(FVector(16,0,4.5),FVector(.4,32,9.4),Wall);Box(FVector(-16,0,4.5),FVector(.4,32,9.4),Wall);
  Box(FVector(0,16,4.5),FVector(32,.4,9.4),Wall);Box(FVector(0,-16,4.5),FVector(32,.4,9.4),Wall);
- for(int32 S=0;S<4;++S){const FVector Dir=FRotator(0,90.f*S,0).Vector();Box(Dir*15.7+FVector(0,0,1.2),S%2?FVector(30,.1,.18):FVector(.1,30,.18),Accent);}
+ // Neon strips along the walls and around the ceiling.
+ for(int32 S=0;S<4;++S){
+  const FVector Dir=FRotator(0,90.f*S,0).Vector();
+  Box(Dir*15.7+FVector(0,0,1.2),S%2?FVector(30,.1,.18):FVector(.1,30,.18),Accent);
+  Box(Dir*15.7+FVector(0,0,8.6),S%2?FVector(30,.1,.12):FVector(.1,30,.12),Accent);
+ }
+ // Workbench, tool cabinet and a stack of tyres along the back wall.
+ Box(FVector(-9,-14.6,.5),FVector(5,1.4,1),FLinearColor(.12f,.12f,.13f));
+ Box(FVector(-12.5,-14.8,1.2),FVector(1.6,.8,2.4),Accent*.6f);
+ for(int32 T=0;T<4;++T)Disc(FVector(10,-13.8,.15+T*.26),.34f,.24f,FLinearColor(.015f,.015f,.015f));
  Disc(FVector(0,0,.02),3.5f,.08f,Accent);
  Disc(FVector(0,0,.1),3.3f,.2f,FLinearColor(.09f,.095f,.11f));
  auto Light=[&](const FVector& Offset,float Lumens,const FLinearColor& Color){
@@ -965,9 +1042,32 @@ void ARuptureCareer::EnterGarage(int32 Index){
   }
   Showroom.Add(L);
  };
- Light(FVector(0,0,7.5),90000.f,FLinearColor(1,.97f,.92f));
- Light(FVector(6,-6,3.5),35000.f,FLinearColor(.75f,.85f,1));
- Light(FVector(-6,6,3.5),35000.f,FLinearColor(1,.75f,.55f));
+ switch(DecorValue(3)){
+ case 1: // warm workshop
+  Light(FVector(0,0,7.5),70000.f,FLinearColor(1,.78f,.5f));Light(FVector(6,-6,3.5),30000.f,FLinearColor(1,.7f,.45f));Light(FVector(-6,6,3.5),30000.f,FLinearColor(1,.75f,.5f));break;
+ case 2: // neon night
+  Light(FVector(0,0,7.5),22000.f,FLinearColor(.8f,.85f,1));Light(FVector(6,-6,2.5),55000.f,Accent);Light(FVector(-6,6,2.5),55000.f,Accent);break;
+ case 3: // cold studio
+  Light(FVector(0,0,7.5),110000.f,FLinearColor(.85f,.92f,1));Light(FVector(6,-6,3.5),40000.f,FLinearColor(.8f,.9f,1));Light(FVector(-6,6,3.5),40000.f,FLinearColor(.8f,.9f,1));break;
+ default: // showroom
+  Light(FVector(0,0,7.5),90000.f,FLinearColor(1,.97f,.92f));Light(FVector(6,-6,3.5),35000.f,FLinearColor(.75f,.85f,1));Light(FVector(-6,6,3.5),35000.f,FLinearColor(1,.75f,.55f));break;
+ }
+}
+void ARuptureCareer::PlaceHome(){
+ if(!Pawn||!Save||Garages.Num()==0)return;
+ if(Pawn->SpeedKmh()>5.f){SetNotice(TEXT("Arrête-toi pour installer ta planque"));return;}
+ FVector Where=Pawn->GetActorLocation();GroundAt(Where,Pawn);
+ Garages[0].Road=Where+FVector(0,0,60);Garages[0].Yaw=Pawn->GetActorRotation().Yaw;
+ Save->bHasHome=true;Save->Home=Garages[0].Road;Save->HomeYaw=Garages[0].Yaw;WriteSave();
+ bBoardOpen=false;SpawnGarageBeacons();RefreshSelectable();
+ SetNotice(TEXT("Ta planque est installée ici (colonne dorée)"));
+}
+void ARuptureCareer::EnterGarage(int32 Index){
+ if(!Pawn||!Garages.IsValidIndex(Index)||Phase!=EPhase::Idle)return;
+ bBoardOpen=false;ActiveGarage=Index;GarageTab=0;GarageRow=0;GarageDepth=0;
+ // Showroom built high above the garage: same streamed sector, isolated from the street.
+ ShowroomCenter=Garages[Index].Road+FVector(0,0,30000);
+ BuildShowroom();
  TurntableYaw=Garages[Index].Yaw;
  Pawn->EnterShowroom(FTransform(FRotator(0,TurntableYaw,0),ShowroomCenter+FVector(0,0,95)));
  FShot S;S.Center=ShowroomCenter+FVector(0,0,40);const float Cam=TurntableYaw+215.f;
@@ -987,7 +1087,8 @@ void ARuptureCareer::ExitGarage(){
 }
 void ARuptureCareer::TickGarage(float Dt){
  // Turntable: the car turns slowly, the camera drifts (Forza Horizon garage).
- TurntableYaw=FMath::UnwindDegrees(TurntableYaw+Dt*9.f);
+ const float Spin=DecorValue(4)==1?24.f:DecorValue(4)==2?0.f:9.f;
+ TurntableYaw=FMath::UnwindDegrees(TurntableYaw+Dt*Spin);
  if(Pawn)Pawn->SetShowroomYaw(TurntableYaw);
  if(ShotIndex>=Shots.Num()){FShot S=Shots.Num()>0?Shots[0]:FShot();Swap(S.Yaw0,S.Yaw1);PlayShots({S});}
 }
@@ -999,7 +1100,7 @@ void ARuptureCareer::OnUIKey(int32 Key){
   return;
  }
  if(Phase!=EPhase::Garage||PhaseClock<.3f)return;
- const int32 Tabs=4;
+ const int32 Tabs=5;
  if(GarageDepth==1){
   const int32 N=UpgradeGroups.IsValidIndex(GarageRow)?UpgradeGroups[GarageRow].Levels.Num():1;
   if(Key==0)GarageLevel=(GarageLevel+N-1)%N;
@@ -1008,7 +1109,7 @@ void ARuptureCareer::OnUIKey(int32 Key){
   else if(Key==5||Key==2)GarageDepth=0;
   return;
  }
- const int32 Rows=GarageTab==0?UpgradeGroups.Num():GarageTab==3?1:GarageCars.Num();
+ const int32 Rows=GarageTab==0?UpgradeGroups.Num():GarageTab==3?5:GarageTab==4?1:GarageCars.Num();
  if(Key==2||Key==3){GarageTab=(GarageTab+(Key==3?1:Tabs-1))%Tabs;GarageRow=0;RefreshGarageCars();}
  else if(Key==0&&Rows>0)GarageRow=(GarageRow+Rows-1)%Rows;
  else if(Key==1&&Rows>0)GarageRow=(GarageRow+1)%Rows;
@@ -1047,6 +1148,11 @@ void ARuptureCareer::GarageConfirm(){
   Pawn->SetTuning(Buy,TuningFor(Buy));
   SetNotice(TEXT("Achetée : ")+CarLabel(Buy));
   RefreshGarageCars();return;}
+ case 3:{
+  // Decor: Enter cycles the option of the selected row and rebuilds the room.
+  while(Save->Decor.Num()<5)Save->Decor.Add(0);
+  Save->Decor[GarageRow]=(DecorValue(GarageRow)+1)%DecorCounts[GarageRow];
+  BuildShowroom();WriteSave();return;}
  default:ExitGarage();return;
  }
 }
@@ -1067,10 +1173,10 @@ void ARuptureCareer::DrawGarage(AHUD* HUD,UCanvas* Canvas){
  // Top bar: garage name, tabs, money.
  HUD->DrawRect(FLinearColor(0,0,0,.72f),0,0,W,96);
  HUD->DrawText(Garages.IsValidIndex(ActiveGarage)?Garages[ActiveGarage].Name.ToUpper():TEXT("GARAGE"),Accent,W*.04f,14,Big,1.2f);
- const TCHAR* TabNames[]={TEXT("AMÉLIORATIONS"),TEXT("MES VOITURES"),TEXT("CONCESSION"),TEXT("QUITTER")};
- for(int32 T=0;T<4;++T){
-  const float X=W*.04f+T*W*.16f;const bool bSel=T==GarageTab;
-  if(bSel)HUD->DrawRect(Accent,X,84,W*.14f,4);
+ const TCHAR* TabNames[]={TEXT("AMÉLIORATIONS"),TEXT("MES VOITURES"),TEXT("CONCESSION"),TEXT("DÉCOR"),TEXT("QUITTER")};
+ for(int32 T=0;T<5;++T){
+  const float X=W*.04f+T*W*.135f;const bool bSel=T==GarageTab;
+  if(bSel)HUD->DrawRect(Accent,X,84,W*.12f,4);
   HUD->DrawText(TabNames[T],bSel?White:Dim,X,56,Small,1.2f);
  }
  HUD->DrawText(Money(Save->Money),White,W-260,22,Big,1.2f);
@@ -1111,6 +1217,16 @@ void ARuptureCareer::DrawGarage(AHUD* HUD,UCanvas* Canvas){
    HUD->DrawText(FString::Printf(TEXT("%s %d   %s"),*St.Class,St.Index,*Right),GarageTab==2&&Save->Money<CarPrice(GarageCars[I])?Bad:Accent,LX,Y+22,Small,1.f);
   }
   if(GarageCars.IsEmpty())HUD->DrawText(GarageTab==2?TEXT("Tu possèdes déjà tout le catalogue"):TEXT("Aucune voiture"),Dim,LX,LY,Small,1.15f);
+ }else if(GarageTab==3){
+  HUD->DrawRect(Panel,LX-12,LY-12,LW+24,40+5*58.f);
+  for(int32 R=0;R<5;++R){
+   const bool bSel=R==GarageRow;const float Y=LY+R*58.f;const int32 V=DecorValue(R);
+   if(bSel)HUD->DrawRect(FLinearColor(1,.48f,.08f,.22f),LX-12,Y-6,LW+24,54);
+   HUD->DrawText(FString(DecorRows[R]).ToUpper(),bSel?White:Dim,LX,Y,Small,1.25f);
+   const TCHAR* Value=R==0?Floors[V].Name:R==1?Walls[V].Name:R==2?Neons[V].Name:R==3?Lightings[V]:Turntables[V];
+   HUD->DrawText(FString::Printf(TEXT("%s   (%d/%d)"),Value,V+1,DecorCounts[R]),Accent,LX,Y+24,Small,1.05f);
+  }
+  HUD->DrawText(TEXT("Entrée : changer"),Dim,LX,LY+5*58.f+30,Small,1.05f);
  }else{
   HUD->DrawRect(Panel,LX-12,LY-12,LW+24,70);
   HUD->DrawText(TEXT("Reprendre la route"),White,LX,LY+6,Big,1.f);
