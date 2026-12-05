@@ -14,7 +14,7 @@ for(const k of keys)if(!Object.hasOwn(cfg.tiles,k))throw Error('Unknown tile '+k
 await fs.mkdir(path.join(out,'meshes'),{recursive:true});
 execFileSync(arg('--python',process.platform==='win32'?'python':'python3'),[path.join(root,'unreal','Tools','prepare-materials.py'),'--source',data,'--out',out,'--tiles',keys.join(','),'--resolution',resolution,...(args.includes('--cache')?['--cache',path.resolve(arg('--cache'))]:[])],{stdio:'inherit'});
 const textures=JSON.parse(await fs.readFile(path.join(out,'materials.json'),'utf8'));
-const manifest={version:1,crs:'EPSG:2154',sourceOrigin:cfg.origin,origin,units:'metres',axes:'glTF X east, Y elevation, Z north',resolution,tiles:[],assets:[],customModels:[]};
+const manifest={version:1,crs:'EPSG:2154',sourceOrigin:cfg.origin,origin,units:'metres',axes:'glTF X east, Y elevation, Z south (right-handed, not mirrored)',resolution,tiles:[],assets:[],customModels:[]};
 globalThis.fetch=async input=>{
  const url=new URL(typeof input==='string'?input:input.url??input.href);if(url.protocol!=='file:')throw Error('Only local files allowed');url.search='';url.hash='';
  const f=fileURLToPath(url);if(!f.startsWith(path.join(root,'bfc')+path.sep))throw Error('Unexpected file '+f);
@@ -65,7 +65,11 @@ async function exportMesh(name,groups,offset){
  };
  for(const [key,g] of Object.entries(groups)){
   if(!g.p.length)continue;
-  const p=Float32Array.from(g.p,(v,i)=>v+offset[i%3]),n=Float32Array.from(g.n),uv=Float32Array.from(g.uv);
+  // BFC data is x = east, z = north. glTF is right-handed with Y up, so north must be -Z.
+  // Writing north as +Z mirrored the whole map in Unreal; negate Z and reverse winding.
+  const p=Float32Array.from(g.p,(v,i)=>i%3===2?-(v+offset[2]):v+offset[i%3]),n=Float32Array.from(g.n,(v,i)=>i%3===2?-v:v),uv=Float32Array.from(g.uv);
+  for(let t=0;t<p.length;t+=9)for(const arr of [p,n])for(let j=0;j<3;j++){const a=t+3+j,b=t+6+j;[arr[a],arr[b]]=[arr[b],arr[a]]}
+  for(let t=0;t<uv.length;t+=6)for(let j=0;j<2;j++){const a=t+2+j,b=t+4+j;[uv[a],uv[b]]=[uv[b],uv[a]]}
   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<p.length;i++){if(!Number.isFinite(p[i]))throw Error('Nonfinite coordinate');min[i%3]=Math.min(min[i%3],p[i]);max[i%3]=Math.max(max[i%3],p[i])}
   if(!n.every(Number.isFinite)||!uv.every(Number.isFinite))throw Error('Nonfinite attribute');
@@ -90,7 +94,7 @@ for(const k of keys){
  for(const detail of tile.buildingDetails){
   const src=detail.asset.split('?')[0];if(!src.startsWith('data/building-models/'))throw Error('Unexpected custom asset');
   const file='models/'+path.basename(src);await fs.mkdir(path.join(out,'models'),{recursive:true});await fs.copyFile(path.join(root,'bfc',src),path.join(out,file));
-  manifest.customModels.push({file,tile:k,position:[detail.x-origin[0],detail.y-origin[2],detail.z-origin[1]],fallback:true});
+  manifest.customModels.push({file,tile:k,position:[detail.x-origin[0],detail.y-origin[2],-(detail.z-origin[1])],fallback:true});
  }
  const layers={roads:Array.from(tile.roads),traffic:tile.traffic,roadside:tile.roadside,roadKit:tile.roadKit,hedges:tile.hedges,forest:tile.forest?{side:fm.side,cell:fm.cell}:null,parcels:tile.parcels?{width:tile.parcels.width,height:tile.parcels.height,origin:tile.parcels.origin,cell:tile.parcels.cell}:null,buildings:tile.buildings.map(b=>({id:b.id,x:b.x,z:b.z,y:b.y,h:b.h,w:b.w,d:b.d,polygon:b.polygon,rings:b.rings,worldFacade:b.worldFacade,customExterior:b.customExterior,roofSource:b.roofProfile?.[0]}))};
  await fs.writeFile(path.join(out,label+'-layers.json'),JSON.stringify(layers));
