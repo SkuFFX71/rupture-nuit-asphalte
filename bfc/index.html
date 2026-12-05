@@ -242,7 +242,7 @@
 #car-spec{font-size:13px;margin:4px 0 12px}#car-spec p{margin:3px 0;color:#fff}#car-spec a{color:#f6bc83;font-size:11px;margin-left:6px}
 #spec-model{color:#cbcbd0}#g-force{font-size:11px;color:#cfdae9;margin-top:3px;letter-spacing:.025em}#g-force.at-limit{color:#ffba62}
 </style><div id="art"></div><main id="menu"><header>RUPTURE / NUIT D’ASPHALTE</header><section><div class="label">EXPLORATION</div><h1>RUPTURE</h1><p>Bourgogne–Franche-Comté</p></section><section><div class="label">BIBLIOTHÈQUE</div><div class="row" id="garage-filters" aria-label="Origine"></div><div class="row" id="garage" aria-label="Véhicules"></div><div id="car-spec"><div id="spec-name"></div><p id="stats"></p><small id="spec-model"></small> <a id="spec-source" rel="noopener" target="_blank">Fiche constructeur</a> <a id="spec-weight-source" rel="noopener" target="_blank" hidden>Masse</a></div><div class="row"><button data-mode="explore" class="selected">Bourgogne–Franche-Comté</button><button data-mode="chrono">Circuit urbain</button><button data-mode="pursuit">Poursuite</button></div><output id="career-summary"></output><small id="career-stage"></small><div class="row"><button id="paint-open">Atelier 3D</button><button id="creator-open" type="button" hidden>Créateur</button><button class="primary" id="play">Prendre le volant ↗</button></div><details id="pad-help"><summary>Commandes manette</summary><p>À pied : stick gauche · marcher · stick droit · caméra · L3 · courir · A / × · sauter · B / ○ · accroupir · X / □ · interagir · Croix droite · véhicule<br>En voiture : stick gauche · direction<br>RT / R2 · gaz · LT / L2 · frein et marche arrière<br>A / × · confirmer ou frein à main · X / □ · caméra<br>Y / △ · remettre sur la route proche · croix droite · entrer/sortir · LB / L1 et RB / R1 · clignotants<br>Menu / Options · pause · Vue / Create · carte · B / ○ · retour</p></details><p style="font-size:12px"><a style="color:#d9d8d5" href="https://www.meshy.ai/">Modèles 3D Meshy</a> · <a style="color:#d9d8d5" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · matériaux adaptés pour Rupture</p><p id="bfc-loading" role="status" hidden></p><p id="error" role="alert" hidden></p></section></main>
-<div id="hud" hidden><div class="glass"><strong id="event"></strong><p id="time"></p><small id="objective"></small></div><canvas class="glass" id="map" width="180" height="120"></canvas><div class="glass" id="speedbox"><div id="speed">0</div><small id="gear"></small><div id="g-force"></div><small id="vehicle-damage" style="color:#ffb38a"></small><progress id="rev" value="0" max="1"></progress></div><div class="glass" id="hint">↑↓ ou Z/S · accélérer / freiner &nbsp; ←→ ou Q/D · tourner<br>Espace · frein à main &nbsp; C · caméra &nbsp; R · réinitialiser &nbsp; Échap · pause<br>J / L · clignotants &nbsp; M · carte &nbsp; H · carrière</div></div>
+<div id="hud" hidden><div class="glass"><strong id="event"></strong><p id="time"></p><small id="objective"></small></div><canvas class="glass" id="map" width="180" height="120"></canvas><div class="glass" id="speedbox"><div id="speed">0</div><small id="gear"></small><div id="g-force"></div><small id="vehicle-damage" style="color:#ffb38a"></small><progress id="rev" value="0" max="1"></progress></div><div class="glass" id="hint">↑↓ ou Z/S · accélérer / freiner &nbsp; ←→ ou Q/D · tourner<br>Espace · frein à main &nbsp; C · caméra &nbsp; R · réinitialiser &nbsp; O · ESP &nbsp; Échap · pause<br>J / L · clignotants &nbsp; M · carte &nbsp; H · carrière</div></div>
 <div id="touch" hidden>
  <div class="steering"><button data-key="ArrowLeft" aria-label="Tourner à gauche">◀</button><button data-key="ArrowRight" aria-label="Tourner à droite">▶</button></div>
  <button data-key="Space" aria-label="Frein à main">Frein à main</button>
@@ -415,7 +415,7 @@ body>canvas.bfc-geographic-view{transform:scaleX(-1)}
   </tbody>
  </table>
  <p><span class="orange">Force pneu</span> · <span class="cyan">Charge verticale</span></p>
- <div class="row"><button id="detailed-abs" type="button" onclick="detailedAbs=!detailedAbs">ABS actif</button><button id="detailed-surface" type="button" onclick="detailedWet=!detailedWet">Asphalte sec</button></div>
+ <div class="row"><button id="detailed-abs" type="button" onclick="detailedAbs=!detailedAbs">ABS actif</button><button id="detailed-esc" type="button" onclick="cycleDetailedEsc()">ESP actif</button><button id="detailed-surface" type="button" onclick="detailedWet=!detailedWet">Asphalte sec</button></div>
  <p>T boîte auto/manuelle · I/K rapports · Maj embrayage · V chaussée</p>
 </aside>
 
@@ -6528,7 +6528,7 @@ const detailedRapier = (() => {const exports = {};"use strict";Object.defineProp
 //# sourceMappingURL=rapier.cjs.map
 
 return exports;})();
-</script><script src="physics.js?v=0.5.24-herbe"></script><script src="damage-visual.js?v=0.5.14"></script><script>
+</script><script src="physics.js?v=0.5.25-realisme"></script><script src="damage-visual.js?v=0.5.14"></script><script>
 
 const detailedCarConfig = {
   "id": "m3-e46",
@@ -6573,9 +6573,8 @@ const detailedCarConfig = {
     "longitudinal": { "b": 11.5, "c": 1.65, "e": 0.72 },
     "frontLateral": { "b": 10.6, "c": 1.35, "e": 0.53 },
     "rearLateral": { "b": 10.8, "c": 1.38, "e": 0.55 },
-    "surface": { "asphalt": 1, "wet": 0.67, "dirt": 0.71, "grass": 0.74 },
-    "driveSurface": { "grass": 0.99 },
-    "rollingResistance": { "asphalt": 0.014, "wet": 0.016, "dirt": 0.032, "grass": 0.019 },
+    "surface": { "asphalt": 1, "wet": 0.67, "dirt": 0.60, "grass": 0.45 },
+    "rollingResistance": { "asphalt": 0.014, "wet": 0.016, "dirt": 0.040, "grass": 0.045 },
     "gripResponseSeconds": 0.085,
     "combinedSlideStart": 0.20,
     "combinedSlideFull": 0.84,
@@ -6641,7 +6640,7 @@ const detailedCarConfig = {
     "maxTorque": 5700,
     "serviceBoost": 1.35,
     "fullGripPedal": 0.75,
-    "brakingGrip": { "asphalt": 1.20, "wet": 1.15, "dirt": 1.08, "grass": 0.84 },
+    "brakingGrip": { "asphalt": 1, "wet": 1, "dirt": 1, "grass": 1 },
     "frontBias": 0.66,
     "handbrakeTorquePerRearWheel": 3050,
     "abs": true,
@@ -6704,6 +6703,19 @@ const detailedInput = { throttle: 0, brake: 0, steer: 0, clutch: 0, handbrake: f
 const detailedKeyboard = { throttle: 0, brake: 0, steer: 0 };
 let detailedReady = false, detailedLoading = null, detailedSource = null, detailedHold = 0;
 let detailedWheel = null, detailedLastBuzz = 0, detailedWet = false, detailedManual = false, detailedAbs = true;
+let detailedEsc = (()=>{ try { return localStorage.getItem('rupture-esp') || 'on'; } catch { return 'on'; } })();
+const DETAILED_ESC_LABELS = { on: 'ESP actif', sport: 'ESP Sport', off: 'ESP coupé' };
+function cycleDetailedEsc() {
+  detailedEsc = detailedEsc === 'on' ? 'sport' : detailedEsc === 'sport' ? 'off' : 'on';
+  try { localStorage.setItem('rupture-esp', detailedEsc); } catch {}
+  const hint = document.getElementById('hint');
+  if (hint) {
+    hint.dataset.saved ??= hint.innerHTML;
+    hint.textContent = DETAILED_ESC_LABELS[detailedEsc] + ' (touche O)';
+    clearTimeout(cycleDetailedEsc.timer);
+    cycleDetailedEsc.timer = setTimeout(() => { hint.innerHTML = hint.dataset.saved; delete hint.dataset.saved; }, 1800);
+  }
+}
 const detailedFrom = new THREE.Quaternion(), detailedTo = new THREE.Quaternion();
 
 function isDetailedSelection() {
@@ -6892,6 +6904,7 @@ function pressDetailedDrive(code) {
   else if (code === 'KeyI') detailedVehicle.shift(1);
   else if (code === 'KeyK') detailedVehicle.shift(-1);
   else if (code === 'KeyV') detailedWet = !detailedWet;
+  else if (code === 'KeyO') cycleDetailedEsc();
   else if (code === 'F3') toggleDetailedDebug();
   else return false;
   return true;
@@ -6918,9 +6931,12 @@ function prepareDetailedInput(dt, starting) {
   detailedInput.brake = starting ? 1 : detailedInput.reverse ? 0 : brakeReverse ? Math.max(pedal, stopping) : stopping;
   detailedInput.handbrake = down('Space') || padInput.hand;
   detailedInput.steer = steering || (detailedWheel?.steer ?? padInput.steer);
+  // Volant physique : braquage direct (pas d'aide de vitesse ni de courbe clavier).
+  detailedInput.directSteer = !steering && detailedWheel !== null;
   detailedInput.clutch = starting || down('ShiftLeft', 'ShiftRight') ? 1 : detailedWheel?.clutch || 0;
   detailedInput.manual = detailedManual;
   detailedInput.abs = detailedAbs;
+  detailedInput.esc = detailedEsc;
 }
 
 function simulateDetailedDrive(dt) {
@@ -7037,6 +7053,8 @@ function drawDetailedDebug(now, dt) {
   });
   $('detailed-abs').textContent = detailedAbs ? 'ABS actif' : 'ABS coupé';
   $('detailed-abs').setAttribute('aria-pressed', String(detailedAbs));
+  $('detailed-esc').textContent = DETAILED_ESC_LABELS[detailedEsc];
+  $('detailed-esc').setAttribute('aria-pressed', String(detailedEsc !== 'off'));
   $('detailed-surface').textContent = detailedWet ? 'Asphalte mouillé' : 'Asphalte sec';
   $('detailed-surface').setAttribute('aria-pressed', String(detailedWet));
 }

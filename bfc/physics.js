@@ -388,16 +388,19 @@
     },
     step(car, input, dt) {
       const cfg = car.config.brakes, pedal = clamp(input.brake || 0, 0, 1);
-      const stable=pedal<.55?roadStability(car,input):null;
+      const stable=roadStability(car,input);
       // Selective braking generates a corrective yaw moment via the actual tire forces.
-      const esc=stable?clamp((Math.abs(stable.error)-.12)/.65,0,1)*stable.blend:0;
+      const esc=stable?clamp((Math.abs(stable.error)-(stable.sport?.22:.10))/.45,0,1)*stable.blend:0;
       const correctSide=stable?Math.sign(stable.error):0;
+      // Survirage : on freine surtout l'avant ; sous-virage : surtout l'arrière.
+      const escFront=stable?.understeer ? .35 : 1, escRear=stable?.understeer ? 1 : .45;
       const serviceTorque = cfg.maxTorque * pedal * (1 + ((cfg.serviceBoost ?? 1) - 1) * pedal);
       for (const wheel of car.wheels) {
         wheel.absPressure=1;
         const fade = 1 - cfg.maximumFade * clamp((wheel.brakeTemperature - cfg.fadeFrom) / (cfg.fadeTo - cfg.fadeFrom), 0, 1);
         const bias = wheel.front ? cfg.frontBias : 1 - cfg.frontBias;
-        const intervention=stable&&wheel.front&&wheel.side===correctSide&&wheel.hit?cfg.maxTorque*.10*esc*(1-pedal):0;
+        const share=wheel.front?escFront:escRear;
+        const intervention=stable&&wheel.side===correctSide&&wheel.hit?cfg.maxTorque*.32*share*esc*(1-.6*pedal):0;
         const service = (serviceTorque * bias * .5+intervention)*fade;
         wheel.serviceBrake=service;
         wheel.brake = service + (!wheel.front && input.handbrake ? cfg.handbrakeTorquePerRearWheel : 0);
@@ -424,8 +427,12 @@
   };
 
   // Road stability assistance: use measured tire contact, not a velocity clamp.
+  // Modes ESP : 'on' (standard), 'sport' (intervient plus tard), 'off' (coupé).
+  // L'ESP ne touche jamais au volant : il agit seulement par freinage sélectif et réduction des gaz.
   function roadStability(car,input){
-    if(car.config.stabilityAssist===false||car.config.driftAssist||input.handbrake)return null;
+    const mode=input.esc??'on';
+    if(mode==='off'||car.config.stabilityAssist===false||car.config.driftAssist||input.handbrake)return null;
+    const sport=mode==='sport';
     const contacts=car.wheels.filter(w=>w.hit&&w.load>150);
     if(contacts.length<3||contacts.some(w=>w.surface!=='asphalt'&&w.surface!=='wet'))return null;
     const q=car.body.rotation(),velocity=car.body.linvel();
@@ -442,9 +449,11 @@
     // The velocity vector should align with the heading; a positive beta calls for positive yaw.
     const desired=desiredYaw+clamp(beta*2.0,-.55,.55);
     const error=desired-yaw;
-    const oversteer=clamp((Math.abs(beta)-.045)/.17,0,1);
-    const yawExcess=clamp((Math.abs(error)-.10)/.60,0,1);
-    return {speed,beta,yaw,blend,maxAngle,desiredYaw,error,oversteer,yawExcess,grip};
+    const oversteer=clamp((Math.abs(beta)-(sport?.10:.045))/.17,0,1);
+    const yawExcess=clamp((Math.abs(error)-(sport?.22:.10))/.60,0,1);
+    // Sous-virage : la voiture tourne moins que ce que demandent les roues avant.
+    const understeer=Math.abs(yaw)<Math.abs(desiredYaw)&&yaw*desiredYaw>=0;
+    return {speed,beta,yaw,blend,maxAngle,desiredYaw,error,oversteer,yawExcess,grip,sport,understeer};
   }
 
   const steering = {
@@ -458,20 +467,15 @@
       const forward = rotate(orientation, v(0, 0, 1));
       const along = dot(velocity, forward);
       const slide = Math.atan2(dot(velocity, side), Math.max(1, along));
-      let available = Math.max(cfg.minimumHighSpeedFraction, 1 / (1 + (speed / cfg.highSpeedReference) ** 2));
-      if (along > 4 && command * slide > 0 && command * car.body.angvel().y < 0) {
+      // Un volant physique (input.directSteer) agit en direct, avec une démultiplication fixe comme une vraie crémaillère.
+      // L'aide qui réduit le braquage avec la vitesse ne concerne que le clavier et la manette.
+      let available = input.directSteer ? 1 : Math.max(cfg.minimumHighSpeedFraction, 1 / (1 + (speed / cfg.highSpeedReference) ** 2));
+      if (!input.directSteer && along > 4 && command * slide > 0 && command * car.body.angvel().y < 0) {
         const correction = clamp((Math.abs(slide) - cfg.counterSteerStart) / (cfg.counterSteerFull - cfg.counterSteerStart), 0, 1);
         available += Math.max(0, cfg.counterSteerMinimumFraction - available) * correction;
       }
-      let target=Math.sign(command)*Math.abs(command)**cfg.steeringCurve*available*cfg.maxWheelAngle;
-      const stable=roadStability(car,input);
-      if(stable){
-        const limit=Math.min(Math.abs(target),stable.maxAngle);
-        target+=(Math.sign(target)*limit-target)*stable.blend;
-        // Countersteer smoothly as the rear starts sliding; allow driver input to dominate small slips.
-        const recovery=clamp(stable.beta*.72-stable.yaw*.025,-.18,.18);
-        target+=(recovery-target)*stable.oversteer*stable.blend*.58;
-      }
+      const curve=input.directSteer?1:cfg.steeringCurve;
+      let target=Math.sign(command)*Math.abs(command)**curve*available*cfg.maxWheelAngle;
       if(car.config.driftAssist&&along>4&&!input.handbrake){
         const blend=clamp((Math.abs(slide)-.12)/.30,0,1)*.38*(1-.7*Math.abs(command));
         const correction=clamp(slide-.10*car.body.angvel().y,-cfg.maxWheelAngle,cfg.maxWheelAngle);
