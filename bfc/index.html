@@ -6528,7 +6528,7 @@ const detailedRapier = (() => {const exports = {};"use strict";Object.defineProp
 //# sourceMappingURL=rapier.cjs.map
 
 return exports;})();
-</script><script src="physics.js?v=0.5.26-pluie"></script><script src="car-audio.js?v=1"></script><script src="rain.js?v=1"></script><script src="damage-visual.js?v=0.5.14"></script><script>
+</script><script src="physics.js?v=0.5.27-voitures"></script><script src="car-audio.js?v=1"></script><script src="rain.js?v=1"></script><script src="damage-visual.js?v=0.5.14"></script><script>
 
 const detailedCarConfig = {
   "id": "m3-e46",
@@ -7454,6 +7454,30 @@ function careerDetailedConfig(car) {
   return cfg;
 }
 
+// Ce qui distingue chaque voiture au-delà des chiffres de la fiche : suralimentation, différentiel,
+// répartition du freinage selon la position du moteur, et aides disponibles à l'époque.
+const CAR_DIFFERENTIALS={
+  'a110-s':{type:'open',lockFraction:0,preload:0},
+  'mx5-nd':{type:'torsen',torqueBias:2.2,preload:10,viscosity:6,lockFraction:.3},
+  'golf-r20':{type:'limited-slip',lockFraction:.5,preload:30,viscosity:10,torqueBias:2.7},
+  'rs3-8y':{type:'limited-slip',lockFraction:.5,preload:30,viscosity:10,torqueBias:2.7},
+  'm3-e30':{type:'limited-slip',lockFraction:.25,preload:20,viscosity:7,torqueBias:2.7}
+};
+function applyCarCharacter(cfg,car){
+  const engine=String(car.engine||'');
+  if(/turbo/i.test(engine)&&!/compresseur/i.test(engine)){
+    // Turbos récents (twin-scroll, biturbo) : réponse plus vive que sur les générations précédentes.
+    cfg.engine.turbo={share:/biturbo/i.test(engine)?.4:.46,spoolRpm:1100,fullRpm:Math.max(1500,car.torqueRpm||2500),response:car.year>=2015?.38:.62};
+  }else delete cfg.engine.turbo;
+  if(CAR_DIFFERENTIALS[car.id])cfg.transmission.differential={...cfg.transmission.differential,...CAR_DIFFERENTIALS[car.id]};
+  // Moteur central ou arrière : moins de poids sur l'avant, donc moins de freinage à l'avant.
+  const front=car.frontWeight??.51;
+  cfg.brakes.frontBias=Math.min(.7,Math.max(.56,.66-(.51-front)*.75));
+  // Pas d'ESP avant le milieu des années 1990.
+  if((car.year||2000)<1995)cfg.stabilityAssist=false;
+  return cfg;
+}
+
 function physicsForCatalogue(car){
   const cfg=structuredClone(detailedCarConfig),base=careerCatalog.genericPhysics;
   const mass=car.mass/base.mass,sx=car.width/base.width,sy=car.height/base.height,sz=car.length/base.length;
@@ -7479,6 +7503,7 @@ function physicsForCatalogue(car){
   Object.assign(grass,grass.catalogue[car.id]);
   cfg.brakes.maxTorque*=mass;
   Object.assign(cfg.aero,{dragArea:car.dragArea,frontDownforceArea:car.frontAero-.035,rearDownforceArea:car.rearAero-.052});
+  applyCarCharacter(cfg,car);
   return cfg;
 }
 

@@ -248,7 +248,7 @@
 
   const engine = {
     reset(car) {
-      car.engine = { omega: car.config.engine.idleRpm / RPM, torque: 0, reaction: 0, limited: false };
+      car.engine = { omega: car.config.engine.idleRpm / RPM, torque: 0, reaction: 0, limited: false, boost: 0 };
     },
     step(car, input, dt) {
       const cfg = car.config.engine, state = car.engine;
@@ -259,7 +259,17 @@
       const modulation=car.config.driftAssist&&!input.handbrake?1-.27*clamp(rearSlip/1.1,0,1):1;
       const stable=roadStability(car,input);
       const roadModulation=stable?1-stable.blend*Math.max(stable.oversteer*.68,stable.yawExcess*.32):1;
-      const throttle=requested*modulation*roadModulation*(1-.72*car.damage.engine);
+      let throttle=requested*modulation*roadModulation*(1-.72*car.damage.engine);
+      // Turbo : la courbe de couple correspond à la pression pleine ; la pression monte avec un temps de réponse
+      // et seulement au-dessus du régime où le turbo commence à souffler (temps de réponse réel du turbo).
+      const turbo=cfg.turbo;
+      if(turbo){
+        const spool=clamp((rpm-turbo.spoolRpm)/Math.max(1,turbo.fullRpm-turbo.spoolRpm),0,1);
+        const target=throttle*spool;
+        const tau=target>state.boost?turbo.response:turbo.response*.45;
+        state.boost+=(target-state.boost)*(1-Math.exp(-dt/tau));
+        throttle=throttle*(1-turbo.share)+turbo.share*state.boost;
+      }
       const drag = cfg.engineBrakeBase + cfg.engineBrakePerRad * state.omega;
       const idleTorque = drag + (cfg.idleRpm / RPM - state.omega) * cfg.idleGain;
       state.torque = (state.limited ? 0 : sampleTorque(cfg.torqueCurve, rpm) * throttle)

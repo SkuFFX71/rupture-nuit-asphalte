@@ -166,3 +166,17 @@ const keyboard=cornerRun(130,.5), wheel=cornerRun(130,.05,{directSteer:true});
 console.log(`Steering at 130 km/h: keyboard 50% -> ${(keyboard.maxRack*180/Math.PI).toFixed(2)}°, wheel 5% -> ${(wheel.maxRack*180/Math.PI).toFixed(2)}°`);
 assert(Math.abs(wheel.maxRack-.05*cfg.steering.maxWheelAngle)<.004,'A physical wheel must steer 1:1 like a fixed-ratio rack');
 console.log('High-speed road stability checks passed');
+
+// Turbo : la pression (donc le couple) arrive avec un temps de réponse, pas instantanément.
+{
+ const config=structuredClone(cfg);config.driftAssist=false;
+ config.engine.turbo={share:.46,spoolRpm:1100,fullRpm:1500,response:.4};
+ const v=new P.Vehicle(R,config,{height:()=>0,surface:()=>'asphalt',buildings:()=>[]});
+ for(let i=0;i<120;i++)v.step(input);
+ const speed=60/3.6;v.body.setLinvel(P.v(0,0,speed),true);for(const w of v.wheels)w.omega=speed/w.radius;
+ v.transmission.gear=3;v.engine.omega=v.wheels[2].omega*config.transmission.forwardRatios[2]*config.transmission.finalDrive;
+ const boostAt=[];for(let i=1;i<=240;i++){v.step({...input,throttle:1});if(i===12||i===60||i===240)boostAt.push(v.engine.boost)}
+ v.dispose();
+ console.log(`Turbo pressure after 0.1 s / 0.5 s / 2 s: ${boostAt.map(b=>(b*100).toFixed(0)+'%').join(' / ')}`);
+ assert(boostAt[0]<.4&&boostAt[1]>.6&&boostAt[2]>.95,'Turbo pressure must build up over a few tenths of a second');
+}
