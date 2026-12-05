@@ -226,8 +226,14 @@ def main():
         configure_daylight(sun,sky,spawn(unreal.PostProcessVolume))
         if axis_mapping is None:raise RuntimeError('No terrain transform')
         def convert(east,north,height=0):
-            x,z,sx,sz=axis_mapping;coords=[east*100,height*100,north*100]
+            # glTF export: X east, Y up, Z south (north = -Z).
+            x,z,sx,sz=axis_mapping;coords=[east*100,height*100,-north*100]
             return unreal.Vector(coords[x]*sx,coords[z]*sz,coords[1])
+        # Unreal is left-handed: seen from above, east must be 90 degrees clockwise from north.
+        _e,_n=convert(1,0),convert(0,1)
+        if _n.x*_e.y-_n.y*_e.x<=0:
+            raise RuntimeError('Mirrored map: east/north axes are not a rotation. Re-export with the current export-bfc.mjs.')
+        report['handedness']='ok'
         # Import every local GLB, including lower-detail variants; only best available LOD used at runtime.
         catalogue=[]
         human=None

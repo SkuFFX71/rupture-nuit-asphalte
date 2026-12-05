@@ -1,0 +1,58 @@
+[
+  {
+    "vehicle": "bmw-316i-e46",
+    "file": "bmw_316i_e46_rig.glb"
+  },
+  {
+    "vehicle": "bmw-m3-e46",
+    "file": "bmw_m3_e46_rig.glb"
+  },
+  {
+    "vehicle": "bmw-m2-f87",
+    "file": "bmw_m2_f87_rig.glb"
+  },
+  {
+    "vehicle": "bmw-m4-g82",
+    "file": "bmw_m4_g82_rig.glb"
+  },
+  {
+    "vehicle": "audi-rs3-8y",
+    "file": "audi_rs3_8y_rig.glb"
+  },
+  {
+    "vehicle": "mercedes-amg-c63-s",
+    "file": "mercedes_amg_c63_s_rig.glb"
+  },
+  {
+    "vehicle": "porsche-911-gt3",
+    "file": "porsche_911_gt3_rig.glb"
+  },
+  {
+    "vehicle": "alpine-a110-s",
+    "file": "alpine_a110_s_rig.glb"
+  },
+  {
+    "vehicle": "toyota-gr-supra-a90",
+    "file": "toyota_gr_supra_a90_rig.glb"
+  },
+  {
+    "vehicle": "ford-mustang-dark-horse",
+    "file": "ford_mustang_dark_horse_rig.glb"
+  },
+  {
+    "vehicle": "chevrolet-corvette-c8",
+    "file": "chevrolet_corvette_c8_rig.glb"
+  },
+  {
+    "vehicle": "mazda-mx5-nd",
+    "file": "mazda_mx5_nd_rig.glb"
+  },
+  {
+    "vehicle": "lotus-emira-v6",
+    "file": "lotus_emira_v6_rig.glb"
+  },
+  {
+    "vehicle": "ferrari-458-italia",
+    "file": "ferrari_458_italia_rig.glb"
+  }
+]

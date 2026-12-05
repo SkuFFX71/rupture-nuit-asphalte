@@ -1,0 +1,352 @@
+{
+  "version": 1,
+  "starterCar": "bmw-116i-e87",
+  "cars": {
+    "bmw-116i-e87": "BMW 116i E87",
+    "bmw-m3-e30": "BMW M3 E30",
+    "bmw-m3-e92": "BMW M3 E92",
+    "bmw-m5-f90": "BMW M5 F90",
+    "volkswagen-golf-r": "Volkswagen Golf R",
+    "alpine-a110-s": "Alpine A110 S",
+    "audi-rs3-8y": "Audi RS3 Sportback",
+    "bmw-316i-e46": "BMW 316i E46",
+    "bmw-m2-f87": "BMW M2 F87",
+    "bmw-m3-e46": "BMW M3 E46",
+    "bmw-m4-g82": "BMW M4 G82",
+    "chevrolet-corvette-c8": "Chevrolet Corvette C8",
+    "ferrari-458-italia": "Ferrari 458 Italia",
+    "ford-mustang-dark-horse": "Ford Mustang Dark Horse",
+    "lotus-emira-v6": "Lotus Emira V6",
+    "mazda-mx5-nd": "Mazda MX-5 ND",
+    "mercedes-amg-c63-s": "Mercedes-AMG C63 S",
+    "porsche-911-gt3": "Porsche 911 GT3",
+    "toyota-gr-supra-a90": "Toyota GR Supra"
+  },
+  "intro": [
+    {
+      "speaker": "Narration",
+      "text": "Bourgogne, la nuit. Six pilotes tiennent les routes de la région : la Blacklist."
+    },
+    {
+      "speaker": "Narration",
+      "text": "Personne ne sait encore qui tu es. Pour les approcher, il faut d'abord te faire un nom."
+    },
+    {
+      "speaker": "Narration",
+      "text": "Deux courses de rue t'attendent. Gagne-les, et ils viendront te chercher."
+    }
+  ],
+  "prologue": [
+    "ouverture",
+    "cote"
+  ],
+  "noticed": [
+    {
+      "speaker": "Narration",
+      "text": "Deux victoires. Ton nom circule sur les parkings de Dijon à Mâcon."
+    },
+    {
+      "speaker": "Narration",
+      "text": "La Blacklist t'a remarqué. Pour défier un pilote, remplis ses conditions : victoires et réputation."
+    },
+    {
+      "speaker": "Narration",
+      "text": "Chaque pilote battu te laisse sa voiture. Le numéro 1 t'attend tout en haut."
+    }
+  ],
+  "ending": [
+    {
+      "speaker": "Méridien",
+      "text": "Personne n'avait jamais pris ma place. Les routes sont à toi, maintenant."
+    },
+    {
+      "speaker": "Narration",
+      "text": "Numéro 1 de la Blacklist. Toute la région connaît ton nom."
+    }
+  ],
+  "rewards": {
+    "purseShare": [
+      1.0,
+      0.4,
+      0.2,
+      0.0
+    ],
+    "winReputation": 1000,
+    "reputationPerRivalBeaten": 250,
+    "podiumReputation": 400,
+    "repeatFraction": 0.3,
+    "duelReputation": 2500
+  },
+  "racers": [
+    {
+      "name": "Lucas",
+      "car": "bmw-316i-e46",
+      "skill": 0.84
+    },
+    {
+      "name": "Inès",
+      "car": "volkswagen-golf-r",
+      "skill": 0.86
+    },
+    {
+      "name": "Bastien",
+      "car": "bmw-m3-e46",
+      "skill": 0.88
+    },
+    {
+      "name": "Yanis",
+      "car": "bmw-m2-f87",
+      "skill": 0.9
+    },
+    {
+      "name": "Clara",
+      "car": "mercedes-amg-c63-s",
+      "skill": 0.91
+    },
+    {
+      "name": "Hugo",
+      "car": "ford-mustang-dark-horse",
+      "skill": 0.92
+    }
+  ],
+  "racerLines": {
+    "start": [
+      "On va voir ce que tu vaux, le nouveau.",
+      "Reste dans mes rétros, c'est tout ce que je te demande.",
+      "Encore un qui veut entrer dans la Blacklist ?"
+    ],
+    "passed": [
+      "Pas mal… profite, ça va pas durer.",
+      "Hé ! Tu sors d'où, toi ?",
+      "Chance de débutant."
+    ],
+    "ahead": [
+      "Tu vois mes feux ? Habitue-toi.",
+      "Trop lent, le nouveau !"
+    ],
+    "bump": [
+      "Fais gaffe à ma caisse !",
+      "Tu veux jouer à ça ?"
+    ],
+    "lose": [
+      "Ok… t'es pas mauvais.",
+      "La prochaine fois, je te laisse pas d'ouverture."
+    ],
+    "win": [
+      "Reviens quand tu sauras conduire.",
+      "Rentre chez toi."
+    ]
+  },
+  "rivals": [
+    {
+      "rank": 6,
+      "name": "Silex",
+      "car": "mazda-mx5-nd",
+      "duel": "silex",
+      "wins": 3,
+      "reputation": 3000,
+      "skill": 0.9,
+      "bio": "Petite voiture, gros ego. Il passe partout et ne lâche jamais une corde.",
+      "lines": {
+        "intro": [
+          "Deux courses gagnées et tu te crois prêt ? Moi, je suis le premier mur.",
+          "Ma Mazda pèse rien. Toi, tu vas peser lourd dans le classement."
+        ],
+        "taunt": [
+          "Le dernier de la liste, c'est quand même mieux que toi."
+        ],
+        "passed": [
+          "Hé ! Rends-moi cette trajectoire !",
+          "Tu freines tard… pour l'instant."
+        ],
+        "ahead": [
+          "Dans les virages, personne me suit."
+        ],
+        "bump": [
+          "Touche pas à ma Mazda !"
+        ],
+        "lose": [
+          "Prends-la. Mais t'as encore cinq noms au-dessus de toi."
+        ],
+        "win": [
+          "Retourne t'entraîner sur les parkings."
+        ]
+      }
+    },
+    {
+      "rank": 5,
+      "name": "Mistral",
+      "car": "audi-rs3-8y",
+      "duel": "mistral",
+      "wins": 4,
+      "reputation": 6000,
+      "skill": 0.92,
+      "bio": "Cinq cylindres et quatre roues motrices. Il démarre comme un canon, beau temps ou pluie.",
+      "lines": {
+        "intro": [
+          "Silex ? Un échauffement. Moi, je pars avant que tu passes la seconde.",
+          "Écoute ce cinq cylindres. C'est le dernier son que t'entendras de près."
+        ],
+        "taunt": [
+          "Le vent tourne pas pour tout le monde."
+        ],
+        "passed": [
+          "Impossible… t'as triché au départ ?",
+          "Ne t'habitue pas à cette vue."
+        ],
+        "ahead": [
+          "Quattro, petit. Ça accroche partout."
+        ],
+        "bump": [
+          "Tu me rayes, tu paies !"
+        ],
+        "lose": [
+          "Le vent a tourné. Prends l'Audi."
+        ],
+        "win": [
+          "Trop de vent pour toi."
+        ]
+      }
+    },
+    {
+      "rank": 4,
+      "name": "Virage",
+      "car": "alpine-a110-s",
+      "duel": "virage",
+      "wins": 5,
+      "reputation": 10000,
+      "skill": 0.94,
+      "bio": "Ancienne pilote de rallye. Le Morvan, elle le connaît virage par virage.",
+      "lines": {
+        "intro": [
+          "Les lignes droites, c'est pour les touristes. Ici, tout se joue en courbe.",
+          "Mon Alpine danse. La tienne, elle va juste tomber."
+        ],
+        "taunt": [
+          "Chaque virage du Morvan porte mon nom."
+        ],
+        "passed": [
+          "Joli freinage. Ne recommence pas.",
+          "Tu as coupé… impressionnant."
+        ],
+        "ahead": [
+          "Regarde comment on enroule, et prends des notes."
+        ],
+        "bump": [
+          "On ne touche pas une Alpine !"
+        ],
+        "lose": [
+          "Tu as trouvé la bonne trajectoire. L'Alpine est à toi."
+        ],
+        "win": [
+          "Trop large, trop tôt, trop lent."
+        ]
+      }
+    },
+    {
+      "rank": 3,
+      "name": "Quartz",
+      "car": "toyota-gr-supra-a90",
+      "duel": "quartz",
+      "wins": 6,
+      "reputation": 15000,
+      "skill": 0.96,
+      "bio": "Précis comme une horloge du Jura. Il ne fait jamais deux fois la même erreur.",
+      "lines": {
+        "intro": [
+          "J'ai étudié tes courses. Tu prends toujours le même virage trop large.",
+          "Ma Supra est réglée au millimètre. Toi, tu improvises."
+        ],
+        "taunt": [
+          "Les montres du Jura sont moins précises que moi."
+        ],
+        "passed": [
+          "Intéressant. Je n'avais pas prévu ça.",
+          "Erreur notée. Elle ne se reproduira pas."
+        ],
+        "ahead": [
+          "Écart constant. Tout se passe comme prévu."
+        ],
+        "bump": [
+          "Contact inutile. Tu perds du temps."
+        ],
+        "lose": [
+          "Mes calculs étaient faux. La Supra est à toi."
+        ],
+        "win": [
+          "Résultat conforme à mes prévisions."
+        ]
+      }
+    },
+    {
+      "rank": 2,
+      "name": "Alizé",
+      "car": "porsche-911-gt3",
+      "duel": "alize",
+      "wins": 8,
+      "reputation": 22000,
+      "skill": 0.98,
+      "bio": "Reine des cols du Jura. Sa 911 monte à 9 000 tours et elle aime l'entendre.",
+      "lines": {
+        "intro": [
+          "Au-dessus de moi, il n'y a plus que Méridien. Et tu ne le verras jamais.",
+          "Tu entends ce flat-six ? Ça, c'est 9 000 tours de mauvaise nouvelle."
+        ],
+        "taunt": [
+          "Là-haut, l'air est rare. Tu vas étouffer."
+        ],
+        "passed": [
+          "Tu as du culot. J'aime ça… un peu.",
+          "Ne te retourne pas, j'arrive."
+        ],
+        "ahead": [
+          "Les cols, c'est chez moi."
+        ],
+        "bump": [
+          "Pas de contact sur ma GT3 !"
+        ],
+        "lose": [
+          "Personne ne m'avait doublée ici. Prends la 911, tu l'as méritée."
+        ],
+        "win": [
+          "Trop haut pour toi."
+        ]
+      }
+    },
+    {
+      "rank": 1,
+      "name": "Méridien",
+      "car": "ferrari-458-italia",
+      "duel": "meridien",
+      "wins": 10,
+      "reputation": 30000,
+      "skill": 1.0,
+      "bio": "Le numéro 1. Personne ne sait d'où il vient. Il n'a jamais perdu une course à Dijon.",
+      "lines": {
+        "intro": [
+          "Tu as battu cinq pilotes pour arriver jusqu'ici. Ce soir, tu rentres à pied.",
+          "Toute la région regarde. Ne les déçois pas trop vite."
+        ],
+        "taunt": [
+          "La Blacklist, c'est moi."
+        ],
+        "passed": [
+          "Enfin un adversaire.",
+          "Ça ne suffira pas."
+        ],
+        "ahead": [
+          "Tu cours après une ombre."
+        ],
+        "bump": [
+          "Tu oses toucher la 458 ?"
+        ],
+        "lose": [
+          "Personne n'avait jamais pris ma place."
+        ],
+        "win": [
+          "Reste où tu es. Numéro 2, c'est déjà bien."
+        ]
+      }
+    }
+  ]
+}

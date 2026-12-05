@@ -6,6 +6,8 @@ on:
       - 'unreal/Tools/verify-region-runtime.py'
       - 'unreal/Tools/build-region-traffic.py'
       - 'unreal/Tools/build-destinations.py'
+      - 'unreal/Tools/build-career.py'
+      - 'unreal/Career/**'
       - '.github/workflows/unreal-region-runtime.yml'
   workflow_dispatch:
 jobs:
@@ -23,6 +25,7 @@ jobs:
       - run: node --experimental-default-type=module unreal/Tools/pack-region-runtime.mjs --out /tmp/region
       - run: python unreal/Tools/build-region-traffic.py /tmp/region
       - run: python unreal/Tools/build-destinations.py /tmp/region
+      - run: python unreal/Tools/build-career.py /tmp/region
       - run: python unreal/Tools/verify-region-runtime.py /tmp/region
       - uses: actions/upload-artifact@v4
         with:

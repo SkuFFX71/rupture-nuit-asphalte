@@ -98,7 +98,9 @@
         if (point && car.config.tires) {
           const tires = car.config.tires;
           wheel.surface = car.ground.surface(point.x, point.z,onDeck);
-          const grip = tires.surface[wheel.surface] ?? tires.surface.asphalt;
+          // La météo (si le terrain la fournit) module l'adhérence : chaussée mouillée, aquaplaning.
+          const speed = Math.hypot(car.body.linvel().x, car.body.linvel().z);
+          const grip = car.ground.grip ? car.ground.grip(wheel.surface, speed, tires.surface) : tires.surface[wheel.surface] ?? tires.surface.asphalt;
           const driveGrip = tires.driveSurface?.[wheel.surface] ?? grip;
           const response = 1 - Math.exp(-dt / tires.gripResponseSeconds);
           wheel.grip = (wheel.grip ?? grip) + (grip - (wheel.grip ?? grip)) * response;
@@ -128,7 +130,7 @@
     const loadFactor = (Math.max(cfg.minLoadForSensitivity, wheel.load) / cfg.referenceLoad) ** -cfg.loadSensitivity;
     const temp = Math.abs(wheel.temperature - cfg.optimalTemperature) / cfg.temperatureGripWidth;
     const tempFactor = 1 - Math.min(cfg.maximumTemperatureGripLoss, temp * temp * cfg.temperatureGripGain);
-    return wheel.load * surface * loadFactor * tempFactor * (1 - cfg.wornGripLoss * wheel.wear);
+    return wheel.load * surface * loadFactor * tempFactor * (1 - cfg.wornGripLoss * wheel.wear) * (wheel.flat ? .38 : 1);
   }
 
   function wheelOmega(previous, drive, brake, inertia, dt, radius, groundOmega, force) {
@@ -214,7 +216,7 @@
           const lateralDemand = rawY(wheel.omega);
           const demand = Math.hypot(rawX(wheel.omega), lateralDemand);
           const fx = force(wheel.omega), fy = maxY * lateralDemand / Math.max(1, demand);
-          const rolling = (cfg.rollingResistance[kind] ?? cfg.rollingResistance.asphalt) * wheel.load * clamp(longitudinal / cfg.rollingSpeedFloor, -1, 1);
+          const rolling = (cfg.rollingResistance[kind] ?? cfg.rollingResistance.asphalt) * (wheel.flat ? 6 : 1) * wheel.load * clamp(longitudinal / cfg.rollingSpeedFloor, -1, 1);
           wheel.force = add(mul(forward, fx - rolling), mul(side, fy));
           wheel.usage = Math.min(1, demand);
           body.addForceAtPoint(wheel.force, wheel.hit, true);
@@ -246,7 +248,7 @@
 
   const engine = {
     reset(car) {
-      car.engine = { omega: car.config.engine.idleRpm / RPM, torque: 0, reaction: 0, limited: false };
+      car.engine = { omega: car.config.engine.idleRpm / RPM, torque: 0, reaction: 0, limited: false, boost: 0, temperature: 90, overheating: false };
     },
     step(car, input, dt) {
       const cfg = car.config.engine, state = car.engine;
@@ -257,7 +259,24 @@
       const modulation=car.config.driftAssist&&!input.handbrake?1-.27*clamp(rearSlip/1.1,0,1):1;
       const stable=roadStability(car,input);
       const roadModulation=stable?1-stable.blend*Math.max(stable.oversteer*.68,stable.yawExcess*.32):1;
-      const throttle=requested*modulation*roadModulation*(1-.72*car.damage.engine);
+      let throttle=requested*modulation*roadModulation*(1-.72*car.damage.engine);
+      // Liquide de refroidissement : ~90 °C normalement. Un radiateur abîmé chauffe en charge ;
+      // au-delà de 118 °C le calculateur passe en mode dégradé (puissance réduite) jusqu'à 108 °C.
+      const radiator=car.damage.radiator||0;
+      const heatTarget=90+radiator*(40+45*requested);
+      state.temperature+=(heatTarget-state.temperature)*(1-Math.exp(-dt/(heatTarget>state.temperature?45:70)));
+      state.overheating=state.temperature>118||(state.overheating&&state.temperature>108);
+      if(state.overheating)throttle=Math.min(throttle,.4);
+      // Turbo : la courbe de couple correspond à la pression pleine ; la pression monte avec un temps de réponse
+      // et seulement au-dessus du régime où le turbo commence à souffler (temps de réponse réel du turbo).
+      const turbo=cfg.turbo;
+      if(turbo){
+        const spool=clamp((rpm-turbo.spoolRpm)/Math.max(1,turbo.fullRpm-turbo.spoolRpm),0,1);
+        const target=throttle*spool;
+        const tau=target>state.boost?turbo.response:turbo.response*.45;
+        state.boost+=(target-state.boost)*(1-Math.exp(-dt/tau));
+        throttle=throttle*(1-turbo.share)+turbo.share*state.boost;
+      }
       const drag = cfg.engineBrakeBase + cfg.engineBrakePerRad * state.omega;
       const idleTorque = drag + (cfg.idleRpm / RPM - state.omega) * cfg.idleGain;
       state.torque = (state.limited ? 0 : sampleTorque(cfg.torqueCurve, rpm) * throttle)
@@ -388,16 +407,19 @@
     },
     step(car, input, dt) {
       const cfg = car.config.brakes, pedal = clamp(input.brake || 0, 0, 1);
-      const stable=pedal<.55?roadStability(car,input):null;
+      const stable=roadStability(car,input);
       // Selective braking generates a corrective yaw moment via the actual tire forces.
-      const esc=stable?clamp((Math.abs(stable.error)-.12)/.65,0,1)*stable.blend:0;
+      const esc=stable?clamp((Math.abs(stable.error)-(stable.sport?.22:.10))/.45,0,1)*stable.blend:0;
       const correctSide=stable?Math.sign(stable.error):0;
+      // Survirage : on freine surtout l'avant ; sous-virage : surtout l'arrière.
+      const escFront=stable?.understeer ? .35 : 1, escRear=stable?.understeer ? 1 : .45;
       const serviceTorque = cfg.maxTorque * pedal * (1 + ((cfg.serviceBoost ?? 1) - 1) * pedal);
       for (const wheel of car.wheels) {
         wheel.absPressure=1;
         const fade = 1 - cfg.maximumFade * clamp((wheel.brakeTemperature - cfg.fadeFrom) / (cfg.fadeTo - cfg.fadeFrom), 0, 1);
         const bias = wheel.front ? cfg.frontBias : 1 - cfg.frontBias;
-        const intervention=stable&&wheel.front&&wheel.side===correctSide&&wheel.hit?cfg.maxTorque*.10*esc*(1-pedal):0;
+        const share=wheel.front?escFront:escRear;
+        const intervention=stable&&wheel.side===correctSide&&wheel.hit?cfg.maxTorque*.32*share*esc*(1-.6*pedal):0;
         const service = (serviceTorque * bias * .5+intervention)*fade;
         wheel.serviceBrake=service;
         wheel.brake = service + (!wheel.front && input.handbrake ? cfg.handbrakeTorquePerRearWheel : 0);
@@ -424,8 +446,12 @@
   };
 
   // Road stability assistance: use measured tire contact, not a velocity clamp.
+  // Modes ESP : 'on' (standard), 'sport' (intervient plus tard), 'off' (coupé).
+  // L'ESP ne touche jamais au volant : il agit seulement par freinage sélectif et réduction des gaz.
   function roadStability(car,input){
-    if(car.config.stabilityAssist===false||car.config.driftAssist||input.handbrake)return null;
+    const mode=input.esc??'on';
+    if(mode==='off'||car.config.stabilityAssist===false||car.config.driftAssist||input.handbrake)return null;
+    const sport=mode==='sport';
     const contacts=car.wheels.filter(w=>w.hit&&w.load>150);
     if(contacts.length<3||contacts.some(w=>w.surface!=='asphalt'&&w.surface!=='wet'))return null;
     const q=car.body.rotation(),velocity=car.body.linvel();
@@ -442,9 +468,11 @@
     // The velocity vector should align with the heading; a positive beta calls for positive yaw.
     const desired=desiredYaw+clamp(beta*2.0,-.55,.55);
     const error=desired-yaw;
-    const oversteer=clamp((Math.abs(beta)-.045)/.17,0,1);
-    const yawExcess=clamp((Math.abs(error)-.10)/.60,0,1);
-    return {speed,beta,yaw,blend,maxAngle,desiredYaw,error,oversteer,yawExcess,grip};
+    const oversteer=clamp((Math.abs(beta)-(sport?.10:.045))/.17,0,1);
+    const yawExcess=clamp((Math.abs(error)-(sport?.22:.10))/.60,0,1);
+    // Sous-virage : la voiture tourne moins que ce que demandent les roues avant.
+    const understeer=Math.abs(yaw)<Math.abs(desiredYaw)&&yaw*desiredYaw>=0;
+    return {speed,beta,yaw,blend,maxAngle,desiredYaw,error,oversteer,yawExcess,grip,sport,understeer};
   }
 
   const steering = {
@@ -458,20 +486,15 @@
       const forward = rotate(orientation, v(0, 0, 1));
       const along = dot(velocity, forward);
       const slide = Math.atan2(dot(velocity, side), Math.max(1, along));
-      let available = Math.max(cfg.minimumHighSpeedFraction, 1 / (1 + (speed / cfg.highSpeedReference) ** 2));
-      if (along > 4 && command * slide > 0 && command * car.body.angvel().y < 0) {
+      // Un volant physique (input.directSteer) agit en direct, avec une démultiplication fixe comme une vraie crémaillère.
+      // L'aide qui réduit le braquage avec la vitesse ne concerne que le clavier et la manette.
+      let available = input.directSteer ? 1 : Math.max(cfg.minimumHighSpeedFraction, 1 / (1 + (speed / cfg.highSpeedReference) ** 2));
+      if (!input.directSteer && along > 4 && command * slide > 0 && command * car.body.angvel().y < 0) {
         const correction = clamp((Math.abs(slide) - cfg.counterSteerStart) / (cfg.counterSteerFull - cfg.counterSteerStart), 0, 1);
         available += Math.max(0, cfg.counterSteerMinimumFraction - available) * correction;
       }
-      let target=Math.sign(command)*Math.abs(command)**cfg.steeringCurve*available*cfg.maxWheelAngle;
-      const stable=roadStability(car,input);
-      if(stable){
-        const limit=Math.min(Math.abs(target),stable.maxAngle);
-        target+=(Math.sign(target)*limit-target)*stable.blend;
-        // Countersteer smoothly as the rear starts sliding; allow driver input to dominate small slips.
-        const recovery=clamp(stable.beta*.72-stable.yaw*.025,-.18,.18);
-        target+=(recovery-target)*stable.oversteer*stable.blend*.58;
-      }
+      const curve=input.directSteer?1:cfg.steeringCurve;
+      let target=Math.sign(command)*Math.abs(command)**curve*available*cfg.maxWheelAngle;
       if(car.config.driftAssist&&along>4&&!input.handbrake){
         const blend=clamp((Math.abs(slide)-.12)/.30,0,1)*.38*(1-.7*Math.abs(command));
         const correction=clamp(slide-.10*car.body.angvel().y,-cfg.maxWheelAngle,cfg.maxWheelAngle);
@@ -614,6 +637,13 @@
       const d=this.damage;
       d[zone]=Math.min(1,d[zone]+severity*(1-.25*d[zone]));
       d.engine=Math.min(1,d.engine+severity*(zone==='front'?.60:zone==='rear'?.30:.20));
+      if(zone==='front')d.radiator=Math.min(1,(d.radiator||0)+severity*.9);
+      // Un choc violent contre une bordure ou un mur peut crever le pneu du côté touché.
+      if(severity>.35&&Math.random()<(severity-.35)*1.3){
+        const front=zone==='front'||(zone!=='rear'&&forward>0), side=zone==='left'?-1:zone==='right'?1:(right>0?1:-1);
+        const wheel=this.wheels?.find(w=>w.front===front&&w.side===side);
+        if(wheel&&!wheel.flat){wheel.flat=true;wheel.radius*=.9;d.flat=(d.flat||0)+1;}
+      }
       d.lastImpact=speed*3.6;
       this.damageRevision++;
       this.impactCooldown=.11;

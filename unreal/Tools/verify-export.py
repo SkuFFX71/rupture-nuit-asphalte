@@ -3,6 +3,23 @@ from PIL import Image
 root=pathlib.Path(sys.argv[1]);m=json.loads((root/'manifest.json').read_text())
 assert m['assets'] and m['tiles'] and all(t['buildings']>=0 and t['roadSegments']>=0 for t in m['tiles'])
 assert set(t['key'] for t in m['tiles'])==set(a['tile'] for a in m['assets'] if a['kind']=='terrain')
+# Not mirrored: glTF is right-handed with Y up, so with X east the north must be -Z.
+assert 'Z south' in m['axes'],'Export axes must be X east, Y up, Z south (Z north mirrors the map)'
+import struct
+def check_winding(a):
+    f=root/a['file'];g=json.loads(f.read_text());raw=(f.parent/g['buffers'][0]['uri']).read_bytes()
+    up=total=0
+    for p in g['meshes'][0]['primitives']:
+        acc=g['accessors'][p['attributes']['POSITION']];view=g['bufferViews'][acc['bufferView']]
+        pts=struct.unpack_from(f"<{acc['count']*3}f",raw,view['byteOffset'])
+        for t in range(0,len(pts),9):
+            ax,ay,az,bx,by,bz,cx,cy,cz=pts[t:t+9]
+            ny=(bz-az)*(cx-ax)-(bx-ax)*(cz-az)
+            if abs(ny)>1e-6:total+=1;up+=ny>0
+    return up,total
+for a in m['assets']:
+    if a['kind']=='terrain':
+        up,total=check_winding(a);assert total and up/total>.99,('Terrain faces must wind upward after the axis conversion',a['file'],up,total)
 for a in m['assets']:
     f=root/a['file'];g=json.loads(f.read_text());raw=(f.parent/g['buffers'][0]['uri']).read_bytes()
     assert len(raw)==g['buffers'][0]['byteLength']

@@ -142,9 +142,13 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
   TArray<int32> Tri;Tri.Reserve(NT);for(int32 K=0;K<NT;++K){const int32 V=R.Read(2);if(V>=NV)return nullptr;Tri.Add(V);}
   if(!R.Ok)return nullptr;
   for(int32 Q=0;Q+1<Rings.Num();++Q){
+   // Outer ring walls face away from the building, hole walls face into the courtyard,
+   // whatever the ring winding stored in the source data.
+   double Area=0;for(int32 K=Rings[Q];K<Rings[Q+1];++K){const FVector& A=Foot[K];const FVector& B=Foot[K+1<Rings[Q+1]?K+1:Rings[Q]];Area+=A.X*B.Y-B.X*A.Y;}
+   const double Outward=((Area>=0)==(Q==0))?1.:-1.;
    for(int32 K=Rings[Q];K<Rings[Q+1];++K){
     const FVector A=Foot[K],B=Foot[K+1<Rings[Q+1]?K+1:Rings[Q]];const double Len=FVector::Dist2D(A,B);if(Len<.05)continue;
-    const FVector N=Co.Normal(FVector(B.Y-A.Y,A.X-B.X,0).GetSafeNormal());
+    const FVector N=Co.Normal(FVector(B.Y-A.Y,A.X-B.X,0).GetSafeNormal()*Outward);
     Data->Walls.Polygon({Co.Point(A),Co.Point(B),Co.Point(FVector(B.X,B.Y,Top)),Co.Point(FVector(A.X,A.Y,Top))},N,{FVector2D(0,0),FVector2D(Len*.5,0),FVector2D(Len*.5,(Top-B.Z)*.5),FVector2D(0,(Top-A.Z)*.5)});
    }
   }
@@ -152,8 +156,13 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
    int32 K=FVector::Dist2D(Foot[0],Foot[1])>=FVector::Dist2D(Foot[1],Foot[2])?0:1;
    FVector A=Foot[K],B=Foot[(K+1)%4],C=Foot[(K+2)%4],D=Foot[(K+3)%4];A.Z=B.Z=C.Z=D.Z=Top;
    FVector L=(A+D)*.5,M=(B+C)*.5;L.Z=M.Z=Top+Rise;
+   const FVector Centre=(A+B+C+D)*.25;
    auto Roof=[&](TArray<FVector> Poly,FSection& S){
-    FVector Normal=FVector::CrossProduct(Poly[1]-Poly[0],Poly[2]-Poly[0]).GetSafeNormal();if(Normal.Z<0)Normal=-Normal;
+    FVector Normal=FVector::CrossProduct(Poly[1]-Poly[0],Poly[2]-Poly[0]).GetSafeNormal();
+    if(FMath::Abs(Normal.Z)<.2){
+     // Gable end: vertical triangle, face it away from the building centre.
+     const FVector Mid=(Poly[0]+Poly[1]+Poly[2])/3.;if(FVector::DotProduct(Normal,Mid-Centre)<0)Normal=-Normal;
+    }else if(Normal.Z<0)Normal=-Normal;
     TArray<FVector2D> UV;for(FVector& V:Poly){UV.Add(FVector2D(V.X*.5,-V.Y*.5));V=Co.Point(V);}S.Polygon(Poly,Co.Normal(Normal),UV);
    };
    Roof({A,B,M,L},Data->Roof);Roof({M,C,D,L},Data->Roof);Roof({A,L,D},Data->Walls);Roof({B,C,M},Data->Walls);
@@ -169,6 +178,12 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
 ARuptureRegion::ARuptureRegion(){PrimaryActorTick.bCanEverTick=true;PrimaryActorTick.TickInterval=.25f;SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));}
 void ARuptureRegion::BeginPlay(){
  Super::BeginPlay();DataDirectory=FPaths::ProjectContentDir()/TEXT("RuptureRegion");
+ // Seen from above in Unreal (left-handed), east must be 90 degrees clockwise from north.
+ // Levels imported before the fix stored mirrored axes: correct them so streamed sectors are not mirrored.
+ if(FVector::CrossProduct(NorthDirection,EastDirection).Z<=0){
+  UE_LOG(LogTemp,Warning,TEXT("Rupture: mirrored east/north axes in this level, corrected. Re-run the import to rebuild the pilot area."));
+  NorthDirection=-NorthDirection;
+ }
  FString Json;if(!FFileHelper::LoadFileToString(Json,*(DataDirectory/TEXT("index.json")))){UE_LOG(LogTemp,Error,TEXT("Rupture: regional data not found: %s"),*DataDirectory);bIndexFailed=true;return;}
  TSharedPtr<FJsonObject> Root;auto Reader=TJsonReaderFactory<>::Create(Json);
  if(!FJsonSerializer::Deserialize(Reader,Root)||!Root.IsValid()){bIndexFailed=true;return;}
