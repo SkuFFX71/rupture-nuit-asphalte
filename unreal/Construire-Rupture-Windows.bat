@@ -13,6 +13,7 @@ if not exist "%UE_ROOT%\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" (echo Unreal
 if not exist "%RUPTURE_EXPORT%\traffic-routes.json" (echo Paquet gameplay absent. & exit /b 1)
 if not exist "Content\RuptureRegion\index.json" (echo Paquet regional absent. & exit /b 1)
 where python >nul 2>nul || (echo Python necessaire pour verifier les donnees. & exit /b 1)
+python Tools\build-career.py Content\RuptureRegion || exit /b 1
 python Tools\verify-region-runtime.py Content\RuptureRegion || exit /b 1
 python Tools\verify-gameplay.py "%RUPTURE_EXPORT%" || exit /b 1
 call "%UE_ROOT%\Engine\Build\BatchFiles\Build.bat" RupturePCEditor Win64 Development -Project="%PROJECT%" -WaitMutex -NoHotReloadFromIDE -NoUBA -NoUbaLocal -MaxParallelActions=1

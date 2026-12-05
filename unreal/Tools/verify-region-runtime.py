@@ -36,3 +36,18 @@ if 'destinations' in m:
         assert all(math.isfinite(d[k]) for k in ('east','north','height','dirEast','dirNorth','snapDistance'))
         assert abs(math.hypot(d['dirEast'],d['dirNorth'])-1)<.00001 and 0<=d['snapDistance']<2500
     print('VERIFIED destinations',len(destinations))
+
+if 'career' in m:
+    import math
+    career=json.loads((folder/'career.json').read_text(encoding='utf-8'))
+    events=career['events'];assert len(events)==m['career']
+    ids=[e['id'] for e in events];assert len(set(ids))==len(ids)
+    rivals=career['blacklist']['rivals'];ranks={r['rank'] for r in rivals}
+    for e in events:
+        assert e['kind'] in ('prologue','event','duel') and len(e['points'])>=10 and e['length']>500
+        for east,north,h in e['points']:
+            assert (math.floor(east/4000),math.floor(north/4000)) in seen and math.isfinite(h)
+        if e['kind']=='duel':assert e['rival'] in ranks
+    assert all(any(e['kind']=='duel' and e['rival']==r for e in events) for r in ranks)
+    assert all(p in ids for p in career['blacklist']['prologue'])
+    print('VERIFIED career',len(events),'events,',len(rivals),'Blacklist rivals')

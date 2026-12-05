@@ -34,6 +34,8 @@ public:
  void RetryFailedSectors();
  const TArray<FRuptureDestination>& GetDestinations()const{return Destinations;}
  bool IsTravelPositionAvailable(const FVector& Position)const;
+ // Regional metres (east, north, height) to world centimetres, same frame as the streamed sectors.
+ FVector RegionToWorld(double East,double North,double Height)const{return (EastDirection*(East-OriginMetres.X)+NorthDirection*(North-OriginMetres.Y)+FVector::UpVector*(Height-OriginMetres.Z))*100.;}
  void GetNearbyTrafficPaths(const FVector& Position,bool bFoot,TArray<FRupturePath>& Out);
  float LoadingProgress() const;
  FString LoadingStatus() const;

@@ -14,6 +14,13 @@ class UCameraComponent;
 class UStaticMesh;
 class USkeletalMesh;
 class ARuptureRegion;
+class ARuptureCareer;
+class UMaterialInterface;
+class UWorld;
+
+// Shared helpers (defined in RuptureDrive.cpp).
+RUPTUREPC_API void RuptureFitCar(UStaticMeshComponent* Mesh,UStaticMesh* Asset,float Bottom,float YawOffset);
+RUPTUREPC_API bool RuptureRoadGround(UWorld* World,FVector& Position,AActor* Ignore);
 
 USTRUCT(BlueprintType)
 struct FRupturePath {
@@ -87,7 +94,25 @@ public:
  float DestinationBearing() const;
  float LoadingProgress() const;
  FString LoadingMessage() const;
+ // Career (Blacklist) access.
+ ARuptureRegion* GetRegion() const;
+ ARuptureTraffic* GetTraffic() const;
+ ARuptureCareer* GetCareer() const;
+ UStaticMesh* GetBeaconMesh() const;
+ UMaterialInterface* GetBeaconMaterial() const;
+ int32 GetCarIndex() const {return CarIndex;}
+ void SetCarIndex(int32 Index);
+ // Teleports and waits for the destination area to stream, like a trip (T). False if the sector is unavailable.
+ bool BeginTransfer(const FVector& Where,float Yaw);
+ // Holds the car still (cinematics, countdown, results).
+ void SetRaceLock(bool bLock);
 private:
+ UPROPERTY() TObjectPtr<ARuptureCareer> Career;
+ UPROPERTY() TObjectPtr<UStaticMesh> BeaconMesh;
+ UPROPERTY() TObjectPtr<UMaterialInterface> BeaconMaterial;
+ bool bRaceLock=false;
+ void CareerEvent();
+ void CareerBoard();
  UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> Chassis;
  UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Visual;
  UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> Arm;

@@ -40,6 +40,7 @@ jobs:
           node --experimental-default-type=module unreal/Tools/pack-region-runtime.mjs --out /tmp/drive-kit/Content/RuptureRegion
           python unreal/Tools/build-region-traffic.py /tmp/drive-kit/Content/RuptureRegion
           python unreal/Tools/build-destinations.py /tmp/drive-kit/Content/RuptureRegion
+          python unreal/Tools/build-career.py /tmp/drive-kit/Content/RuptureRegion
           python unreal/Tools/verify-region-runtime.py /tmp/drive-kit/Content/RuptureRegion
           cp -r unreal/Source unreal/Config unreal/RupturePC.uproject unreal/Ouvrir-Rupture-Conduite.bat unreal/Installer unreal/Construire-Rupture-Windows.bat unreal/Configurer-Rupture-Cache.bat unreal/README.md /tmp/drive-kit/
           rsync -a --exclude node_modules unreal/Tools/ /tmp/drive-kit/Tools/
