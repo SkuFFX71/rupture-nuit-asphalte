@@ -141,7 +141,10 @@
       }
       this.syncBodies(physics);
       // Accrochage avec le joueur : la voiture touchée s'arrête quelques secondes.
-      for (const car of this.cars) if (Math.hypot(car.x - player.x, car.z - player.z) < 3.2 && player.speed > 3) car.stopped = 6;
+      for (const car of this.cars) if (Math.hypot(car.x - player.x, car.z - player.z) < 3.2 && player.speed > 3) {
+        if (car.stopped <= 0) this.crashes = (this.crashes || 0) + 1;
+        car.stopped = 6;
+      }
     }
     stopDistance(car) {
       if (!this.aspect || !this.lights.length) return Infinity;
