@@ -180,3 +180,19 @@ console.log('High-speed road stability checks passed');
  console.log(`Turbo pressure after 0.1 s / 0.5 s / 2 s: ${boostAt.map(b=>(b*100).toFixed(0)+'%').join(' / ')}`);
  assert(boostAt[0]<.4&&boostAt[1]>.6&&boostAt[2]>.95,'Turbo pressure must build up over a few tenths of a second');
 }
+
+// Radiateur détruit : le moteur surchauffe en charge et passe en puissance réduite.
+{
+ const config=structuredClone(cfg);config.driftAssist=false;
+ const v=new P.Vehicle(R,config,{height:()=>0,surface:()=>'asphalt',buildings:()=>[]});
+ for(let i=0;i<120;i++)v.step(input);
+ v.damage.radiator=1;let seconds=0;
+ // Moteur en charge : pédale d'accélérateur enfoncée, embrayage débrayé.
+ for(let i=0;i<P.HZ*120&&!v.engine.overheating;i++){v.step({...input,throttle:1,clutch:1});seconds=(i+1)/P.HZ;}
+ console.log(`Destroyed radiator: overheating after ${seconds.toFixed(0)} s at ${v.engine.temperature.toFixed(0)} °C`);
+ assert(v.engine.overheating&&seconds>10,'A destroyed radiator must overheat the engine after a while, not instantly');
+ const healthy=new P.Vehicle(R,config,{height:()=>0,surface:()=>'asphalt',buildings:()=>[]});
+ for(let i=0;i<P.HZ*60;i++)healthy.step({...input,throttle:1,clutch:1});
+ assert(!healthy.engine.overheating&&healthy.engine.temperature<95,'A healthy engine stays around 90 °C');
+ v.dispose();healthy.dispose();
+}

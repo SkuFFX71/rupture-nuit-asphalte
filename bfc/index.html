@@ -6528,7 +6528,7 @@ const detailedRapier = (() => {const exports = {};"use strict";Object.defineProp
 //# sourceMappingURL=rapier.cjs.map
 
 return exports;})();
-</script><script src="physics.js?v=0.5.27-voitures"></script><script src="car-audio.js?v=1"></script><script src="rain.js?v=1"></script><script src="damage-visual.js?v=0.5.14"></script><script>
+</script><script src="physics.js?v=0.5.28-degats"></script><script src="car-audio.js?v=1"></script><script src="rain.js?v=1"></script><script src="damage-visual.js?v=0.5.14"></script><script>
 
 const detailedCarConfig = {
   "id": "m3-e46",
@@ -6712,6 +6712,21 @@ function showDriveNotice(text, ms = 2200) {
   hint.textContent = text;
   clearTimeout(showDriveNotice.timer);
   showDriveNotice.timer = setTimeout(() => { hint.innerHTML = hint.dataset.saved; delete hint.dataset.saved; }, ms);
+}
+// Avertissements de panne : crevaison et surchauffe.
+const WHEEL_NAMES = ['avant gauche', 'avant droit', 'arrière gauche', 'arrière droit'];
+function announceDetailedDamage(vehicle) {
+  const state = vehicle.alerts ??= { flats: 0, overheating: false };
+  const flats = vehicle.wheels.filter(w => w.flat);
+  if (flats.length > state.flats) {
+    const index = vehicle.wheels.indexOf(flats.at(-1));
+    // Les roues de la simulation sont dans le repère géographique (vue miroir) : gauche et droite échangées à l'écran.
+    const shown = isBfcActive() ? index ^ 1 : index;
+    showDriveNotice(`Crevaison ${WHEEL_NAMES[shown]} : la voiture tire et freine mal (R pour repartir)`, 4200);
+  }
+  state.flats = flats.length;
+  if (vehicle.engine.overheating && !state.overheating) showDriveNotice(`Moteur en surchauffe (${Math.round(vehicle.engine.temperature)} °C) : puissance réduite`, 4200);
+  state.overheating = vehicle.engine.overheating;
 }
 function cycleDetailedEsc() {
   detailedEsc = detailedEsc === 'on' ? 'sport' : detailedEsc === 'sport' ? 'off' : 'on';
@@ -6988,6 +7003,7 @@ function simulateDetailedDrive(dt) {
   prepareDetailedInput(dt, !started);
   if(isBfcActive())bfcRegion.scenery.syncVehicle(vehicle,bfcOriginX,bfcOriginZ);
   vehicle.step(detailedInput);
+  announceDetailedDamage(vehicle);
   const { position, orientation } = vehicle.current;
   const right = P.rotate(orientation, P.v(1, 0, 0)), forward = P.rotate(orientation, P.v(0, 0, 1));
   const velocity = vehicle.body.linvel(), acceleration = P.mul(P.sub(velocity, before), 1 / dt);
@@ -7087,7 +7103,7 @@ function drawDetailedDebug(now, dt) {
   detailedDebugTime = now;
   const kmh = (Math.hypot(player.v, player.u) * 3.6).toFixed(1);
   const gear = transmission.gear < 0 ? 'R' : transmission.gear;
-  $('detailed-readout').textContent = `${kmh} km/h · ${Math.round(player.rpm)} tr/min · ${gear} ${transmission.manual ? 'M' : 'A'} · ${Math.round(detailedFps)} FPS\n${Math.round(engine.torque)} Nm moteur · ${Math.round(transmission.output)} Nm aux essieux · ${player.gLat.toFixed(2)} g lat.`;
+  $('detailed-readout').textContent = `${kmh} km/h · ${Math.round(player.rpm)} tr/min · ${gear} ${transmission.manual ? 'M' : 'A'} · ${Math.round(detailedFps)} FPS\n${Math.round(engine.torque)} Nm moteur · ${Math.round(engine.temperature??90)} °C${engine.boost?` · turbo ${Math.round(engine.boost*100)} %`:''} · ${Math.round(transmission.output)} Nm aux essieux · ${player.gLat.toFixed(2)} g lat.`;
   wheels.forEach((wheel, index) => {
     const values = [wheel.hit ? Math.round(wheel.load) : 'Air', `${(wheel.slip * 100).toFixed(1)} %`, `${(wheel.slipAngle * 180 / Math.PI).toFixed(1)}°`, `${Math.round(wheel.temperature)}°`, Math.round(Math.hypot(wheel.force.x, wheel.force.y, wheel.force.z))];
     [...$('detailed-wheel-' + index).cells].slice(1).forEach((cell, i) => { cell.textContent = values[i]; });

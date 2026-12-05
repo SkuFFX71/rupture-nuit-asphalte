@@ -130,7 +130,7 @@
     const loadFactor = (Math.max(cfg.minLoadForSensitivity, wheel.load) / cfg.referenceLoad) ** -cfg.loadSensitivity;
     const temp = Math.abs(wheel.temperature - cfg.optimalTemperature) / cfg.temperatureGripWidth;
     const tempFactor = 1 - Math.min(cfg.maximumTemperatureGripLoss, temp * temp * cfg.temperatureGripGain);
-    return wheel.load * surface * loadFactor * tempFactor * (1 - cfg.wornGripLoss * wheel.wear);
+    return wheel.load * surface * loadFactor * tempFactor * (1 - cfg.wornGripLoss * wheel.wear) * (wheel.flat ? .38 : 1);
   }
 
   function wheelOmega(previous, drive, brake, inertia, dt, radius, groundOmega, force) {
@@ -216,7 +216,7 @@
           const lateralDemand = rawY(wheel.omega);
           const demand = Math.hypot(rawX(wheel.omega), lateralDemand);
           const fx = force(wheel.omega), fy = maxY * lateralDemand / Math.max(1, demand);
-          const rolling = (cfg.rollingResistance[kind] ?? cfg.rollingResistance.asphalt) * wheel.load * clamp(longitudinal / cfg.rollingSpeedFloor, -1, 1);
+          const rolling = (cfg.rollingResistance[kind] ?? cfg.rollingResistance.asphalt) * (wheel.flat ? 6 : 1) * wheel.load * clamp(longitudinal / cfg.rollingSpeedFloor, -1, 1);
           wheel.force = add(mul(forward, fx - rolling), mul(side, fy));
           wheel.usage = Math.min(1, demand);
           body.addForceAtPoint(wheel.force, wheel.hit, true);
@@ -248,7 +248,7 @@
 
   const engine = {
     reset(car) {
-      car.engine = { omega: car.config.engine.idleRpm / RPM, torque: 0, reaction: 0, limited: false, boost: 0 };
+      car.engine = { omega: car.config.engine.idleRpm / RPM, torque: 0, reaction: 0, limited: false, boost: 0, temperature: 90, overheating: false };
     },
     step(car, input, dt) {
       const cfg = car.config.engine, state = car.engine;
@@ -260,6 +260,13 @@
       const stable=roadStability(car,input);
       const roadModulation=stable?1-stable.blend*Math.max(stable.oversteer*.68,stable.yawExcess*.32):1;
       let throttle=requested*modulation*roadModulation*(1-.72*car.damage.engine);
+      // Liquide de refroidissement : ~90 °C normalement. Un radiateur abîmé chauffe en charge ;
+      // au-delà de 118 °C le calculateur passe en mode dégradé (puissance réduite) jusqu'à 108 °C.
+      const radiator=car.damage.radiator||0;
+      const heatTarget=90+radiator*(40+45*requested);
+      state.temperature+=(heatTarget-state.temperature)*(1-Math.exp(-dt/(heatTarget>state.temperature?45:70)));
+      state.overheating=state.temperature>118||(state.overheating&&state.temperature>108);
+      if(state.overheating)throttle=Math.min(throttle,.4);
       // Turbo : la courbe de couple correspond à la pression pleine ; la pression monte avec un temps de réponse
       // et seulement au-dessus du régime où le turbo commence à souffler (temps de réponse réel du turbo).
       const turbo=cfg.turbo;
@@ -630,6 +637,13 @@
       const d=this.damage;
       d[zone]=Math.min(1,d[zone]+severity*(1-.25*d[zone]));
       d.engine=Math.min(1,d.engine+severity*(zone==='front'?.60:zone==='rear'?.30:.20));
+      if(zone==='front')d.radiator=Math.min(1,(d.radiator||0)+severity*.9);
+      // Un choc violent contre une bordure ou un mur peut crever le pneu du côté touché.
+      if(severity>.35&&Math.random()<(severity-.35)*1.3){
+        const front=zone==='front'||(zone!=='rear'&&forward>0), side=zone==='left'?-1:zone==='right'?1:(right>0?1:-1);
+        const wheel=this.wheels?.find(w=>w.front===front&&w.side===side);
+        if(wheel&&!wheel.flat){wheel.flat=true;wheel.radius*=.9;d.flat=(d.flat||0)+1;}
+      }
       d.lastImpact=speed*3.6;
       this.damageRevision++;
       this.impactCooldown=.11;
