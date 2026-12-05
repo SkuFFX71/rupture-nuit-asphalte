@@ -6528,7 +6528,7 @@ const detailedRapier = (() => {const exports = {};"use strict";Object.defineProp
 //# sourceMappingURL=rapier.cjs.map
 
 return exports;})();
-</script><script src="physics.js?v=0.5.25-realisme"></script><script src="damage-visual.js?v=0.5.14"></script><script>
+</script><script src="physics.js?v=0.5.25-realisme"></script><script src="car-audio.js?v=1"></script><script src="damage-visual.js?v=0.5.14"></script><script>
 
 const detailedCarConfig = {
   "id": "m3-e46",
@@ -7837,9 +7837,19 @@ function updateWorkshopAudio(audio, active) {
   const sport=workshop.sound[setup.exhaust], boost=workshop.sound[setup.boost];
   const note=rpm*setup.cyl/120;
   const time=ctx.currentTime;
+  if(audio.car){
+    // Synthèse réaliste : moteur selon cylindres/régime/charge, pneus, roulement et vent.
+    gain.gain.setTargetAtTime(0,time,.05);
+    const tires=RuptureCarAudio.tireNoise(detailedVehicle.wheels);
+    audio.car.update({active,rpm,idleRpm:engine.idleRpm,redlineRpm:engine.redlineRpm,cylinders:setup.cyl,throttle,
+      load:Math.max(throttle,detailedVehicle.engine.limited?1:0),limited:detailedVehicle.engine.limited,
+      speed:Math.hypot(player.v,player.u),squeal:tires.squeal,gravel:tires.gravel,wet:tires.wet,
+      volume:sport?.volume||1,brightness:sport?.filter||1});
+  }else{
   osc.frequency.setTargetAtTime(note,time,.07);
   filter.frequency.setTargetAtTime((130+rpm*.060)*(sport?.filter||1),time,.12);
   gain.gain.setTargetAtTime(active?(.035+.030*throttle)*(sport?.volume||1):0,time,.09);
+  }
   harmonic.osc.frequency.setTargetAtTime(note*.5,time,.065);
   harmonic.gain.gain.setTargetAtTime(active&&sport?sport.harmonic*(.4+.6*throttle):0,time,.09);
   if(boost){
@@ -9599,7 +9609,7 @@ function start(){
  if(isBfcActive()){car.bodyCoat.color.set(careerProfile().paints[cars[selected].id]||cars[selected].color);if(!bfcStartVisit&&!careerCleared(careerRaces[0]))beginCareerRace(careerRaces[0]);}
 }
 function audioStart(){
- try{if(!engineAudio){const ctx=new AudioContext(),osc=ctx.createOscillator(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();osc.type='sawtooth';filter.type='lowpass';gain.gain.value=0;osc.connect(filter).connect(gain).connect(ctx.destination);osc.start();engineAudio={ctx,osc,filter,gain};installWorkshopAudio(engineAudio)}engineAudio.ctx.resume().catch(()=>{})}catch{}
+ try{if(!engineAudio){const ctx=new AudioContext(),osc=ctx.createOscillator(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();osc.type='sawtooth';filter.type='lowpass';gain.gain.value=0;osc.connect(filter).connect(gain).connect(ctx.destination);osc.start();engineAudio={ctx,osc,filter,gain};installWorkshopAudio(engineAudio);if(globalThis.RuptureCarAudio)engineAudio.car=RuptureCarAudio.create(ctx)}engineAudio.ctx.resume().catch(()=>{})}catch{}
 }
 function sound(){if(!engineAudio)return;const {ctx,osc,filter,gain}=engineAudio;const active=status==='racing';if(isBfcActive()&&detailedVehicle){updateWorkshopAudio(engineAudio,active);return}osc.frequency.setTargetAtTime(active?player.rpm*cars[selected].cyl/120:35,ctx.currentTime,.07);filter.frequency.setTargetAtTime(active?130+player.rpm*.060:100,ctx.currentTime,.12);gain.gain.setTargetAtTime(active?(.035+.030*Math.max(Number(down('ArrowUp','KeyW','KeyZ')),padInput.gas)):0,ctx.currentTime,.09)}
 function simulate(dt){
