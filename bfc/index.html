@@ -6528,7 +6528,7 @@ const detailedRapier = (() => {const exports = {};"use strict";Object.defineProp
 //# sourceMappingURL=rapier.cjs.map
 
 return exports;})();
-</script><script src="physics.js?v=0.5.28-degats"></script><script src="car-audio.js?v=1"></script><script src="rain.js?v=1"></script><script src="tire-marks.js?v=1"></script><script src="rival-driver.js?v=1"></script><script src="traffic.js?v=1"></script><script src="damage-visual.js?v=0.5.14"></script><script>
+</script><script src="physics.js?v=0.5.28-degats"></script><script src="car-audio.js?v=1"></script><script src="rain.js?v=1"></script><script src="tire-marks.js?v=1"></script><script src="rival-driver.js?v=1"></script><script src="traffic.js?v=2"></script><script src="damage-visual.js?v=0.5.14"></script><script>
 
 const detailedCarConfig = {
   "id": "m3-e46",
@@ -6714,7 +6714,18 @@ function showDriveNotice(text, ms = 2200) {
   showDriveNotice.timer = setTimeout(() => { hint.innerHTML = hint.dataset.saved; delete hint.dataset.saved; }, ms);
 }
 // Circulation civile (BFC) : voitures solides qui suivent les routes cartographiées autour du joueur.
-let bfcTraffic = null;
+let bfcTraffic = null, bfcSignalAspect = null;
+import('./traffic-signals.js').then(m => { bfcSignalAspect = m.signalAspect; }).catch(() => {});
+function bfcTrafficLights(x, z, radius) {
+  const out = [];
+  for (const tile of bfcRegion?.tiles?.values?.() || []) {
+    for (const [lx, lz, yaw, junction, phase, count] of tile.traffic?.lights || []) {
+      const wx = tile.originX + lx, wz = tile.originZ + lz;
+      if (Math.abs(wx - x) < radius && Math.abs(wz - z) < radius) out.push({ x: wx, z: wz, yaw, junction, phase, count });
+    }
+  }
+  return out;
+}
 const TRAFFIC_CAR_IDS = ['bmw-116i','bmw-118i','bmw-120i','golf-r20','mx5-nd','m5-f90','supra-a90','rs3-8y','c63-s','m3-e46'];
 let bfcTrafficOn = (() => { try { return localStorage.getItem('rupture-circulation') !== 'off'; } catch { return true; } })();
 function toggleBfcTraffic() {
@@ -6731,7 +6742,9 @@ function updateBfcTraffic(dt, vehicle) {
       eachRoad: (x, z, r, visit) => bfcRegion.eachRoad(x, z, r, visit),
       roadHeight: (x, z, yaw) => bfcRoadHeight(x, z, yaw),
       makeModel: spec => { const m = carModel(spec); attachImportedCar(m, spec); bfcScene.add(m.root); return m; },
-      removeModel: m => removeModel(m), specs: specs.length ? specs : cars.slice(0, 6) });
+      removeModel: m => removeModel(m), specs: specs.length ? specs : cars.slice(0, 6),
+      signals: bfcTrafficLights, aspect: (...args) => bfcSignalAspect ? bfcSignalAspect(...args) : 2,
+      clock: () => Math.floor(performance.now() / 1000) });
     bfcTraffic.setEnabled(bfcTrafficOn);
   }
   const quality = bfcRegion.quality?.level;
@@ -6788,6 +6801,9 @@ function updateBfcRain(world) {
   bfcRainView.update(dt, camera, bfcWeather.intensity);
   if (engineAudio?.ctx && !bfcRainSound) bfcRainSound = RuptureRain.rainAudio(engineAudio.ctx);
   bfcRainSound?.update(bfcWeather.intensity, status === 'racing');
+  // Chaussée mouillée : plus sombre et plus brillante (reflets), selon la quantité d'eau.
+  const road = bfcRegion?.roadMaterial;
+  if (road) { const w = bfcWeather.wetness; road.roughness = .86 - .55 * w; road.color.setScalar(1 - .3 * w); road.envMapIntensity = 1 + .9 * w; }
   const atmosphere = bfcRegion?.atmosphere;
   if (atmosphere) {
     const preset = bfcWeather.raining ? 'overcast' : 'cloudy';

@@ -28,3 +28,24 @@ for (const car of t.cars) {
 const minGap = Math.min(...t.cars.map(c => Math.hypot(c.x - player.x, c.z - player.z)));
 assert(minGap > 3, `No car drives through the stopped player (closest ${minGap.toFixed(1)} m)`);
 console.log(`Traffic: ${t.cars.length} cars, all on the right and within limits; closest car ${minGap.toFixed(1)} m from the stopped player.`);
+
+// Feu rouge à 200 m au nord sur la rue : les voitures qui montent vers le nord s'arrêtent devant.
+{
+  let s2 = 9; const rnd = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647;
+  let colour = 0;
+  const light = { x: 1.75, z: 200, yaw: Math.PI, junction: 0, phase: 0, count: 2 };
+  const t2 = new Traffic({ eachRoad, roadHeight: () => 0, makeModel: () => null, removeModel: () => {}, specs: [{}], random: rnd,
+    signals: () => [light], aspect: () => colour, clock: () => 0 });
+  const far = { x: 0, z: -150, heading: 0, speed: 0 };
+  // Une voiture placée sur la voie montante, 120 m avant le feu.
+  t2.update(1 / 60, { player: far, density: 0 });
+  const edge = t2.graph.edges.find(e => e.kind === 5 && e.from.z === 50 && e.to.z === 100);
+  const car = { edge, t: 30, speed: 12, spec: {}, model: null, stopped: 0, x: 0, z: 0, yaw: 0, wheelAngle: 0, desire: 1 };
+  edge.cars++; t2.cars.push(car); t2.place(car);
+  for (let i = 0; i < 60 * 40; i++) t2.update(1 / 60, { player: far, density: 1 });
+  assert(car.z < light.z - .5 && car.z > light.z - 12 && car.speed < .3, `Car stops at the red light (z ${car.z.toFixed(1)}, ${car.speed.toFixed(2)} m/s)`);
+  colour = 2;
+  for (let i = 0; i < 60 * 10; i++) t2.update(1 / 60, { player: far, density: 1 });
+  assert(car.z > light.z + 20, 'Car moves off when the light turns green');
+  console.log('Traffic light: stops at red, moves off at green.');
+}

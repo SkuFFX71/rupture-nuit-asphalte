@@ -49,8 +49,11 @@
   }
 
   class Traffic {
-    constructor({ THREE, scene, eachRoad, roadHeight, makeModel, removeModel, specs, random = Math.random }) {
-      Object.assign(this, { THREE, scene, eachRoad, roadHeight, makeModel, removeModel, specs, random });
+    // signals(x, z, r) : feux tricolores proches {x, z, yaw (face visible), junction, phase, count} ;
+    // aspect(secondes, junction, phase, count) : 0 rouge, 1 orange, 2 vert ; clock() : secondes.
+    constructor({ THREE, scene, eachRoad, roadHeight, makeModel, removeModel, specs, random = Math.random, signals = null, aspect = null, clock = () => Math.floor(Date.now() / 1000) }) {
+      Object.assign(this, { THREE, scene, eachRoad, roadHeight, makeModel, removeModel, specs, random, signals, aspect, clock });
+      this.lights = [];
       this.cars = []; this.graph = null; this.graphAt = null; this.graphAge = 1e9; this.world = null; this.enabled = true;
     }
     setEnabled(on) { this.enabled = on; if (!on) this.clear(); }
@@ -99,6 +102,7 @@
         // Les voitures existantes gardent leur arête ; le nouveau réseau sert aux prochains choix.
         this.graph = buildGraph(this.eachRoad, player.x, player.z, 480);
         this.graphAt = { x: player.x, z: player.z }; this.graphAge = 0;
+        this.lights = this.signals ? this.signals(player.x, player.z, 480) : [];
       }
       // Retirer les voitures trop loin, en ajouter jusqu'à la densité voulue (une par image au plus).
       for (let i = this.cars.length - 1; i >= 0; i--) {
@@ -119,6 +123,9 @@
         // Distance de sécurité : voiture devant (ou joueur) dans un cône de 30 m.
         const gap = this.gapAhead(car, player);
         if (gap < 30) target = Math.min(target, Math.max(0, (gap - 7) * .9));
+        // Feux : arrêt au rouge, et à l'orange si l'arrêt reste confortable.
+        const stopAt = this.stopDistance(car);
+        if (stopAt < Infinity) target = Math.min(target, Math.max(0, (stopAt - 1.5) * .8));
         if (car.stopped > 0) target = 0;
         const accel = target > car.speed ? 1.8 : -Math.min(7, (car.speed - target) / Math.max(dt, .016));
         car.speed = clamp(car.speed + accel * dt, 0, 40);
@@ -135,6 +142,24 @@
       this.syncBodies(physics);
       // Accrochage avec le joueur : la voiture touchée s'arrête quelques secondes.
       for (const car of this.cars) if (Math.hypot(car.x - player.x, car.z - player.z) < 3.2 && player.speed > 3) car.stopped = 6;
+    }
+    stopDistance(car) {
+      if (!this.aspect || !this.lights.length) return Infinity;
+      const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), now = this.clock();
+      let best = Infinity;
+      for (const l of this.lights) {
+        const dx = l.x - car.x, dz = l.z - car.z, along = dx * fx + dz * fz;
+        if (along < 1 || along > 45 || Math.abs(dx * fz - dz * fx) > 7) continue;
+        // La face visible du feu doit regarder la voiture (orientation opposée à son cap).
+        const facing = Math.atan2(Math.sin(l.yaw - car.yaw - Math.PI), Math.cos(l.yaw - car.yaw - Math.PI));
+        if (Math.abs(facing) > .9) continue;
+        const state = this.aspect(now, l.junction, l.phase, l.count);
+        if (state === 2) continue;
+        const braking = car.speed * car.speed / (2 * 3.2);
+        if (state === 1 && braking > along - 2) continue; // trop près pour s'arrêter à l'orange : on passe
+        best = Math.min(best, along);
+      }
+      return best;
     }
     gapAhead(car, player) {
       const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
