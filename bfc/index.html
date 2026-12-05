@@ -6528,7 +6528,7 @@ const detailedRapier = (() => {const exports = {};"use strict";Object.defineProp
 //# sourceMappingURL=rapier.cjs.map
 
 return exports;})();
-</script><script src="physics.js?v=0.5.28-degats"></script><script src="car-audio.js?v=1"></script><script src="rain.js?v=1"></script><script src="tire-marks.js?v=1"></script><script src="damage-visual.js?v=0.5.14"></script><script>
+</script><script src="physics.js?v=0.5.28-degats"></script><script src="car-audio.js?v=1"></script><script src="rain.js?v=1"></script><script src="tire-marks.js?v=1"></script><script src="rival-driver.js?v=1"></script><script src="damage-visual.js?v=0.5.14"></script><script>
 
 const detailedCarConfig = {
   "id": "m3-e46",
@@ -7593,7 +7593,10 @@ function beginCareerRace(race) {
     model.rival=true;
     attachImportedCar(model,spec);
     bfcScene.add(model.root);
-    return {model,pace:pace/3.6,dist:-(i+1)*5,vel:0,lane:(i%2?1:-1)*1.75,finish:null};
+    const dist=-(i+1)*5;
+    // Pilotage réaliste (adhérence, freinage, puissance), calibré sur le temps de l'ancien modèle.
+    const driver=globalThis.RuptureRivalDriver?RuptureRivalDriver.create(d=>careerSample(race,d),race.length,spec,pace/3.6,dist):null;
+    return {model,pace:pace/3.6,dist,vel:0,lane:(i%2?1:-1)*1.75,finish:null,driver,long:0,lat:0};
   });
   careerRace={event:race,gates:lap,gate:0,time:0,countdown:3,opponents:allies,marker:makeCareerGate(),done:false};
   clearControls();status='racing';showTouch(true);$('center').hidden=true;
@@ -7622,10 +7625,15 @@ function updateCareerRace(dt) {
   for(const ai of run.opponents){
     if(ai.finish!==null)continue;
     const sample=careerSample(run.event,ai.dist), ahead=careerSample(run.event,ai.dist+17);
-    const angle=Math.abs(Math.atan2(Math.sin(ahead.angle-sample.angle),Math.cos(ahead.angle-sample.angle)));
-    const target=ai.pace*(1-clamp(angle,0,1.1)*.45);
-    ai.vel+=clamp(target-ai.vel,-4.3*dt,2.65*dt);
-    ai.dist+=ai.vel*dt;
+    const turn=Math.atan2(Math.sin(ahead.angle-sample.angle),Math.cos(ahead.angle-sample.angle));
+    if(ai.driver){
+      ai.long=RuptureRivalDriver.advance(ai,ai.driver.profile,ai.driver.car,ai.driver.skill,dt);
+      ai.lat=ai.vel*ai.vel*turn/17;
+    }else{
+      const target=ai.pace*(1-clamp(Math.abs(turn),0,1.1)*.45);
+      ai.vel+=clamp(target-ai.vel,-4.3*dt,2.65*dt);
+      ai.dist+=ai.vel*dt;
+    }
     if(ai.dist>=run.event.length)ai.finish=run.time;
   }
   const gate=run.gates[run.gate];
@@ -7661,7 +7669,9 @@ function renderCareerRace() {
     const x=p.x+Math.sin(p.angle)*dist+Math.cos(p.angle)*ai.lane;
     const z=p.z+Math.cos(p.angle)*dist-Math.sin(p.angle)*ai.lane;
     ai.model.root.position.set(x,bfcRoadHeight(x,z,p.angle)+.07,z);
-    ai.model.root.rotation.y=p.angle;
+    // Mouvements de caisse : plongée au freinage, cabrage à l'accélération, roulis en virage.
+    ai.model.root.rotation.order='YXZ';
+    ai.model.root.rotation.set(clamp(-(ai.long||0)/9.81,-1,1)*.025,p.angle,clamp((ai.lat||0)/9.81,-1.2,1.2)*.04);
     ai.model.root.scale.x=-Math.abs(ai.model.root.scale.x);
     for(const wheel of ai.model.wheels)wheel.spin.rotation.x=ai.dist/(wheel.radius||.33);
   }
