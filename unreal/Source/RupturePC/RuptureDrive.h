@@ -9,11 +9,19 @@
 class UBoxComponent;
 class UStaticMeshComponent;
 class USkeletalMeshComponent;
+class UPoseableMeshComponent;
 class USpringArmComponent;
 class UCameraComponent;
 class UStaticMesh;
 class USkeletalMesh;
 class ARuptureRegion;
+class ARuptureCareer;
+class UMaterialInterface;
+class UWorld;
+
+// Shared helpers (defined in RuptureDrive.cpp).
+RUPTUREPC_API void RuptureFitCar(UStaticMeshComponent* Mesh,UStaticMesh* Asset,float Bottom,float YawOffset);
+RUPTUREPC_API bool RuptureRoadGround(UWorld* World,FVector& Position,AActor* Ignore);
 
 USTRUCT(BlueprintType)
 struct FRupturePath {
@@ -30,6 +38,7 @@ public:
  ARuptureTraffic();
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<TObjectPtr<UStaticMesh>> CarModels;
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<FString> CarNames;
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) TMap<FName,TObjectPtr<USkeletalMesh>> AnimatedCarModels;
  UPROPERTY(EditAnywhere,BlueprintReadWrite) float ModelYawOffset=0;
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TObjectPtr<USkeletalMesh> HumanModel;
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<FRupturePath> CarPaths;
@@ -39,6 +48,7 @@ public:
  virtual void BeginPlay() override;
  virtual void Tick(float Dt) override;
  UStaticMesh* GetModel(int32 Index) const;
+ USkeletalMesh* GetAnimatedModel(int32 Index) const;
  UFUNCTION(BlueprintCallable,Category="Rupture|Import") static bool ConfigureWorldCollision(UStaticMesh* Mesh);
 private:
  struct FAgent {
@@ -74,6 +84,8 @@ public:
  virtual void Tick(float Dt) override;
  virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
  float SpeedKmh() const;
+ FString GearLabel() const;
+ float GetEngineRpm() const { return EngineRpm; }
  FString VehicleName() const;
  bool IsDrifting() const {return bHand;}
  bool IsLoading() const {return !bDriveReady;}
@@ -87,9 +99,26 @@ public:
  float DestinationBearing() const;
  float LoadingProgress() const;
  FString LoadingMessage() const;
+ // Career (Blacklist) access.
+ ARuptureRegion* GetRegion() const;
+ ARuptureTraffic* GetTraffic() const;
+ ARuptureCareer* GetCareer() const;
+ UStaticMesh* GetBeaconMesh() const;
+ UMaterialInterface* GetBeaconMaterial() const;
+ int32 GetCarIndex() const {return CarIndex;}
+ void SetCarIndex(int32 Index);
+ bool BeginTransfer(const FVector& Where,float Yaw);
+ void SetRaceLock(bool bLock);
 private:
+ UPROPERTY() TObjectPtr<ARuptureCareer> Career;
+ UPROPERTY() TObjectPtr<UStaticMesh> BeaconMesh;
+ UPROPERTY() TObjectPtr<UMaterialInterface> BeaconMaterial;
+ bool bRaceLock=false;
+ void CareerEvent();
+ void CareerBoard();
  UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> Chassis;
  UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Visual;
+ UPROPERTY(VisibleAnywhere) TObjectPtr<UPoseableMeshComponent> AnimatedVisual;
  UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> Arm;
  UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
  UPROPERTY() TObjectPtr<ARuptureTraffic> Traffic;
@@ -110,13 +139,27 @@ private:
  void VehicleOrSave();
  void ResetOrQuit();
  bool bSmokeTest=false,bSmokeFinished=false;
+ bool bSmokeWheels=false;
+ bool bSmokeGears=false;
  double SmokeStart=0,SmokeDriveStart=0;
  FVector SmokeOrigin=FVector::ZeroVector;
+ FString SmokeSaveSlot;
+ double SmokeMinClearance=TNumericLimits<double>::Max();
  float SmokeMaxSpeed=0;
+ double SmokeFrontSteerMin=0.,SmokeFrontSteerMax=0.,SmokeMaxTyreGap=0.;
+ double SmokeForwardRoll[4]={},SmokeReverseRoll[4]={};
+ bool bSmokeWheelPoseMismatch=false;
+ double SmokeWheelElapsed=0.;
+ FVector SmokeWallPoint=FVector::ZeroVector,SmokeWallNormal=FVector::ZeroVector;
+ double SmokeWallClosest=700.;
  void SmokeTick();
+ void SmokeWheelInputs(double Elapsed);
+ void SmokeTransmission();
+ float SmokeTransmissionTime=0.f,SmokeHundredTime=0.f;
+ int32 SmokeHighestGear=1;
  void FinishSmoke(bool bPassed,const FString& Reason);
  FTransform LastSafeTransform;
- float SafeClock=0;
+ float SafeClock=0,MissingGroundSeconds=0;
  bool bHasSafeTransform=false;
  float LoadingSeconds=0,GroundStableSeconds=0;
  FVector SpawnAnchor=FVector::ZeroVector;
@@ -141,7 +184,18 @@ private:
  void NextCar();
  void Recenter(){Orbit=0;Pitch=-13;}
  void ApplyModel();
- void ApplySuspension(float Dt);
+ int32 ApplySuspension(float Dt,bool bAllowDrive);
+ double DriveForce(float Dt,double ForwardSpeed,bool bAllowDrive,bool bBraking);
+ int32 ForwardGear=1;
+ float EngineRpm=850.f,ShiftTime=0.f;
+ bool bReverseGear=false;
+ struct FVisualWheel {
+  FTransform Rest;
+  double Radius=0.,Roll=0.,AngularSpeed=0.;
+ };
+ FVisualWheel VisualWheels[4];
+ bool bHasWheelRig=false;
+ void UpdateWheelVisuals(float Dt);
 };
 
 UCLASS()

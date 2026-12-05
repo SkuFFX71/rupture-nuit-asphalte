@@ -1,6 +1,8 @@
 #include "RuptureRegion.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Async/Async.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -16,6 +18,15 @@
 namespace {
 constexpr int32 Grid=64,Side=65;
 constexpr double Cell=62.5,RegionChunkSizeMetres=4000.;
+const FName DriveSurfaceTag(TEXT("RuptureDriveSurface"));
+bool IsDriveSurface(const UPrimitiveComponent* Component){
+ if(!Component)return false;
+ if(Component->ComponentHasTag(DriveSurfaceTag))return true;
+ // Published maps also contain these imported meshes from before surface tags were added.
+ const auto* Static=Cast<UStaticMeshComponent>(Component);
+ const UStaticMesh* Mesh=Static?Static->GetStaticMesh():nullptr;
+ return Mesh&&(Mesh->GetName().StartsWith(TEXT("terrain_"))||Mesh->GetName().StartsWith(TEXT("roads_")));
+}
 struct FSection {
  TArray<FVector> V,N;
  TArray<int32> I;
@@ -181,10 +192,22 @@ FIntPoint ARuptureRegion::PositionKey(const FVector& P) const {
  return FIntPoint(FMath::FloorToInt(X/RegionChunkSizeMetres),FMath::FloorToInt(Y/RegionChunkSizeMetres));
 }
 bool ARuptureRegion::HasGroundCollision(const FVector& Position) const {
- FHitResult Hit;FCollisionQueryParams Query(SCENE_QUERY_STAT(RuptureLoadingGround),true);
- if(APlayerController* PC=GetWorld()->GetFirstPlayerController())if(PC->GetPawn())Query.AddIgnoredActor(PC->GetPawn());
+ const APlayerController* PC=GetWorld()->GetFirstPlayerController();
+ FHitResult Hit;
+ return TraceDriveSurface(Hit,Position+FVector(0,0,180000),Position-FVector(0,0,180000),PC?PC->GetPawn():nullptr);
+}
+bool ARuptureRegion::TraceDriveSurface(FHitResult& Ground,const FVector& Start,const FVector& End,const AActor* Ignore) const {
+ FCollisionQueryParams Query(SCENE_QUERY_STAT(RuptureDriveSurface),true,Ignore);
  FCollisionObjectQueryParams Objects;Objects.AddObjectTypesToQuery(ECC_WorldStatic);
- return GetWorld()->LineTraceSingleByObjectType(Hit,Position+FVector(0,0,180000),Position-FVector(0,0,180000),Objects,Query)&&Hit.ImpactNormal.Z>.45;
+ if(GetWorld()->LineTraceSingleByObjectType(Ground,Start,End,Objects,Query)&&
+    Ground.ImpactNormal.Z>.45&&IsDriveSurface(Ground.GetComponent()))return true;
+ if(!Ground.bBlockingHit)return false;
+ TArray<FHitResult> Hits;
+ GetWorld()->LineTraceMultiByObjectType(Hits,Start,End,Objects,Query);
+ for(const FHitResult& Hit:Hits){
+  if(Hit.ImpactNormal.Z>.45&&IsDriveSurface(Hit.GetComponent())){Ground=Hit;return true;}
+ }
+ return false;
 }
 bool ARuptureRegion::IsTravelPositionAvailable(const FVector& Position) const {return bIndexReady&&Available.Contains(PositionKey(Position));}
 bool ARuptureRegion::IsPositionStreamed(const FVector& Position) const {
@@ -288,14 +311,15 @@ void ARuptureRegion::Refresh(const FVector& Player){
 void ARuptureRegion::Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>& Data){
  AActor* A=GetWorld()->SpawnActor<AActor>(AActor::StaticClass(),FVector::ZeroVector,FRotator::ZeroRotator);if(!A)return;
  USceneComponent* Root=NewObject<USceneComponent>(A);A->SetRootComponent(Root);A->AddInstanceComponent(Root);Root->RegisterComponent();A->SetActorLocation(ChunkPosition(Key));
- auto Add=[&](const FSection& S,UMaterialInterface* Material,bool Collision){
+ auto Add=[&](const FSection& S,UMaterialInterface* Material,bool Collision,bool bDriveSurface=false){
   if(S.I.IsEmpty())return;
   UProceduralMeshComponent* M=NewObject<UProceduralMeshComponent>(A);A->AddInstanceComponent(M);M->SetupAttachment(Root);M->SetMobility(EComponentMobility::Movable);M->bUseAsyncCooking=false;M->bUseComplexAsSimpleCollision=true;
   M->SetCollisionProfileName(Collision?TEXT("BlockAll"):TEXT("NoCollision"));M->SetCollisionObjectType(ECC_WorldStatic);M->RegisterComponent();
+  if(bDriveSurface)M->ComponentTags.Add(DriveSurfaceTag);
   M->CreateMeshSection_LinearColor(0,S.V,S.I,S.N,S.UV,S.Color,S.T,Collision);
   if(Material)M->SetMaterial(0,Material);
  };
- Add(Data->Ground,GroundMaterial,true);Add(Data->Road,RoadMaterial,false);Add(Data->Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
+ Add(Data->Ground,GroundMaterial,true,true);Add(Data->Road,RoadMaterial,false);Add(Data->Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
  Add(Data->Walls,WallMaterial,true);Add(Data->Roof,RoofMaterial,true);
  Loaded.Add(Key,A);
 }
