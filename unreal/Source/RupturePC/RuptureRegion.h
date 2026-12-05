@@ -17,7 +17,8 @@ class RUPTUREPC_API ARuptureRegion : public AActor {
 public:
  ARuptureRegion();
  UPROPERTY(EditAnywhere,BlueprintReadWrite) FVector EastDirection=FVector(1,0,0);
- UPROPERTY(EditAnywhere,BlueprintReadWrite) FVector NorthDirection=FVector(0,1,0);
+ // Unreal is left-handed (X forward, Y right): with east on +X, north is -Y. (0,1,0) mirrored the map.
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) FVector NorthDirection=FVector(0,-1,0);
  UPROPERTY(EditAnywhere,BlueprintReadWrite) FVector OriginMetres=FVector(3277,-40012,190);
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<FIntPoint> DetailedTiles;
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TObjectPtr<UMaterialInterface> GroundMaterial;
