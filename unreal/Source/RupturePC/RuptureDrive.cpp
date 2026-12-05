@@ -1,6 +1,7 @@
 #include "RuptureDrive.h"
 #include "RuptureRegion.h"
 #include "RuptureChaosTrial.h"
+#include "RuptureCareer.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PoseableMeshComponent.h"
@@ -9,6 +10,8 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/StaticMesh.h"
+#include "MaterialShared.h"
+#include "Materials/MaterialInterface.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "Components/SceneComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -29,12 +32,30 @@
 #include "UObject/ConstructorHelpers.h"
 
 namespace {
+constexpr float ChassisMassKg=1400.f;
+// E87 116i automatic ratios, BMW's September 2010 five-door technical data.
+constexpr double ForwardRatios[]={4.171,2.340,1.521,1.143,.867,.691};
+constexpr double FinalDrive=3.909,ReverseRatio=3.403,TyreRadiusM=.314,DrivetrainEfficiency=.88;
+constexpr double ShiftDuration=.21,AirDrag=.00374;
+constexpr double WheelMountZ=-5.,SpringRestCm=84.,SpringRayCm=100.,SpringRate=21500.;
+constexpr double RigRideHeightCm=73.;
+const FName WheelBones[]={TEXT("Wheel_FL"),TEXT("Wheel_FR"),TEXT("Wheel_RL"),TEXT("Wheel_RR")};
+FVector WheelMount(const FTransform& Pose,int32 Wheel){
+ return Pose.TransformPosition(FVector(Wheel<2?137:-137,(Wheel%2)?74:-74,WheelMountZ));
+}
 void FitCar(UStaticMeshComponent* Mesh,UStaticMesh* Asset,float Bottom,float YawOffset){
  if(!Asset)return;
+ bool bHasTransparentMaterial=false;
+ for(const FStaticMaterial& Slot:Asset->GetStaticMaterials()){
+  if(Slot.MaterialInterface&&IsTranslucentBlendMode(Slot.MaterialInterface->GetBlendMode())){
+   bHasTransparentMaterial=true;break;
+  }
+ }
+ Mesh->SetForceDisableNanite(bHasTransparentMaterial);
  Mesh->SetStaticMesh(Asset);Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
  const FBox Box=Asset->GetBoundingBox();const FVector Extent=Box.GetSize();
- // glTF models are normalized nose +Z; Unreal importer typically aligns longest axis to X.
- const FRotator Rotation(0,YawOffset,0);
+ // The existing BMW/VW library faces -X. The traffic models face +Z in the source glTF.
+ const FRotator Rotation(0,Extent.X>Extent.Y?180.f:YawOffset,0);
  const double Length=FMath::Max(Extent.X,Extent.Y);
  if(Length<1)return;
  const double Scale=FMath::Clamp(445.0/Length,.01,100.0);
@@ -50,15 +71,24 @@ bool RoadGround(UWorld* World,FVector& Position,AActor* Ignore){
  Position.Z=Hit.ImpactPoint.Z;return true;
 }
 }
+void RuptureFitCar(UStaticMeshComponent* Mesh,UStaticMesh* Asset,float Bottom,float YawOffset){FitCar(Mesh,Asset,Bottom,YawOffset);}
+bool RuptureRoadGround(UWorld* World,FVector& Position,AActor* Ignore){return World&&RoadGround(World,Position,Ignore);}
 ARuptureDrivePawn::ARuptureDrivePawn(){
  PrimaryActorTick.bCanEverTick=true;PrimaryActorTick.TickGroup=TG_PrePhysics;
  Chassis=CreateDefaultSubobject<UBoxComponent>(TEXT("Chassis"));SetRootComponent(Chassis);
  Chassis->InitBoxExtent(FVector(205,85,29));Chassis->SetCollisionProfileName(TEXT("PhysicsActor"));
- Chassis->SetSimulatePhysics(true);Chassis->SetMassOverrideInKg(NAME_None,1400,true);
- Chassis->SetLinearDamping(.08f);Chassis->SetAngularDamping(1.8f);Chassis->SetEnableGravity(true);
+ Chassis->SetLinearDamping(0.f);Chassis->SetAngularDamping(1.8f);Chassis->SetEnableGravity(false);
  Visual=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CarVisual"));Visual->SetupAttachment(Chassis);Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ AnimatedVisual=CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("AnimatedCarVisual"));
+ AnimatedVisual->SetupAttachment(Chassis);AnimatedVisual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ AnimatedVisual->SetHiddenInGame(true);
  static ConstructorHelpers::FObjectFinder<UStaticMesh> Fallback(TEXT("/Engine/BasicShapes/Cube.Cube"));
  if(Fallback.Succeeded()){Visual->SetStaticMesh(Fallback.Object);Visual->SetRelativeScale3D(FVector(4.1,1.75,.65));}
+ // Career markers (event starts, checkpoints). Referenced here so they are cooked with the game.
+ static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+ static ConstructorHelpers::FObjectFinder<UMaterialInterface> ShapeMaterial(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+ if(Cylinder.Succeeded())BeaconMesh=Cylinder.Object;
+ if(ShapeMaterial.Succeeded())BeaconMaterial=ShapeMaterial.Object;
  Arm=CreateDefaultSubobject<USpringArmComponent>(TEXT("Orbit"));Arm->SetupAttachment(Chassis);Arm->SetUsingAbsoluteRotation(true);
  Arm->TargetArmLength=620;Arm->TargetOffset=FVector(0,0,90);Arm->bDoCollisionTest=true;Arm->bEnableCameraLag=true;Arm->CameraLagSpeed=12;Arm->bEnableCameraRotationLag=true;Arm->CameraRotationLagSpeed=10;
  Camera=CreateDefaultSubobject<UCameraComponent>(TEXT("ChaseCamera"));Camera->SetupAttachment(Arm,USpringArmComponent::SocketName);Camera->FieldOfView=80;
@@ -69,12 +99,20 @@ void ARuptureDrivePawn::BeginPlay(){
  for(TActorIterator<ARuptureRegion> It(GetWorld());It;++It){Region=*It;break;}
  SpawnAnchor=GetActorLocation();Respawn=GetActorTransform();
  bSmokeTest=FParse::Param(FCommandLine::Get(),TEXT("RuptureSmokeTest"));SmokeStart=FPlatformTime::Seconds();
+ bSmokeWheels=bSmokeTest&&FParse::Param(FCommandLine::Get(),TEXT("RuptureSmokeWheels"));
+ bSmokeGears=bSmokeTest&&FParse::Param(FCommandLine::Get(),TEXT("RuptureSmokeGears"));
+ if(bSmokeTest)FParse::Value(FCommandLine::Get(),TEXT("RuptureSmokeSaveSlot="),SmokeSaveSlot);
  // No falling, accelerating or entering an unfinished map during initial streaming.
  Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);
  Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
  Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);
  ApplyModel();Arm->SetWorldRotation(FRotator(Pitch,GetActorRotation().Yaw,0));
  UE_LOG(LogTemp,Display,TEXT("Rupture: waiting for startup ground, vehicles and region"));
+ // Blacklist career; kept out of the automated driving test.
+ if(!bSmokeTest){
+  FActorSpawnParameters P;P.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+  Career=GetWorld()->SpawnActor<ARuptureCareer>(ARuptureCareer::StaticClass(),FTransform::Identity,P);
+ }
 
 }
 void ARuptureDrivePawn::SetupPlayerInputComponent(UInputComponent* I){
@@ -85,6 +123,8 @@ void ARuptureDrivePawn::SetupPlayerInputComponent(UInputComponent* I){
  I->BindAction("RuptureReset",IE_Pressed,this,&ARuptureDrivePawn::Reset);I->BindAction("RuptureNextCar",IE_Pressed,this,&ARuptureDrivePawn::NextCar);I->BindAction("RuptureRecenter",IE_Pressed,this,&ARuptureDrivePawn::Recenter);
  I->BindAction("RuptureDestination",IE_Pressed,this,&ARuptureDrivePawn::CycleDestination);
  I->BindAction("RuptureTravel",IE_Pressed,this,&ARuptureDrivePawn::TravelToDestination);
+ I->BindAction("RuptureEvent",IE_Pressed,this,&ARuptureDrivePawn::CareerEvent);
+ I->BindAction("RuptureBlacklist",IE_Pressed,this,&ARuptureDrivePawn::CareerBoard);
  I->BindAction("RuptureMenu",IE_Pressed,this,&ARuptureDrivePawn::ToggleMenu).bExecuteWhenPaused=true;
  I->BindAction("RuptureQualityLow",IE_Pressed,this,&ARuptureDrivePawn::QualityLow).bExecuteWhenPaused=true;
  I->BindAction("RuptureQualityMedium",IE_Pressed,this,&ARuptureDrivePawn::QualityMedium).bExecuteWhenPaused=true;
@@ -96,18 +136,45 @@ void ARuptureDrivePawn::SetupPlayerInputComponent(UInputComponent* I){
  I->BindAction("RuptureResetOrQuit",IE_Pressed,this,&ARuptureDrivePawn::ResetOrQuit).bExecuteWhenPaused=true;
 }
 float ARuptureDrivePawn::SpeedKmh()const{return Chassis->GetPhysicsLinearVelocity().Size2D()*.036f;}
+FString ARuptureDrivePawn::GearLabel()const{return bReverseGear?TEXT("R"):FString::FromInt(ForwardGear);}
 FString ARuptureDrivePawn::VehicleName()const{return Traffic&&Traffic->CarNames.IsValidIndex(CarIndex)?Traffic->CarNames[CarIndex]:TEXT("Prototype");}
-void ARuptureDrivePawn::ApplyModel(){if(Traffic)FitCar(Visual,Traffic->GetModel(CarIndex),-70,Traffic->ModelYawOffset);}
-void ARuptureDrivePawn::NextCar(){if(!bMenuOpen&&bDriveReady&&Traffic&&Traffic->CarModels.Num()>0&&SpeedKmh()<5){CarIndex=(CarIndex+1)%Traffic->CarModels.Num();ApplyModel();}}
+void ARuptureDrivePawn::ApplyModel(){
+ if(!Traffic)return;
+ USkeletalMesh* Mesh=Traffic->GetAnimatedModel(CarIndex);
+ bHasWheelRig=false;
+ if(Mesh){
+  const FReferenceSkeleton& Skeleton=Mesh->GetRefSkeleton();
+  const TArray<FTransform>& ReferencePose=Skeleton.GetRefBonePose();
+  int32 ValidWheels=0;
+  for(int32 I=0;I<4;++I){
+   const int32 Index=Skeleton.FindBoneIndex(WheelBones[I]);
+   if(Index==INDEX_NONE)continue;
+   FTransform Rest=ReferencePose[Index];
+   for(int32 Parent=Skeleton.GetParentIndex(Index);Parent!=INDEX_NONE;Parent=Skeleton.GetParentIndex(Parent))
+    Rest*=ReferencePose[Parent];
+   const double Radius=Rest.GetTranslation().Z+RigRideHeightCm;
+   if(Radius<20.||Radius>50.||(Rest.GetTranslation().X>0.)!=(I<2))continue;
+   VisualWheels[I]={Rest,Radius,0.,0.};
+   ++ValidWheels;
+  }
+  bHasWheelRig=ValidWheels==4;
+  if(!bHasWheelRig)UE_LOG(LogTemp,Warning,TEXT("Rupture: invalid wheel rig for %s (%d valid wheels)"),*VehicleName(),ValidWheels);
+ }
+ AnimatedVisual->SetSkinnedAssetAndUpdate(bHasWheelRig?Mesh:nullptr);
+ AnimatedVisual->SetHiddenInGame(!bHasWheelRig);
+ Visual->SetHiddenInGame(bHasWheelRig);
+ if(!bHasWheelRig)FitCar(Visual,Traffic->GetModel(CarIndex),-73,Traffic->ModelYawOffset);
+}
+void ARuptureDrivePawn::NextCar(){if(Career&&Career->IsBusy())return;if(!bMenuOpen&&bDriveReady&&Traffic&&Traffic->CarModels.Num()>0&&SpeedKmh()<5){CarIndex=(CarIndex+1)%Traffic->CarModels.Num();ApplyModel();}}
 void ARuptureDrivePawn::Reset(){
  if(bMenuOpen)return;
  // Cancel a pending trip first; otherwise recover at the latest validated ground position.
  const FTransform Target=bTravelPending?BeforeTravel:(bHasSafeTransform?LastSafeTransform:Respawn);
  bTravelPending=false;
  Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);
- SetActorTransform(Target,false,nullptr,ETeleportType::TeleportPhysics);
+ SetActorLocationAndRotation(Target.GetLocation(),FRotator(0,Target.Rotator().Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
  SpawnAnchor=GetActorLocation();bDriveReady=false;bLoadingError=false;bStreamGuard=false;
- LoadingSeconds=GroundStableSeconds=0;
+ LoadingSeconds=GroundStableSeconds=MissingGroundSeconds=SafeClock=0;
  if(Region)Region->RetryFailedSectors();
  Recenter();
 }
@@ -158,9 +225,17 @@ void ARuptureDrivePawn::SaveProgress(){
 void ARuptureDrivePawn::RestoreProgress(){
  if(bRestoreChecked||!Region||!Region->IsIndexReady()||!Traffic)return;
  bRestoreChecked=true;
- if(bSmokeTest||!UGameplayStatics::DoesSaveGameExist(TEXT("RuptureFreeDrive"),0))return;
- const URuptureSave* S=Cast<URuptureSave>(UGameplayStatics::LoadGameFromSlot(TEXT("RuptureFreeDrive"),0));
- if(!S||S->Version!=1||S->Position.ContainsNaN()||!FMath::IsFinite(S->Yaw)||!Region->IsTravelPositionAvailable(S->Position))return;
+ if(bSmokeTest&&SmokeSaveSlot.IsEmpty())return;
+ const FString Slot=bSmokeTest?SmokeSaveSlot:TEXT("RuptureFreeDrive");
+ if(!UGameplayStatics::DoesSaveGameExist(Slot,0)){
+  if(bSmokeTest)FinishSmoke(false,TEXT("regression save missing"));
+  return;
+ }
+ const URuptureSave* S=Cast<URuptureSave>(UGameplayStatics::LoadGameFromSlot(Slot,0));
+ if(!S||S->Version!=1||S->Position.ContainsNaN()||!FMath::IsFinite(S->Yaw)||!Region->IsTravelPositionAvailable(S->Position)){
+  if(bSmokeTest)FinishSmoke(false,TEXT("regression save is invalid"));
+  return;
+ }
  if(Traffic->CarModels.IsValidIndex(S->CarIndex)){CarIndex=S->CarIndex;ApplyModel();}
  if(Region->GetDestinations().IsValidIndex(S->DestinationIndex))DestinationIndex=S->DestinationIndex;
  BeforeTravel=GetActorTransform();bTravelPending=true;
@@ -173,6 +248,7 @@ void ARuptureDrivePawn::QuitGame(){
  UKismetSystemLibrary::QuitGame(this,Cast<APlayerController>(GetController()),EQuitPreference::Quit,false);
 }
 void ARuptureDrivePawn::CycleDestination(){
+ if(Career&&Career->IsBoardOpen()){Career->OnSelectKey();return;}
  if(Region&&Region->GetDestinations().Num()>0)DestinationIndex=(DestinationIndex+1)%Region->GetDestinations().Num();
 }
 FString ARuptureDrivePawn::DestinationLabel()const{
@@ -186,6 +262,7 @@ float ARuptureDrivePawn::DestinationBearing()const{
  return FMath::UnwindDegrees((Region->GetDestinations()[DestinationIndex].Position-GetActorLocation()).Rotation().Yaw-GetActorRotation().Yaw);
 }
 void ARuptureDrivePawn::TravelToDestination(){
+ if(Career&&Career->IsBusy())return;
  if(!bDriveReady||!Region||SpeedKmh()>3.f||!Region->GetDestinations().IsValidIndex(DestinationIndex))return;
  const auto& D=Region->GetDestinations()[DestinationIndex];if(!Region->IsTravelPositionAvailable(D.Position))return;
  BeforeTravel=GetActorTransform();bTravelPending=true;
@@ -210,18 +287,36 @@ void ARuptureDrivePawn::CheckStartup(float Dt){
  if(!Region)for(TActorIterator<ARuptureRegion> It(GetWorld());It;++It){Region=*It;break;}
  if(!Traffic)for(TActorIterator<ARuptureTraffic> It(GetWorld());It;++It){Traffic=*It;ApplyModel();break;}
  RestoreProgress();
- FVector Ground=SpawnAnchor;
- // Completion is event/condition driven, not a cosmetic timer.
- if(Region&&Region->IsIndexReady()&&Traffic&&Traffic->GetModel(CarIndex)&&Region->IsAreaReady(SpawnAnchor)&&RoadGround(GetWorld(),Ground,this)){
-  GroundStableSeconds+=FMath::Min(Dt,.2f);
+ FHitResult Ground;
+ if(Region&&Traffic&&Traffic->GetModel(CarIndex)&&Region->IsAreaReady(SpawnAnchor)&&
+    Region->TraceDriveSurface(Ground,SpawnAnchor+FVector(0,0,500),SpawnAnchor-FVector(0,0,2500),this)){
+  const FVector Heading=FRotator(0,GetActorRotation().Yaw,0).Vector();
+  const FQuat Rotation=FRotationMatrix::MakeFromXZ(Heading,Ground.ImpactNormal).ToQuat();
+  const double RideHeight=SpringRestCm-WheelMountZ-ChassisMassKg*(-GetWorld()->GetGravityZ())/(4.*SpringRate);
+  const FTransform Pose(Rotation,Ground.ImpactPoint+FVector(0,0,RideHeight));
+  int32 Supports=0;
+  for(int32 I=0;I<4;++I){
+   const FVector Mount=WheelMount(Pose,I);
+   FHitResult Wheel;
+   Supports+=Region->TraceDriveSurface(Wheel,Mount,Mount-Pose.GetUnitAxis(EAxis::Z)*SpringRayCm,this)?1:0;
+  }
+  GroundStableSeconds=Supports>=3?GroundStableSeconds+FMath::Min(Dt,.2f):0.f;
   if(GroundStableSeconds>=.5f){
-   Ground.Z+=86;SetActorLocation(Ground,false,nullptr,ETeleportType::TeleportPhysics);
-   Chassis->SetSimulatePhysics(true);Chassis->SetEnableGravity(true);Chassis->SetCenterOfMass(FVector(0,0,-12));
+   SetActorTransform(Pose,false,nullptr,ETeleportType::TeleportPhysics);
+   Chassis->SetSimulatePhysics(true);Chassis->SetMassOverrideInKg(NAME_None,ChassisMassKg,true);
+   Chassis->SetUseCCD(true);Chassis->SetEnableGravity(true);Chassis->SetCenterOfMass(FVector(0,0,-12));
    Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+   ForwardGear=1;EngineRpm=850.f;ShiftTime=0.f;bReverseGear=false;
    Respawn=GetActorTransform();LastSafeTransform=Respawn;bHasSafeTransform=true;bDriveReady=true;bLoadingError=false;bTravelPending=false;
-   UE_LOG(LogTemp,Display,TEXT("Rupture: startup ready; terrain collision and vehicle validated"));
+   UE_LOG(LogTemp,Display,TEXT("Rupture: startup ready; position=%s clearance=%.1f cm wheels=%d surface=%s"),
+    *GetActorLocation().ToCompactString(),RideHeight,Supports,*GetNameSafe(Ground.GetActor()));
   }
  }else GroundStableSeconds=0;
+ if(!bDriveReady&&bTravelPending&&LoadingSeconds>12.f&&Region&&Region->IsPositionStreamed(SpawnAnchor)){
+  if(bSmokeTest){FinishSmoke(false,TEXT("saved position has no usable wheel support"));return;}
+  UE_LOG(LogTemp,Warning,TEXT("Rupture: start has no wheel support, returning to the previous position"));
+  Reset();return;
+ }
  if(!bDriveReady&&((Region&&Region->IsIndexFailed())||LoadingSeconds>120.f)){
   if(!bLoadingError)UE_LOG(LogTemp,Error,TEXT("Rupture: startup incomplete; no usable regional ground or car"));
   bLoadingError=true;
@@ -229,7 +324,15 @@ void ARuptureDrivePawn::CheckStartup(float Dt){
 }
 void ARuptureDrivePawn::FinishSmoke(bool Passed,const FString& Reason){
  if(bSmokeFinished)return;bSmokeFinished=true;
- const FString Result=FString::Printf(TEXT("RUPTURE_SMOKE_%s %s speed=%.2f distance_cm=%.2f"),Passed?TEXT("PASS"):TEXT("FAIL"),*Reason,SmokeMaxSpeed,FVector::Dist2D(GetActorLocation(),SmokeOrigin));
+ FString Result=FString::Printf(TEXT("RUPTURE_SMOKE_%s %s speed=%.2f distance_cm=%.2f min_clearance_cm=%.2f start=%s end=%s"),
+  Passed?TEXT("PASS"):TEXT("FAIL"),*Reason,SmokeMaxSpeed,FVector::Dist2D(GetActorLocation(),SmokeOrigin),
+  SmokeDriveStart>0?SmokeMinClearance:0.,*SmokeOrigin.ToCompactString(),*GetActorLocation().ToCompactString());
+ if(bSmokeWheels)Result+=FString::Printf(TEXT(" steer_deg=[%.1f,%.1f] max_tyre_gap_cm=%.2f forward_roll_deg=[%.0f,%.0f,%.0f,%.0f] reverse_roll_deg=[%.0f,%.0f,%.0f,%.0f]"),
+  SmokeFrontSteerMin,SmokeFrontSteerMax,SmokeMaxTyreGap,
+  SmokeForwardRoll[0],SmokeForwardRoll[1],SmokeForwardRoll[2],SmokeForwardRoll[3],
+  SmokeReverseRoll[0],SmokeReverseRoll[1],SmokeReverseRoll[2],SmokeReverseRoll[3]);
+ if(!SmokeWallNormal.IsNearlyZero())Result+=FString::Printf(TEXT(" wall_closest_cm=%.2f"),SmokeWallClosest);
+ if(bSmokeGears)Result+=FString::Printf(TEXT(" highest_gear=%d seconds_to_100=%.2f final_speed=%.2f"),SmokeHighestGear,SmokeHundredTime,SpeedKmh());
  UE_LOG(LogTemp,Display,TEXT("%s"),*Result);
  FString ReportPath=FPaths::ProjectSavedDir()/TEXT("RuptureSmokeResult.txt");
  FParse::Value(FCommandLine::Get(),TEXT("RuptureSmokeReport="),ReportPath);
@@ -241,67 +344,267 @@ void ARuptureDrivePawn::SmokeTick(){
  const double Now=FPlatformTime::Seconds();
  if(Now-SmokeStart>240){FinishSmoke(false,TEXT("timeout"));return;}
  if(!bDriveReady){if(bLoadingError)FinishSmoke(false,TEXT("startup failed"));return;}
+ if(bSmokeGears){SmokeTransmission();return;}
  if(SmokeDriveStart==0){SmokeDriveStart=Now;SmokeOrigin=GetActorLocation();}
+ const FVector Position=GetActorLocation();
+ FHitResult Ground;
+ if(!Region->TraceDriveSurface(Ground,Position+FVector(0,0,500),Position-FVector(0,0,1200),this)){
+  FinishSmoke(false,TEXT("lost terrain collision"));return;
+ }
+ SmokeMinClearance=FMath::Min(SmokeMinClearance,Position.Z-Ground.ImpactPoint.Z);
+ if(SmokeMinClearance<20.){FinishSmoke(false,TEXT("chassis sank below its minimum clearance"));return;}
  const double Elapsed=Now-SmokeDriveStart;
- Throttle=Elapsed<4.0?.65f:0.f;Reverse=Elapsed>=4.0?1.f:0.f;Steering=0;bHand=false;
  SmokeMaxSpeed=FMath::Max(SmokeMaxSpeed,SpeedKmh());
- if(Elapsed>=7.0){
-  const bool Passed=SmokeMaxSpeed>8.f&&FVector::Dist2D(GetActorLocation(),SmokeOrigin)>400.&&SpeedKmh()<SmokeMaxSpeed&&GetActorUpVector().Z>.4;
-  FinishSmoke(Passed,Passed?TEXT("startup, acceleration and braking"):TEXT("vehicle motion validation failed"));
+ if(bSmokeWheels){SmokeWheelInputs(SmokeWheelElapsed);return;}
+ const double AccelerationTime=SmokeSaveSlot.IsEmpty()?4.:8.;
+ Throttle=Elapsed<AccelerationTime?.65f:0.f;
+ Reverse=Elapsed>=AccelerationTime&&SpeedKmh()>3.?1.f:0.f;
+ Steering=0;bHand=false;
+ if(Elapsed>=AccelerationTime+4.){
+  const bool Passed=SmokeMaxSpeed>8.f&&FVector::Dist2D(Position,SmokeOrigin)>(SmokeSaveSlot.IsEmpty()?400.:1500.)&&SpeedKmh()<SmokeMaxSpeed&&GetActorUpVector().Z>.4;
+  FinishSmoke(Passed,Passed?TEXT("startup, ground clearance, acceleration and braking"):TEXT("vehicle motion validation failed"));
+ }
+}
+void ARuptureDrivePawn::SmokeTransmission(){
+ if(SmokeDriveStart==0){
+  SmokeDriveStart=FPlatformTime::Seconds();
+  const FRotator Heading(0,GetActorRotation().Yaw,0);
+  const FVector RoadOrigin=GetActorLocation()+FVector(0,0,5000);
+  AActor* Deck=GetWorld()->SpawnActor<AActor>();
+  if(!Deck){FinishSmoke(false,TEXT("transmission test deck unavailable"));return;}
+  UBoxComponent* Surface=NewObject<UBoxComponent>(Deck);
+  Deck->SetRootComponent(Surface);
+  Deck->AddInstanceComponent(Surface);
+  Surface->InitBoxExtent(FVector(50000,1500,100));
+  Surface->SetCollisionProfileName(TEXT("BlockAll"));
+  Surface->ComponentTags.Add(TEXT("RuptureDriveSurface"));
+  Surface->RegisterComponent();
+  Deck->SetActorLocationAndRotation(RoadOrigin+Heading.Vector()*45000.-FVector(0,0,100),Heading);
+  SmokeOrigin=RoadOrigin+FVector(0,0,RigRideHeightCm);
+  SetActorLocationAndRotation(SmokeOrigin,Heading,false,nullptr,ETeleportType::TeleportPhysics);
+  Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);
+  Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+ }
+ const float Speed=SpeedKmh();
+ SmokeMaxSpeed=FMath::Max(SmokeMaxSpeed,Speed);
+ SmokeHighestGear=FMath::Max(SmokeHighestGear,ForwardGear);
+ if(Speed>=100.f&&SmokeHundredTime==0.f)SmokeHundredTime=SmokeTransmissionTime;
+ const bool bBrake=SmokeMaxSpeed>=108.f;
+ Throttle=bBrake?0.f:1.f;
+ Reverse=bBrake&&Speed>3.f?1.f:0.f;
+ Steering=0.f;bHand=false;
+ if(bBrake&&Speed<4.f&&ForwardGear==1){
+  FinishSmoke(SmokeHighestGear>=3,TEXT("automatic upshifts, over 100 km/h, braking and downshift"));
+ }else if(SmokeTransmissionTime>30.f){
+  FinishSmoke(false,TEXT("transmission test timed out"));
+ }
+}
+void ARuptureDrivePawn::SmokeWheelInputs(double Elapsed){
+ if(!bHasWheelRig){FinishSmoke(false,TEXT("player wheel rig is missing"));return;}
+ Orbit=70.f;
+ Steering=Elapsed<.85?-1.f:Elapsed<1.7?1.f:0.f;
+ Throttle=Elapsed>=2.&&Elapsed<4.9?.52f:0.f;
+ const double ForwardSpeed=FVector::DotProduct(Chassis->GetPhysicsLinearVelocity(),GetActorForwardVector());
+ Reverse=Elapsed>=7.5&&Elapsed<11.5?.75f:Elapsed>=4.9&&Elapsed<7.5&&ForwardSpeed>70.?1.f:0.f;
+ bHand=Elapsed>=11.5;
+ if(Elapsed<12.)return;
+ bool bRollPassed=true;
+ for(int32 I=0;I<4;++I)bRollPassed&=SmokeForwardRoll[I]>360.&&SmokeReverseRoll[I]>30.;
+ if(SmokeWallNormal.IsNearlyZero()){
+  const bool bWheelsPassed=bRollPassed&&!bSmokeWheelPoseMismatch&&SmokeFrontSteerMin< -20.&&
+                          SmokeFrontSteerMax>20.&&SmokeMaxTyreGap<3.&&SmokeMaxSpeed>8.f;
+  if(!bWheelsPassed){FinishSmoke(false,TEXT("wheel motion validation failed"));return;}
+  if(SmokeSaveSlot.IsEmpty()){FinishSmoke(true,TEXT("wheel contact, left and right steering, forward and reverse roll"));return;}
+  FCollisionObjectQueryParams Objects(ECC_WorldStatic);
+  FCollisionQueryParams Query(SCENE_QUERY_STAT(RuptureSmokeWall),true,this);
+  FHitResult Wall, Ground;
+  if(!GetWorld()->LineTraceSingleByObjectType(Wall,SmokeOrigin,SmokeOrigin-FVector(1000,0,0),Objects,Query)||FMath::Abs(Wall.ImpactNormal.Z)>.35){
+   FinishSmoke(false,TEXT("building wall collision not found"));return;
+  }
+  SmokeWallPoint=Wall.ImpactPoint;
+  SmokeWallNormal=Wall.ImpactNormal.GetSafeNormal2D();
+  const FVector Start=SmokeWallPoint+SmokeWallNormal*700.;
+  if(!Region->TraceDriveSurface(Ground,Start+FVector(0,0,300),Start-FVector(0,0,500),this)){
+   FinishSmoke(false,TEXT("ground missing for building wall test"));return;
+  }
+  SetActorLocationAndRotation(Ground.ImpactPoint+FVector(0,0,RigRideHeightCm),(-SmokeWallNormal).Rotation(),false,nullptr,ETeleportType::TeleportPhysics);
+  Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);
+  Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+ }
+ Throttle=.65f;Reverse=0.;Steering=0.;bHand=false;
+ const double WallDistance=FVector::DotProduct(GetActorLocation()-SmokeWallPoint,SmokeWallNormal);
+ SmokeWallClosest=FMath::Min(SmokeWallClosest,WallDistance);
+ if(WallDistance<70.){FinishSmoke(false,TEXT("vehicle penetrated the building collision"));return;}
+ if(Elapsed>=17.){
+  const bool bStopped=SmokeWallClosest<260.&&SpeedKmh()<5.;
+  FinishSmoke(bStopped,bStopped?TEXT("wheel contact, steering, roll and solid building wall"):
+                           TEXT("vehicle was not stopped by the wall"));
  }
 }
 void ARuptureDrivePawn::Tick(float Dt){
  Super::Tick(Dt);if(Dt<=0)return;
  if(!bDriveReady){CheckStartup(Dt);SmokeTick();return;}
  if(!Chassis->IsSimulatingPhysics())return;
+ if(bSmokeWheels)SmokeWheelElapsed+=FMath::Min(Dt,.1f);
+ if(bSmokeGears)SmokeTransmissionTime+=FMath::Min(Dt,.1f);
  SmokeTick();
+ if(bSmokeFinished)return;
+ const FVector Position=GetActorLocation();
  const FVector Velocity=Chassis->GetPhysicsLinearVelocity();
- const FVector Predicted=GetActorLocation()+Velocity.GetSafeNormal2D()*FMath::Max(350.,Velocity.Size2D()*2.0);
- // A missing next sector is a temporary road closure, not an invitation to fall into the void.
+ FHitResult Ground;
+ const bool bHasGround=Region&&Region->TraceDriveSurface(Ground,Position+FVector(0,0,300),Position-FVector(0,0,1200),this);
+ MissingGroundSeconds=bHasGround?0.f:MissingGroundSeconds+Dt;
+ const bool bBelowSurface=bHasGround&&Position.Z<Ground.ImpactPoint.Z-45.;
+ const bool bFallingIntoGap=MissingGroundSeconds>.3f&&Velocity.Z<0.&&
+   Position.Z<LastSafeTransform.GetLocation().Z-90.;
+ if(bHasSafeTransform&&(bBelowSurface||bFallingIntoGap)){
+  UE_LOG(LogTemp,Warning,TEXT("Rupture: recovered after loss of ground at %s"),*Position.ToCompactString());
+  if(bSmokeTest)FinishSmoke(false,TEXT("ground recovery was needed"));else Reset();
+  return;
+ }
+ const FVector Predicted=Position+Velocity.GetSafeNormal2D()*FMath::Max(350.,Velocity.Size2D()*1.25);
  bStreamGuard=Region&&Velocity.Size2D()>60.&&!Region->IsPositionStreamed(Predicted);
+ SetRaceLock(Career&&Career->LocksPlayer());
+ if(bRaceLock){
+  // Cinematic, countdown or results: no input, brake to a stop without reversing.
+  Throttle=0;Steering=0;const double Fwd=FVector::DotProduct(Velocity,GetActorForwardVector());
+  Reverse=Fwd>70.?.7f:0.f;bHand=Fwd<=70.;
+ }
  if(bStreamGuard){
-  Chassis->AddForce(-Velocity*1400.*3.0);
- }else ApplySuspension(FMath::Min(Dt,.05f));
+  Chassis->AddForce(FVector(-Velocity.X,-Velocity.Y,0.)*ChassisMassKg*3.0);
+ }
+ const int32 Supports=ApplySuspension(FMath::Min(Dt,.05f),!bStreamGuard);
+ UpdateWheelVisuals(Dt);
  SaveClock+=Dt;if(SaveClock>60.f){SaveClock=0;SaveProgress();}
  SafeClock+=Dt;
- if(SafeClock>.5f){
-  SafeClock=0;FVector P=GetActorLocation();
-  if(Region&&Region->IsPositionStreamed(P)&&GetActorUpVector().Z>.65&&RoadGround(GetWorld(),P,this)&&FMath::Abs(GetActorLocation().Z-P.Z)<220.){
+ if(SafeClock>.25f){
+  SafeClock=0;
+  const double Clearance=Position.Z-Ground.ImpactPoint.Z;
+  if(bHasGround&&Supports>=3&&Clearance>35.&&Clearance<105.&&GetActorUpVector().Z>.65){
    LastSafeTransform=GetActorTransform();bHasSafeTransform=true;
   }
  }
  Orbit=FMath::UnwindDegrees(Orbit+LookX*100*Dt);Pitch=FMath::Clamp(Pitch+LookY*65*Dt,-55.f,5.f);
  const float Yaw=GetActorRotation().Yaw;Arm->SetWorldRotation(FRotator(Pitch,Yaw+Orbit,0));
- if(bHasSafeTransform&&GetActorLocation().Z<LastSafeTransform.GetLocation().Z-2500)Reset();
 }
-void ARuptureDrivePawn::ApplySuspension(float Dt){
+void ARuptureDrivePawn::UpdateWheelVisuals(float Dt){
+ if(!bHasWheelRig||!Region)return;
+ const FTransform Pose=GetActorTransform();
+ const FVector Up=GetActorUpVector();
+ const FVector Forward=GetActorForwardVector();
+ const double Step=FMath::Min(Dt,.1f);
+ FTransform Expected[4];
+ double RollDegrees[4]={};
+ double Gaps[4]={};
+ for(int32 I=0;I<4;++I){
+  FVisualWheel& Wheel=VisualWheels[I];
+  const FVector Rest=Wheel.Rest.GetTranslation();
+  const FVector Center=Pose.TransformPosition(Rest);
+  const double Steer=I<2?SteerAngle:0.;
+  const FQuat Turn(FVector::UpVector,FMath::DegreesToRadians(Steer));
+  const FVector Axle=Pose.TransformVectorNoScale(Turn.RotateVector(FVector::RightVector));
+  FVector Location=Rest;
+  FHitResult Ground;
+  if(Region->TraceDriveSurface(Ground,Center+Up*38.,Center-Up*(Wheel.Radius+27.),this)){
+   const FVector Normal=Ground.ImpactNormal;
+   const FVector WheelForward=FVector::VectorPlaneProject(Forward.RotateAngleAxis(Steer,Up),Normal).GetSafeNormal();
+   const double Speed=FVector::DotProduct(Chassis->GetPhysicsLinearVelocityAtPoint(Ground.ImpactPoint),WheelForward);
+   Wheel.AngularSpeed=Speed/Wheel.Radius;
+   const double AxisAlongNormal=FVector::DotProduct(Axle,Normal);
+   const double ContactRadius=Wheel.Radius*FMath::Sqrt(FMath::Max(0.,1.-AxisAlongNormal*AxisAlongNormal));
+   const double UpAlongNormal=FMath::Max(.45,FVector::DotProduct(Up,Normal));
+   const double GroundZ=Pose.InverseTransformPosition(Ground.ImpactPoint).Z;
+   Location.Z=FMath::Clamp(GroundZ+(ContactRadius+.4)/UpAlongNormal,Rest.Z-26.,Rest.Z+29.);
+   Gaps[I]=FMath::Abs((Location.Z-GroundZ)*UpAlongNormal-ContactRadius);
+  }else{
+   Wheel.AngularSpeed=FMath::FInterpTo(Wheel.AngularSpeed,0.,Step,.9);
+   Location.Z-=18.;
+  }
+  const double RollStep=Wheel.AngularSpeed*Step;
+  Wheel.Roll=FMath::UnwindRadians(Wheel.Roll+RollStep);
+  RollDegrees[I]=FMath::RadiansToDegrees(RollStep);
+  const FQuat Spin(FVector::RightVector,Wheel.Roll);
+  Expected[I]=FTransform(Turn*Spin*Wheel.Rest.GetRotation(),Location,Wheel.Rest.GetScale3D());
+  AnimatedVisual->SetBoneTransformByName(WheelBones[I],Expected[I],EBoneSpaces::ComponentSpace);
+ }
+ if(!bSmokeWheels)return;
+ AnimatedVisual->RefreshBoneTransforms();
+ for(int32 I=0;I<4;++I){
+  const FTransform Rendered=AnimatedVisual->GetBoneTransformByName(WheelBones[I],EBoneSpaces::ComponentSpace);
+  if(!Rendered.Equals(Expected[I],.05)){bSmokeWheelPoseMismatch=true;continue;}
+  SmokeMaxTyreGap=FMath::Max(SmokeMaxTyreGap,Gaps[I]);
+  SmokeForwardRoll[I]+=FMath::Max(0.,RollDegrees[I]);
+  SmokeReverseRoll[I]+=FMath::Max(0.,-RollDegrees[I]);
+  if(I<2){
+   const FQuat WheelRotation=Rendered.GetRotation()*VisualWheels[I].Rest.GetRotation().Inverse();
+   const FVector Axle=WheelRotation.RotateVector(FVector::RightVector);
+   const double Degrees=FMath::RadiansToDegrees(FMath::Atan2(-Axle.X,Axle.Y));
+   SmokeFrontSteerMin=FMath::Min(SmokeFrontSteerMin,Degrees);
+   SmokeFrontSteerMax=FMath::Max(SmokeFrontSteerMax,Degrees);
+  }
+ }
+}
+double ARuptureDrivePawn::DriveForce(float Dt,double ForwardSpeed,bool bAllowDrive,bool bBraking){
+ bReverseGear=Reverse>.02f&&!bBraking&&Throttle<.02f;
+ ShiftTime=FMath::Max(0.f,ShiftTime-Dt);
+ const double WheelRpm=FMath::Abs(ForwardSpeed)*60./(2.*PI*TyreRadiusM*100.);
+ const double Ratio=bReverseGear?ReverseRatio:ForwardRatios[ForwardGear-1];
+ const double CoupledRpm=WheelRpm*Ratio*FinalDrive;
+ if(bReverseGear){
+  ForwardGear=1;ShiftTime=0.f;
+ }else if(ShiftTime<=0.f){
+  const double UpshiftRpm=FMath::Lerp(2550.,6060.,Throttle);
+  const double DownshiftRpm=FMath::Lerp(1400.,2900.,Throttle);
+  if(Throttle>.06f&&!bBraking&&CoupledRpm>=UpshiftRpm&&ForwardGear<int32(UE_ARRAY_COUNT(ForwardRatios))){
+   ++ForwardGear;ShiftTime=ShiftDuration;
+  }else if(ForwardGear>1&&CoupledRpm<DownshiftRpm&&WheelRpm*ForwardRatios[ForwardGear-2]*FinalDrive<UpshiftRpm-300.){
+   --ForwardGear;ShiftTime=ShiftDuration;
+  }
+ }
+ const double ActiveRatio=bReverseGear?ReverseRatio:ForwardRatios[ForwardGear-1];
+ const double Pedal=bReverseGear?Reverse:Throttle;
+ const double WheelCoupledRpm=WheelRpm*ActiveRatio*FinalDrive;
+ const double Rpm=FMath::Clamp(WheelCoupledRpm,FMath::Lerp(850.,1750.,Pedal),6800.);
+ EngineRpm=FMath::FInterpTo(EngineRpm,float(Rpm),Dt,12.f);
+ if(!bAllowDrive||bBraking)return 0.;
+ const double LowTorque=FMath::GetMappedRangeValueClamped(FVector2D(850.,3000.),FVector2D(88.,185.),Rpm);
+ const double Torque=FMath::GetMappedRangeValueClamped(FVector2D(4250.,6000.),FVector2D(LowTorque,143.),Rpm);
+ const double Limiter=bReverseGear?FMath::Clamp(1.-(FMath::Abs(ForwardSpeed)*.036-20.)/7.,0.,1.):FMath::Clamp((6700.-Rpm)/400.,0.,1.);
+ const double Coupling=1.-.88*ShiftTime/ShiftDuration;
+ return (bReverseGear?-.50:1.)*Pedal*Torque*ActiveRatio*FinalDrive*DrivetrainEfficiency*100./(2.*TyreRadiusM)*Limiter*Coupling;
+}
+int32 ARuptureDrivePawn::ApplySuspension(float Dt,bool bAllowDrive){
+ if(!Region)return 0;
  const FVector Up=GetActorUpVector(),Fwd=GetActorForwardVector(),Right=GetActorRightVector();
  const FVector Velocity=Chassis->GetPhysicsLinearVelocity();const double ForwardSpeed=FVector::DotProduct(Velocity,Fwd);
  const float Speed=FMath::Abs(ForwardSpeed)*.036f;
  const float MaxSteer=FMath::Lerp(33.f,7.f,FMath::Clamp(Speed/125.f,0.f,1.f));
  SteerAngle=FMath::FInterpTo(SteerAngle,Steering*MaxSteer,Dt,7.f);
  const bool Braking=Reverse>.02f&&ForwardSpeed>70;
- const float Demand=Throttle-(Braking?0:Reverse*.48f);
- FCollisionQueryParams Params(SCENE_QUERY_STAT(RuptureWheel),true,this);FCollisionObjectQueryParams Objects;Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+ const double RearDrive=DriveForce(Dt,ForwardSpeed,bAllowDrive,Braking);
+ int32 Supports=0;
+ const FTransform Pose=GetActorTransform();
  for(int32 I=0;I<4;++I){
-  const bool Front=I<2;const FVector Mount=GetActorTransform().TransformPosition(FVector(Front?137:-137,(I%2)?74:-74,-5));
-  FHitResult Hit;if(!GetWorld()->LineTraceSingleByObjectType(Hit,Mount,Mount-Up*100,Objects,Params))continue;
-  if(Hit.ImpactNormal.Z<.45)continue;
+  const bool Front=I<2;const FVector Mount=WheelMount(Pose,I);
+  FHitResult Hit;if(!Region->TraceDriveSurface(Hit,Mount,Mount-Up*SpringRayCm,this))continue;
   const FVector Normal=Hit.ImpactNormal;const FVector PointV=Chassis->GetPhysicsLinearVelocityAtPoint(Mount);
-  const double Spring=FMath::Clamp((84.-Hit.Distance)*21500.-FVector::DotProduct(PointV,Normal)*2100.,0.,950000.);
+  const double Spring=FMath::Clamp((SpringRestCm-Hit.Distance)*SpringRate-FVector::DotProduct(PointV,Normal)*2100.,0.,950000.);
+  if(Spring>0.)++Supports;
   Chassis->AddForceAtLocation(Normal*Spring,Mount);
   const FVector WheelF=FVector::VectorPlaneProject(Fwd.RotateAngleAxis(Front?SteerAngle:0,Up),Normal).GetSafeNormal();
   const FVector WheelR=FVector::CrossProduct(Normal,WheelF).GetSafeNormal();
   const FVector CV=Chassis->GetPhysicsLinearVelocityAtPoint(Hit.ImpactPoint);
   const double Long=FVector::DotProduct(CV,WheelF),Lat=FVector::DotProduct(CV,WheelR);
-  double Fx=(Front?0:Demand*340000.)*FMath::Clamp(1.-Speed/220.,0.,1.);
-  Fx-=Long*28.;
+  double Fx=Front?0.:RearDrive;
+  Fx-=Spring*.015*FMath::Clamp(Long/90.,-1.,1.);
   if(Braking||(!Front&&bHand)){const double BrakeLimit=Braking?Reverse*Spring*.98:Spring*.9;Fx-=FMath::Clamp(Long*750.,-BrakeLimit,BrakeLimit);}
   const double Grip=Spring*((!Front&&bHand)?.32:.98);const double Fy=FMath::Clamp(-Lat*(bHand&&!Front?210.:1000.),-Grip,Grip);
   FVector Force=WheelF*Fx+WheelR*Fy;Force=Force.GetClampedToMaxSize(Grip);
   Chassis->AddForceAtLocation(Force,Hit.ImpactPoint);
  }
- Chassis->AddForce(-Velocity*Velocity.Size()*.017);
+ const FVector Horizontal(Velocity.X,Velocity.Y,0.);
+ Chassis->AddForce(-Horizontal*Horizontal.Size()*AirDrag);
+ return Supports;
 }
 ARuptureTraffic::ARuptureTraffic(){PrimaryActorTick.bCanEverTick=true;PrimaryActorTick.TickInterval=.05f;SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));}
 bool ARuptureTraffic::ConfigureWorldCollision(UStaticMesh* Mesh){
@@ -313,6 +616,10 @@ bool ARuptureTraffic::ConfigureWorldCollision(UStaticMesh* Mesh){
 #endif
 }
 UStaticMesh* ARuptureTraffic::GetModel(int32 I)const{return CarModels.IsValidIndex(I)?CarModels[I].Get():nullptr;}
+USkeletalMesh* ARuptureTraffic::GetAnimatedModel(int32 I)const{
+ if(!CarNames.IsValidIndex(I))return nullptr;
+ return AnimatedCarModels.FindRef(FName(*CarNames[I]));
+}
 bool ARuptureTraffic::Ground(FVector& P,AActor* Ignore)const{return RoadGround(GetWorld(),P,Ignore);}
 void ARuptureTraffic::BeginPlay(){Super::BeginPlay();SpawnAgents(false);SpawnAgents(true);}
 void ARuptureTraffic::SpawnAgents(bool bFoot){
@@ -401,6 +708,23 @@ void ARuptureTraffic::Tick(float Dt){
  PopulationClock+=Dt;if(PopulationClock>4){PopulationClock=0;SpawnAgents(false);SpawnAgents(true);}
  // Replenish completed routes away from the player; never teleport an active car.
 }
+ARuptureRegion* ARuptureDrivePawn::GetRegion()const{return Region;}
+ARuptureTraffic* ARuptureDrivePawn::GetTraffic()const{return Traffic;}
+ARuptureCareer* ARuptureDrivePawn::GetCareer()const{return Career;}
+UStaticMesh* ARuptureDrivePawn::GetBeaconMesh()const{return BeaconMesh;}
+UMaterialInterface* ARuptureDrivePawn::GetBeaconMaterial()const{return BeaconMaterial;}
+void ARuptureDrivePawn::SetCarIndex(int32 Index){if(Traffic&&Traffic->CarModels.IsValidIndex(Index)&&Index!=CarIndex){CarIndex=Index;ApplyModel();}}
+void ARuptureDrivePawn::SetRaceLock(bool bLock){if(bRaceLock&&!bLock){bHand=false;Reverse=0;}bRaceLock=bLock;}
+bool ARuptureDrivePawn::BeginTransfer(const FVector& Where,float Yaw){
+ if(!Region||!Region->IsTravelPositionAvailable(Where))return false;
+ BeforeTravel=GetActorTransform();bTravelPending=true;
+ Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);
+ SetActorLocationAndRotation(Where,FRotator(0,Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
+ SpawnAnchor=Where;Respawn=GetActorTransform();bDriveReady=false;bLoadingError=false;bStreamGuard=false;LoadingSeconds=GroundStableSeconds=0;Recenter();
+ return true;
+}
+void ARuptureDrivePawn::CareerEvent(){if(!bMenuOpen&&Career)Career->OnEventKey();}
+void ARuptureDrivePawn::CareerBoard(){if(!bMenuOpen&&Career&&bDriveReady)Career->OnBoardKey();}
 ARuptureGameMode::ARuptureGameMode(){DefaultPawnClass=ARuptureDrivePawn::StaticClass();HUDClass=ARuptureHUD::StaticClass();}
 void ARuptureHUD::DrawHUD(){
  Super::DrawHUD();if(!Canvas||!GEngine)return;
@@ -432,9 +756,11 @@ void ARuptureHUD::DrawHUD(){
   if(Car->HasLoadingError())DrawText(TEXT("R : reessayer. Ne pas conduire sur une carte incomplete."),FLinearColor::White,X,Y+50,GEngine->GetSmallFont(),1);
   return;
  }
- DrawText(FString::Printf(TEXT("%s   %d km/h%s"),*Car->VehicleName(),FMath::RoundToInt(Car->SpeedKmh()),Car->IsDrifting()?TEXT("   DRIFT"):TEXT("")),FLinearColor::White,30,30,GEngine->GetLargeFont(),1);
+ ARuptureCareer* Career=Car->GetCareer();
+ if(Career&&Career->IsCinematic()){Career->DrawCareerHUD(this,Canvas);return;}
+ DrawText(FString::Printf(TEXT("%s   %d km/h   %s   %d tr/min%s"),*Car->VehicleName(),FMath::RoundToInt(Car->SpeedKmh()),*Car->GearLabel(),FMath::RoundToInt(Car->GetEngineRpm()),Car->IsDrifting()?TEXT("   DRIFT"):TEXT("")),FLinearColor::White,30,30,GEngine->GetLargeFont(),1);
  const FString Destination=Car->DestinationLabel();
- if(!Destination.IsEmpty()){
+ if(!Destination.IsEmpty()&&!(Career&&(Career->IsBusy()||Career->IsBoardOpen()))){
   const float X=FMath::Max(30.f,Canvas->ClipX-365.f),Y=28.f;
   DrawRect(FLinearColor(.015f,.025f,.04f,.86f),X,Y,335,92);
   DrawText(Destination,FLinearColor::White,X+12,Y+10,GEngine->GetLargeFont(),1);
@@ -443,6 +769,7 @@ void ARuptureHUD::DrawHUD(){
   const float Angle=FMath::DegreesToRadians(Car->DestinationBearing()-90.f),CX=X+300,CY=Y+27;
   DrawLine(CX,CY,CX+FMath::Cos(Angle)*18,CY+FMath::Sin(Angle)*18,FLinearColor(.4f,.8f,1,1),3);
  }
- if(Car->IsStreamGuardActive())DrawText(TEXT("Chargement du secteur suivant - ralentissement de securite"),FLinearColor(1,.75f,.2f,1),30,80,GEngine->GetSmallFont(),1);
- DrawText(TEXT("Z/W: gaz | S: frein/recul | Q/A,D: volant | Espace: frein a main | F: voiture a l'arret | R: reset | C: camera"),FLinearColor::White,30,Canvas->ClipY-50,GEngine->GetSmallFont(),1);
+ if(Car->IsStreamGuardActive())DrawText(TEXT("Chargement du secteur suivant - ralentissement de securite"),FLinearColor(1,.75f,.2f,1),30,160,GEngine->GetSmallFont(),1);
+ DrawText(TEXT("Z/W: gaz | S: frein/recul | Q/A,D: volant | Espace: frein a main | F: voiture a l'arret | R: reset | C: camera | E: course | Tab: Blacklist"),FLinearColor::White,30,Canvas->ClipY-50,GEngine->GetSmallFont(),1);
+ if(Career)Career->DrawCareerHUD(this,Canvas);
 }

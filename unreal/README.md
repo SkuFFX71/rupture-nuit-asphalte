@@ -49,3 +49,9 @@ R0.7.2 : menu pause Echap/Start, profils Performance, Equilibre et Qualité, sau
 Le workflow de distribution Windows exécute aussi `test-windows-installer.py` sur le runner dédié : installation silencieuse dans un nouveau dossier temporaire, validation des données installées, démarrage et essai de conduite depuis le jeu installé, désinstallation. Le test refuse de se lancer si une installation Rupture existe déjà dans le registre. Il n'est pas destiné au PC d'un joueur. L'artefact de distribution ne sera publié que si ces étapes réussissent ; les tests visuels et de performances restent distincts.
 
 Conduite : R/Y remet la voiture au dernier emplacement validé au sol (ou annule le trajet si une destination est toujours en chargement). X change de voiture en conduite et sauvegarde dans le menu. Y quitte uniquement depuis le menu. F5 sauvegarde en conduite et dans le menu dès qu’une position valide est disponible. L’exécution de ces commandes reste à vérifier dans Unreal.
+
+## Import par lots et lancement sur une machine de 12 Go
+
+Depuis le dossier Unreal, ouvre `Lancer-Rupture-12Go.bat`. Si nécessaire, le lanceur reprend l’import avant d’ouvrir le jeu en 720p. Le profil de lancement réduit temporairement le coût du rendu. `Lancer-Rupture-12Go.bat -QualiteComplete` utilise les réglages graphiques du projet. `-Chaos` sélectionne le véhicule d’essai, si le modèle Epic est présent dans `Content/VehicleTemplate`.
+
+`Reprendre-Import-Rupture.ps1` importe par petits lots, avec un processus Unreal par lot. Les réglages réduits, dont les Mesh Distance Fields, sont passés en argument au processus d’import. Chaque groupe de ressources sauvegardé est enregistré dans `Generated/Pilot/unreal-import-checkpoint.json`. Le lot suivant ouvre les ressources validées sur disque. Un nouveau lancement reprend à partir de ce fichier et sauvegarde le niveau incomplet dans `Saved/RuptureRecovery/Maps` avant de l’assembler. Les journaux sont dans `Saved/Logs/Import-*`.

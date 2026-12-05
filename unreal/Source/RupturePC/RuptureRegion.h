@@ -17,8 +17,7 @@ class RUPTUREPC_API ARuptureRegion : public AActor {
 public:
  ARuptureRegion();
  UPROPERTY(EditAnywhere,BlueprintReadWrite) FVector EastDirection=FVector(1,0,0);
- // Unreal is left-handed (X forward, Y right): with east on +X, north is -Y. (0,1,0) mirrored the map.
- UPROPERTY(EditAnywhere,BlueprintReadWrite) FVector NorthDirection=FVector(0,-1,0);
+ UPROPERTY(EditAnywhere,BlueprintReadWrite) FVector NorthDirection=FVector(0,1,0);
  UPROPERTY(EditAnywhere,BlueprintReadWrite) FVector OriginMetres=FVector(3277,-40012,190);
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TArray<FIntPoint> DetailedTiles;
  UPROPERTY(EditAnywhere,BlueprintReadWrite) TObjectPtr<UMaterialInterface> GroundMaterial;
@@ -31,9 +30,11 @@ public:
  bool IsIndexFailed() const { return bIndexFailed; }
  bool IsAreaReady(const FVector& Position) const;
  bool IsPositionStreamed(const FVector& Position) const;
+ bool TraceDriveSurface(FHitResult& Ground,const FVector& Start,const FVector& End,const AActor* Ignore) const;
  void RetryFailedSectors();
  const TArray<FRuptureDestination>& GetDestinations()const{return Destinations;}
  bool IsTravelPositionAvailable(const FVector& Position)const;
+ FVector RegionToWorld(double East,double North,double Height)const{return (EastDirection*(East-OriginMetres.X)+NorthDirection*(North-OriginMetres.Y)+FVector::UpVector*(Height-OriginMetres.Z))*100.;}
  void GetNearbyTrafficPaths(const FVector& Position,bool bFoot,TArray<FRupturePath>& Out);
  float LoadingProgress() const;
  FString LoadingStatus() const;
