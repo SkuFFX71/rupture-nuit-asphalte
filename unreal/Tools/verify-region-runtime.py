@@ -51,3 +51,9 @@ if 'career' in m:
     assert all(any(e['kind']=='duel' and e['rival']==r for e in events) for r in ranks)
     assert all(p in ids for p in career['blacklist']['prologue'])
     print('VERIFIED career',len(events),'events,',len(rivals),'Blacklist rivals')
+    for g in career.get('garages',[]):
+        assert (math.floor(g['east']/4000),math.floor(g['north']/4000)) in seen and abs(math.hypot(g['dirEast'],g['dirNorth'])-1)<1e-4
+    if m['complete']:assert len(career.get('garages',[]))>=8
+    cars=json.loads((folder/'cars.json').read_text(encoding='utf-8'))
+    assert len(cars['cars'])>=19 and all(len(c['ratios'])>=5 and c['mass']>900 and len(c['torqueCurve'])>=3 for c in cars['cars'].values())
+    print('VERIFIED garages',len(career.get('garages',[])),'and',len(cars['cars']),'car specs')

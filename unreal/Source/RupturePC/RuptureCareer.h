@@ -15,6 +15,9 @@ class ACameraActor;
 class ARuptureDrivePawn;
 class ARuptureRegion;
 class ARuptureTraffic;
+class FJsonObject;
+struct FRuptureCarSpec;
+struct FRuptureTuning;
 
 // Career progress (Blacklist, NFS Most Wanted style). Separate slot from the free-drive position.
 UCLASS()
@@ -30,6 +33,8 @@ public:
  UPROPERTY(SaveGame) int32 RivalsBeaten=0;
  UPROPERTY(SaveGame) TArray<FString> WonEvents;
  UPROPERTY(SaveGame) TArray<FString> OwnedCars;
+ // Garage: "car:group" -> installed level, "car:group:max" -> best level bought.
+ UPROPERTY(SaveGame) TMap<FString,int32> Upgrades;
 };
 
 // A racing opponent: kinematic car following the race line, solid for the player.
@@ -52,6 +57,8 @@ public:
  UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Pillar;
  UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Material;
  void Setup(UStaticMesh* Mesh,UMaterialInterface* Base,const FLinearColor& Color,float HeightMetres,float RadiusMetres);
+ // Box or slab: engine cube (1 m) scaled to SizeMetres, centred on the actor.
+ void SetupBox(UStaticMesh* Mesh,UMaterialInterface* Base,const FLinearColor& Color,const FVector& SizeMetres);
 };
 
 UCLASS()
@@ -67,6 +74,9 @@ public:
  void OnEventKey();
  void OnBoardKey();
  void OnSelectKey();
+ // Menu navigation (garage, Blacklist board): 0 up, 1 down, 2 left, 3 right, 4 confirm, 5 back.
+ void OnUIKey(int32 Key);
+ bool IsInGarage() const {return Phase==EPhase::Garage;}
  // State queried by the pawn and the HUD.
  bool IsBoardOpen() const {return bBoardOpen;}
  bool IsBusy() const {return Phase!=EPhase::Idle;}
@@ -75,7 +85,11 @@ public:
  void DrawCareerHUD(AHUD* HUD,UCanvas* Canvas);
 
 private:
- enum class EPhase : uint8 {Loading,Idle,Story,Transfer,Intro,Countdown,Racing,Finish,Reveal};
+ enum class EPhase : uint8 {Loading,Idle,Story,Transfer,Intro,Countdown,Racing,Finish,Reveal,Garage};
+ struct FGarage {FString Name;FVector Road=FVector::ZeroVector;float Yaw=0;};
+ struct FUpgradeLevel {FString Name;int32 Price=0;double Torque=1,Final=1,Shift=1,Mass=1,Grip=1,Brake=1;};
+ struct FUpgradeGroup {FString Id,Label;TArray<FUpgradeLevel> Levels;};
+ struct FCarStats {double Top=0,ZeroTo100=0,Handling=0,Braking=0;int32 PI=100;FString Class;};
  struct FLine {FString Speaker,Text;};
  struct FRival {int32 Rank=0;FString Name,Car,Duel,Bio;int32 Wins=0,Reputation=0;float Skill=1;TMap<FString,TArray<FString>> Lines;};
  struct FRacer {FString Name,Car;float Skill=.85f;};
@@ -103,6 +117,8 @@ private:
  UPROPERTY() TObjectPtr<ARuptureBeacon> Gate;           // next checkpoint during a race
  UPROPERTY() TObjectPtr<ARuptureRivalCar> Showcase;     // car shown during reveals
  UPROPERTY() TObjectPtr<URuptureCareerSave> Save;
+ UPROPERTY() TArray<TObjectPtr<ARuptureBeacon>> GarageBeacons;
+ UPROPERTY() TArray<TObjectPtr<AActor>> Showroom; // garage room, lights
 
  bool bDataReady=false,bDataFailed=false,bBoardOpen=false;
  FString DataError;
@@ -117,6 +133,13 @@ private:
  TArray<float> PurseShare;
  int32 WinRep=1000,RepPerRival=250,PodiumRep=400,DuelRep=2500;float RepeatFraction=.3f;
  TArray<FEvent> Events;
+ TArray<FGarage> Garages;
+ TArray<FUpgradeGroup> UpgradeGroups;
+ float PriceScale=.7f;
+ // Garage UI
+ int32 ActiveGarage=-1,GarageTab=0,GarageRow=0,GarageLevel=0,GarageDepth=0;
+ float TurntableYaw=0;FVector ShowroomCenter=FVector::ZeroVector;
+ TArray<FString> GarageCars;
 
  // Dialogue / cinematic
  TArray<FLine> Queue;FLine Current;float LineClock=0;
@@ -175,4 +198,23 @@ private:
  void SetNotice(const FString& Text,float Seconds=4.f){Notice=Text;NoticeClock=Seconds;}
  ARuptureBeacon* MakeBeacon(const FVector& Where,const FLinearColor& Color,float HeightMetres,float RadiusMetres);
  FString EventLabel(int32 Index) const;
+ void LoadGarageData(const TSharedPtr<FJsonObject>& Root);
+ static double NumberField(const TSharedPtr<FJsonObject>& O,const TCHAR* Field);
+ void LoadUpgrades();
+ void SpawnGarageBeacons();
+ int32 NearestGarage(float& OutMetres) const;
+ void EnterGarage(int32 Index);
+ void ExitGarage();
+ void TickGarage(float Dt);
+ void GarageConfirm();
+ void RefreshGarageCars();
+ void DrawGarage(AHUD* HUD,UCanvas* Canvas);
+ FRuptureTuning TuningFor(const FString& Car,int32 PreviewGroup=-1,int32 PreviewLevel=-1) const;
+ void PushTunings();
+ int32 InstalledLevel(const FString& Car,int32 Group) const;
+ int32 UpgradePrice(const FString& Car,int32 Group,int32 Level) const;
+ int32 CarPrice(const FString& Car) const;
+ bool IsRivalCar(const FString& Car) const;
+ FString CurrentCarName() const;
+ static FCarStats Stats(const FRuptureCarSpec& Spec);
 };
