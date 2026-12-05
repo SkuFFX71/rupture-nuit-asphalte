@@ -12,6 +12,10 @@ Après la première victoire, **Carrière → Atelier** donne accès au moteur, 
 
 Dans **Carte régionale**, cherche une rue ou une adresse, puis sélectionne l’empreinte d’une habitation pour en faire ton repère. Le bouton **Mon repère** permet de rejoindre la route proche. La fonction utilise la Géoplateforme de l’IGN et les bâtiments cartographiés du secteur.
 
+## Version Roblox
+
+Le dossier [roblox](roblox/README.md) contient une version simplifiée du jeu pour Roblox. Elle comprend une carte générée par script, six rivaux, la police, un garage de cinq voitures et une sauvegarde. Pour l'installer, colle [`roblox/Installer-Studio.lua`](roblox/Installer-Studio.lua) dans la barre de commande de Roblox Studio, puis clique sur Jouer. Le projet suit aussi la structure Rojo.
+
 ## Bourgogne–Franche-Comté sur PC et ROG Ally X
 
 - [Jouer dans le navigateur](https://skuffx71.github.io/rupture-nuit-asphalte/bfc/).

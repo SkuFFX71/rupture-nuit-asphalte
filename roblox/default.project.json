@@ -1,0 +1,23 @@
+{
+  "name": "Rupture-Roblox",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Rupture": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "Rupture": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "Rupture": {
+          "$path": "src/client"
+        }
+      }
+    }
+  }
+}
