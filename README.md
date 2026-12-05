@@ -4,6 +4,8 @@ Jeu de conduite 3D pour navigateur. Le Méridien est une région originale de 12
 
 La [page Bourgogne–Franche-Comté](https://skuffx71.github.io/rupture-nuit-asphalte/bfc/) propose une carrière en BMW 116i. Une première victoire et quatre podiums ouvrent la Blacklist, puis une partie à deux par invitation. La région se visite en voiture et à pied. La carte propose aussi des départs vers Grand Est, Île-de-France, Centre-Val de Loire et Auvergne-Rhône-Alpes. Les sources et le format des tuiles sont documentés dans [bfc/data](bfc/data/README.md).
 
+Une patrouille de police circule dans la région : un excès de vitesse sous ses yeux ou un accident provoqué déclenche une poursuite. Arrêté, tu paies une amende ; si tu sèmes la police (plus aucune voiture à moins de 230 m pendant 12 s), tu touches une prime. Le jour et la nuit suivent la vraie course du soleil en Bourgogne–Franche-Comté, une journée passant en une heure ; la touche **N** choisit l’heure (automatique, matin, midi, coucher de soleil, nuit). Les phares s’allument au crépuscule.
+
 En conduite, la touche **O** fait passer l’ESP de *actif* à *Sport* puis *coupé*. Comme sur une vraie voiture, l’ESP freine une roue et réduit les gaz mais ne tourne jamais le volant à ta place. Un volant (Logitech, Thrustmaster, Fanatec, Moza) braque en direct, sans l’aide de vitesse réservée au clavier et à la manette.
 
 Après la première victoire, **Carrière → Atelier** donne accès au moteur, aux trains roulants et à la carrosserie. L’aperçu 3D et les valeurs de puissance et de couple permettent de comparer les pièces avant leur installation. En exploration, le menu Pause donne accès à la carrière à la manette.
