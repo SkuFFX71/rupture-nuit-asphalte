@@ -47,7 +47,7 @@
     },
     {
       "speaker": "Narration",
-      "text": "La Blacklist t'a remarqué. Pour défier un pilote, remplis ses conditions : victoires et réputation."
+      "text": "La Blacklist t'a remarqué. Pour défier un pilote, il te faut des victoires et de la réputation : chaque rival battu ouvre de nouvelles courses."
     },
     {
       "speaker": "Narration",
@@ -143,8 +143,8 @@
       "name": "Silex",
       "car": "mazda-mx5-nd",
       "duel": "silex",
-      "wins": 3,
-      "reputation": 3000,
+      "wins": 5,
+      "reputation": 4000,
       "skill": 0.9,
       "bio": "Petite voiture, gros ego. Il passe partout et ne lâche jamais une corde.",
       "lines": {
@@ -178,8 +178,8 @@
       "name": "Mistral",
       "car": "audi-rs3-8y",
       "duel": "mistral",
-      "wins": 4,
-      "reputation": 6000,
+      "wins": 8,
+      "reputation": 9000,
       "skill": 0.92,
       "bio": "Cinq cylindres et quatre roues motrices. Il démarre comme un canon, beau temps ou pluie.",
       "lines": {
@@ -213,8 +213,8 @@
       "name": "Virage",
       "car": "alpine-a110-s",
       "duel": "virage",
-      "wins": 5,
-      "reputation": 10000,
+      "wins": 11,
+      "reputation": 15000,
       "skill": 0.94,
       "bio": "Ancienne pilote de rallye. Le Morvan, elle le connaît virage par virage.",
       "lines": {
@@ -248,8 +248,8 @@
       "name": "Quartz",
       "car": "toyota-gr-supra-a90",
       "duel": "quartz",
-      "wins": 6,
-      "reputation": 15000,
+      "wins": 14,
+      "reputation": 22000,
       "skill": 0.96,
       "bio": "Précis comme une horloge du Jura. Il ne fait jamais deux fois la même erreur.",
       "lines": {
@@ -283,8 +283,8 @@
       "name": "Alizé",
       "car": "porsche-911-gt3",
       "duel": "alize",
-      "wins": 8,
-      "reputation": 22000,
+      "wins": 17,
+      "reputation": 30000,
       "skill": 0.98,
       "bio": "Reine des cols du Jura. Sa 911 monte à 9 000 tours et elle aime l'entendre.",
       "lines": {
@@ -318,8 +318,8 @@
       "name": "Méridien",
       "car": "ferrari-458-italia",
       "duel": "meridien",
-      "wins": 10,
-      "reputation": 30000,
+      "wins": 20,
+      "reputation": 40000,
       "skill": 1.0,
       "bio": "Le numéro 1. Personne ne sait d'où il vient. Il n'a jamais perdu une course à Dijon.",
       "lines": {
