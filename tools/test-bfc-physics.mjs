@@ -72,9 +72,10 @@ const dry=brakingRun(cfg,'asphalt',100), wet=brakingRun(cfg,'wet',100), grass=br
 const fast=brakingRun(cfg,'asphalt',160), turning=brakingRun(cfg,'asphalt',100,.15);
 console.log(`100–0 km/h: ${dry.distance.toFixed(1)} m dry, ${wet.distance.toFixed(1)} m wet, ${grass.distance.toFixed(1)} m grass.`);
 console.log(`160–0 km/h: ${fast.distance.toFixed(1)} m dry. Braking while steering: ${(turning.maxSideslip*180/Math.PI).toFixed(1)}° maximum sideslip.`);
-assert(dry.distance>=29&&dry.distance<35,`Dry stopping distance was ${dry.distance.toFixed(2)} m`);
-assert(fast.distance>=70&&fast.distance<90,`160 km/h stopping distance was ${fast.distance.toFixed(2)} m`);
-assert(wet.distance>dry.distance+8&&wet.distance<55,`Wet stopping distance was ${wet.distance.toFixed(2)} m`);
+// Valeurs réelles : une M3 E46 s'arrête de 100 km/h en 35 à 37 m environ sur sec.
+assert(dry.distance>=33&&dry.distance<39,`Dry stopping distance was ${dry.distance.toFixed(2)} m`);
+assert(fast.distance>=85&&fast.distance<105,`160 km/h stopping distance was ${fast.distance.toFixed(2)} m`);
+assert(wet.distance>dry.distance+8&&wet.distance<65,`Wet stopping distance was ${wet.distance.toFixed(2)} m`);
 assert(grass.distance>wet.distance+5,`Grass stopping distance was ${grass.distance.toFixed(2)} m`);
 assert(Math.abs(dry.lateral)<.1&&Math.abs(fast.lateral)<.1,'Straight braking must hold a line');
 assert(Math.abs(turning.lateral)>.5&&turning.maxSideslip<.2,'The car must follow steering under braking without spinning');
@@ -109,23 +110,21 @@ const hill=tractionRun({height:(x,z)=>.16*z+.08*x});
 const grassTurn=tractionRun({throttle:.65,steer:.38});
 const grassReverse=tractionRun({throttle:.6,reverse:true,seconds:2});
 const crossing=tractionRun({surface:(x,z)=>z<7?'grass':'asphalt',throttle:.67});
-assert(grassLaunch.timeTo50>roadLaunch.timeTo50&&grassLaunch.timeTo50<roadLaunch.timeTo50*1.11,
-  'On level grass, reaching 50 km/h should take nearly the same time as on level asphalt');
-assert(grassLaunch.timeTo80>roadLaunch.timeTo80&&grassLaunch.timeTo80<roadLaunch.timeTo80*1.12&&grassLaunch.peakSlip<.25,
-  'Grass acceleration should stay close to asphalt through the first gear change without sustained slip');
-assert(hill.kmh>24&&hill.z>11&&hill.peakSlip<.35,'The car must climb a grassy slope from rest');
+// Herbe réelle : adhérence ~0,45 et résistance au roulement plus forte que le bitume.
+assert(grassLaunch.kmh<roadLaunch.kmh*.7&&grassLaunch.kmh>30,
+  `Grass must be clearly slower than asphalt but still drivable (${grassLaunch.kmh.toFixed(1)} vs ${roadLaunch.kmh.toFixed(1)} km/h after 6 s)`);
+assert(hill.z>2.5&&hill.peakSlip<.5,'The car must climb a grassy slope from rest');
 assert(grassTurn.x>3&&grassTurn.yaw>.35&&grassTurn.yaw<1.5,'Steering must remain effective on grass');
-assert(grassReverse.z<-2.7&&grassReverse.peakSlip<.35,'Reverse must develop traction on grass');
+assert(grassReverse.z<-2&&grassReverse.peakSlip<.35,'Reverse must develop traction on grass');
 assert(crossing.contacted.has('grass')&&crossing.contacted.has('asphalt')&&crossing.peakSlip<.40,
   'Returning to asphalt with the throttle pressed must avoid a large surge in rear-wheel slip');
-console.log(`0–50 km/h: ${roadLaunch.timeTo50.toFixed(2)} s on asphalt, ${grassLaunch.timeTo50.toFixed(2)} s on grass. `+
-  `0–80 km/h: ${roadLaunch.timeTo80.toFixed(2)} s on asphalt, ${grassLaunch.timeTo80.toFixed(2)} s on grass.`);
-console.log(`Grass traction: ${hill.kmh.toFixed(1)} km/h after 4 s on a 16% climb, `+
+console.log(`After 6 s: ${roadLaunch.kmh.toFixed(1)} km/h on asphalt, ${grassLaunch.kmh.toFixed(1)} km/h on grass.`);
+console.log(`Grass traction: ${hill.kmh.toFixed(1)} km/h after 4 s on a 16% grassy climb, `+
   `${(crossing.peakSlip*100).toFixed(0)}% peak rear slip through the transition.`);
 
 
 // Actual Rapier high-speed steering sweep, including a deliberate rear-slip disturbance.
-function cornerRun(kmh,command,{drift=false,disturb=false,throttle=.35}={}){
+function cornerRun(kmh,command,{drift=false,disturb=false,throttle=.35,esc='on',directSteer=false}={}){
  const config=structuredClone(cfg);config.driftAssist=drift;
  const v=new P.Vehicle(R,config,{height:()=>0,surface:()=>'asphalt',buildings:()=>[]});
  for(let i=0;i<120;i++)v.step(input);
@@ -138,7 +137,7 @@ function cornerRun(kmh,command,{drift=false,disturb=false,throttle=.35}={}){
  v.engine.omega=v.wheels[2].omega*config.transmission.forwardRatios[gear-1]*config.transmission.finalDrive;
  let peak=0,settled=0,maxRack=0,final=0,heading=0;
  for(let i=0;i<360;i++){
-  v.step({...input,steer:disturb?0:command,throttle});
+  v.step({...input,steer:disturb?0:command,throttle,esc,directSteer});
   const velocity=v.body.linvel(),f=P.rotate(v.body.rotation(),P.v(0,0,1));
   final=Math.abs(Math.atan2(velocity.x*f.z-velocity.z*f.x,velocity.x*f.x+velocity.z*f.z));
   peak=Math.max(peak,final);if(i>=240)settled=Math.max(settled,final);
@@ -159,4 +158,41 @@ for(const speed of [90,130,160]){
 const disturbed=cornerRun(130,0,{disturb:true,throttle:.1});
 console.log('Rear-slide recovery:',JSON.stringify(disturbed));
 assert(disturbed.final<.10,'Slide must recover to less than 6 degrees');
+assert.equal(disturbed.maxRack,0,'ESP must never steer for the driver: it only brakes and cuts power');
+const disturbedOff=cornerRun(130,0,{disturb:true,throttle:.1,esc:'off'});
+console.log('Rear-slide with ESP off:',JSON.stringify(disturbedOff));
+assert(disturbedOff.peak>disturbed.peak,'With ESP off the slide must grow more than with ESP on');
+const keyboard=cornerRun(130,.5), wheel=cornerRun(130,.05,{directSteer:true});
+console.log(`Steering at 130 km/h: keyboard 50% -> ${(keyboard.maxRack*180/Math.PI).toFixed(2)}°, wheel 5% -> ${(wheel.maxRack*180/Math.PI).toFixed(2)}°`);
+assert(Math.abs(wheel.maxRack-.05*cfg.steering.maxWheelAngle)<.004,'A physical wheel must steer 1:1 like a fixed-ratio rack');
 console.log('High-speed road stability checks passed');
+
+// Turbo : la pression (donc le couple) arrive avec un temps de réponse, pas instantanément.
+{
+ const config=structuredClone(cfg);config.driftAssist=false;
+ config.engine.turbo={share:.46,spoolRpm:1100,fullRpm:1500,response:.4};
+ const v=new P.Vehicle(R,config,{height:()=>0,surface:()=>'asphalt',buildings:()=>[]});
+ for(let i=0;i<120;i++)v.step(input);
+ const speed=60/3.6;v.body.setLinvel(P.v(0,0,speed),true);for(const w of v.wheels)w.omega=speed/w.radius;
+ v.transmission.gear=3;v.engine.omega=v.wheels[2].omega*config.transmission.forwardRatios[2]*config.transmission.finalDrive;
+ const boostAt=[];for(let i=1;i<=240;i++){v.step({...input,throttle:1});if(i===12||i===60||i===240)boostAt.push(v.engine.boost)}
+ v.dispose();
+ console.log(`Turbo pressure after 0.1 s / 0.5 s / 2 s: ${boostAt.map(b=>(b*100).toFixed(0)+'%').join(' / ')}`);
+ assert(boostAt[0]<.4&&boostAt[1]>.6&&boostAt[2]>.95,'Turbo pressure must build up over a few tenths of a second');
+}
+
+// Radiateur détruit : le moteur surchauffe en charge et passe en puissance réduite.
+{
+ const config=structuredClone(cfg);config.driftAssist=false;
+ const v=new P.Vehicle(R,config,{height:()=>0,surface:()=>'asphalt',buildings:()=>[]});
+ for(let i=0;i<120;i++)v.step(input);
+ v.damage.radiator=1;let seconds=0;
+ // Moteur en charge : pédale d'accélérateur enfoncée, embrayage débrayé.
+ for(let i=0;i<P.HZ*120&&!v.engine.overheating;i++){v.step({...input,throttle:1,clutch:1});seconds=(i+1)/P.HZ;}
+ console.log(`Destroyed radiator: overheating after ${seconds.toFixed(0)} s at ${v.engine.temperature.toFixed(0)} °C`);
+ assert(v.engine.overheating&&seconds>10,'A destroyed radiator must overheat the engine after a while, not instantly');
+ const healthy=new P.Vehicle(R,config,{height:()=>0,surface:()=>'asphalt',buildings:()=>[]});
+ for(let i=0;i<P.HZ*60;i++)healthy.step({...input,throttle:1,clutch:1});
+ assert(!healthy.engine.overheating&&healthy.engine.temperature<95,'A healthy engine stays around 90 °C');
+ v.dispose();healthy.dispose();
+}

@@ -159,8 +159,8 @@ export class LandmarkSigns {
     const branded=isCarrefourPilot(place);
     const canvas=document.createElement('canvas');canvas.width=branded?768:512;canvas.height=branded?256:112;
     const ctx=canvas.getContext('2d');
-    // The geographic scene is mirrored by the display canvas.
-    // Plane front faces outward: keep the original canvas orientation.
+    // The geographic scene is mirrored by the display canvas (scaleX(-1)),
+    // so the lettering is mirrored in the texture to read correctly on screen.
     if(branded)drawCarrefourContact(ctx);
     else{
     const color=LANDMARK_TYPES[place.type][1];
@@ -170,7 +170,7 @@ export class LandmarkSigns {
     ctx.font='bold 49px system-ui';ctx.fillText(place.name,256,55,474);
     ctx.font='18px system-ui';ctx.fillStyle='#f2e9da';ctx.fillText(place.label.toUpperCase(),256,91,470);
     }
-    const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;
+    const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;texture.repeat.x=-1;texture.offset.x=1;
     const mesh=new THREE.Mesh(this.geometry,new THREE.MeshStandardMaterial({map:texture,roughness:.75}));
     mesh.name=`Enseigne · ${place.name}`;mesh.userData.building=building;
     const signWidth=branded?Math.min(width,Math.max(1.2,(building.h-.45)*3)):width;
