@@ -22,6 +22,12 @@ class UWorld;
 // Shared helpers (defined in RuptureDrive.cpp).
 RUPTUREPC_API void RuptureFitCar(UStaticMeshComponent* Mesh,UStaticMesh* Asset,float Bottom,float YawOffset);
 RUPTUREPC_API bool RuptureRoadGround(UWorld* World,FVector& Position,AActor* Ignore);
+class UMeshComponent;
+class UTexture;
+class UAudioComponent;
+class URuptureSynth;
+// Repaints the bodywork and/or rims of a car mesh (null colour keeps the original).
+RUPTUREPC_API void RupturePaintMesh(UMeshComponent* Mesh,UTexture* White,const FLinearColor* Body,int32 Finish,const FLinearColor* Rim);
 
 // Real manufacturer figures of a car (Content/RuptureRegion/cars.json), after garage upgrades.
 struct FRuptureCarSpec {
@@ -29,7 +35,8 @@ struct FRuptureCarSpec {
  int32 Year=0,Price=0;
  double Hp=122,TorquePeak=185,MassKg=1400,TopKmh=204,Redline=6500,Final=3.909,TyreRadiusM=.314;
  double FrontShare=0,Grip=1,CdA=.61,Downforce=0,Brake=1,ShiftScale=1,FrontWeight=.51;
- bool bLimited=false;
+ int32 Cylinders=4;
+ bool bLimited=false,bTurbo=false;
  TArray<double> Ratios{4.171,2.340,1.521,1.143,.867,.691};
  TArray<FVector2D> Torque{FVector2D(850,88),FVector2D(3000,185),FVector2D(4250,185),FVector2D(6000,143)};
  double TorqueAt(double Rpm)const;
@@ -135,7 +142,19 @@ public:
  bool IsInShowroom() const {return bShowroom;}
  void SetShowroomYaw(float Yaw);
  UStaticMesh* GetCubeMesh() const;
+ // Paint and rims: bPaint/bRim false keeps the factory finish. Finish: 0 gloss, 1 metallic, 2 matte.
+ void SetPaint(bool bPaint,const FLinearColor& Body,int32 Finish,bool bRim,const FLinearColor& Rim);
+ UTexture* GetWhiteTexture() const;
+ // Police spike strip.
+ void SetFlatTyres(bool bFlat);
+ bool HasFlatTyres() const {return bFlatTyres;}
 private:
+ UPROPERTY() TObjectPtr<UTexture> WhiteTexture;
+ UPROPERTY() TObjectPtr<UAudioComponent> EngineAudio;
+ UPROPERTY() TObjectPtr<URuptureSynth> EngineSynth;
+ bool bPaint=false,bRimPaint=false,bFlatTyres=false;int32 PaintFinish=0;
+ FLinearColor PaintColor=FLinearColor::White,RimColor=FLinearColor::Black;
+ void ApplyPaint();
  UPROPERTY() TObjectPtr<ARuptureCareer> Career;
  UPROPERTY() TObjectPtr<UStaticMesh> BeaconMesh;
  UPROPERTY() TObjectPtr<UMaterialInterface> BeaconMaterial;

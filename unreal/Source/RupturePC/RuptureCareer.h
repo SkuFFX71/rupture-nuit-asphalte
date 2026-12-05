@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/SaveGame.h"
+#include "RuptureDrive.h"
 #include "RuptureCareer.generated.h"
 
 class AHUD;
@@ -11,10 +12,14 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UAudioComponent;
+class UPointLightComponent;
+class URuptureSynth;
 class ACameraActor;
 class ARuptureDrivePawn;
 class ARuptureRegion;
 class ARuptureTraffic;
+class UTexture;
 class FJsonObject;
 struct FRuptureCarSpec;
 struct FRuptureTuning;
@@ -41,6 +46,8 @@ public:
  UPROPERTY(SaveGame) float HomeYaw=0;
  // Garage interior: floor, walls, neon, lighting, turntable.
  UPROPERTY(SaveGame) TArray<int32> Decor;
+ // Last Blacklist rival announced by a cinematic.
+ UPROPERTY(SaveGame) int32 AnnouncedRival=-1;
 };
 
 // A racing opponent: kinematic car following the race line, solid for the player.
@@ -52,6 +59,13 @@ public:
  UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> Body;
  UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Visual;
  void SetModel(UStaticMesh* Mesh,float YawOffset);
+ // Police: white paint, light bar, blue flashing light and two-tone siren.
+ void MakePolice(UStaticMesh* Cube,UMaterialInterface* Base,UTexture* White);
+ void SetSiren(bool bOn,float Dt);
+ UPROPERTY() TObjectPtr<UPointLightComponent> Flash;
+ UPROPERTY() TObjectPtr<UAudioComponent> SirenAudio;
+ UPROPERTY() TObjectPtr<URuptureSynth> SirenSynth;
+ float FlashClock=0;
 };
 
 // Beacon marking an event start or the next checkpoint.
@@ -83,9 +97,10 @@ public:
  // Menu navigation (garage, Blacklist board): 0 up, 1 down, 2 left, 3 right, 4 confirm, 5 back.
  void OnUIKey(int32 Key);
  bool IsInGarage() const {return Phase==EPhase::Garage;}
+ bool IsPursued() const {return Heat>0;}
  // State queried by the pawn and the HUD.
  bool IsBoardOpen() const {return bBoardOpen;}
- bool IsBusy() const {return Phase!=EPhase::Idle;}
+ bool IsBusy() const {return Phase!=EPhase::Idle||Heat>0;}
  bool LocksPlayer() const;
  bool IsCinematic() const;
  void DrawCareerHUD(AHUD* HUD,UCanvas* Canvas);
@@ -113,7 +128,9 @@ private:
   float FinishTime=-1;bool bAheadOfPlayer=true;
   TArray<float> RadarKmh;
  };
- struct FShot {FVector Center=FVector::ZeroVector;TWeakObjectPtr<AActor> Follow;float Yaw0=0,Yaw1=0,Radius=900,Height=250,Duration=3,Fov=55;};
+ struct FCivilian {TWeakObjectPtr<ARuptureRivalCar> Actor;float S=0,Speed=0,Cruise=0,Lateral=0,Z=0,Stunned=0;bool bOncoming=false;};
+ struct FCop {TWeakObjectPtr<ARuptureRivalCar> Actor;float Trail=0,Speed=0,Lateral=0,Z=0,Stunned=0;bool bPatrol=true;FRupturePath Route;int32 Segment=0;float Along=0;};
+ struct FShot {FVector Center=FVector::ZeroVector;TWeakObjectPtr<AActor> Follow;float Yaw0=0,Yaw1=0,Radius=900,Height=250,Duration=3,Fov=55;FString Title,Subtitle;};
 
  EPhase Phase=EPhase::Loading;
  UPROPERTY() TObjectPtr<ARuptureDrivePawn> Pawn;
@@ -125,6 +142,7 @@ private:
  UPROPERTY() TObjectPtr<ARuptureBeacon> Gate;           // next checkpoint during a race
  UPROPERTY() TObjectPtr<ARuptureRivalCar> Showcase;     // car shown during reveals
  UPROPERTY() TObjectPtr<URuptureCareerSave> Save;
+ UPROPERTY() TArray<TObjectPtr<AActor>> PoliceProps; // roadblocks, spike strips
  UPROPERTY() TArray<TObjectPtr<ARuptureBeacon>> GarageBeacons;
  UPROPERTY() TArray<TObjectPtr<AActor>> Showroom; // garage room, lights
 
@@ -138,6 +156,7 @@ private:
  TArray<FRival> Rivals;
  TArray<FRacer> Racers;
  TMap<FString,TArray<FString>> RacerLines;
+ TArray<FString> PoliceLines;
  TArray<float> PurseShare;
  int32 WinRep=1000,RepPerRival=250,PodiumRep=400,DuelRep=2500;float RepeatFraction=.3f;
  TArray<FEvent> Events;
@@ -148,6 +167,17 @@ private:
  int32 ActiveGarage=-1,GarageTab=0,GarageRow=0,GarageLevel=0,GarageDepth=0;
  float TurntableYaw=0;FVector ShowroomCenter=FVector::ZeroVector;
  TArray<FString> GarageCars;
+ int32 LastPaintedCar=-1;
+ // Race traffic
+ TArray<FCivilian> Civilians;
+ // Police
+ TArray<FCop> Cops;
+ TArray<FVector> Trail;           // player's driven path during a pursuit (every 8 m)
+ int32 Heat=0;float PursuitTime=0,Bounty=0,BustClock=0,EvadeClock=0,PatrolClock=0,RoadblockClock=0,ImpactCooldown=0;
+ FVector SpikeA=FVector::ZeroVector,SpikeB=FVector::ZeroVector;bool bSpikes=false;
+ FString PursuitResult;float PursuitResultClock=0;
+ // Cinematics
+ bool bSlowMo=false;int32 PendingChallenge=-1;
 
  // Dialogue / cinematic
  TArray<FLine> Queue;FLine Current;float LineClock=0;
@@ -186,6 +216,7 @@ private:
  void StartEvent(int32 Index);
  void BeginIntro();
  void BeginRace();
+ void BeginCountdown();
  void TickRace(float Dt);
  void TickOpponent(FOpponent& O,const FEvent& E,float Dt);
  void UpdatePlayerProgress(const FEvent& E);
@@ -229,4 +260,16 @@ private:
  bool IsRivalCar(const FString& Car) const;
  FString CurrentCarName() const;
  static FCarStats Stats(const FRuptureCarSpec& Spec);
+ void ApplyCarPaint();
+ int32 CivilianModel(int32 Seed) const;
+ void SpawnCivilians();
+ void TickCivilians(float Dt,const FEvent& E);
+ // Police (RuptureCareerPolice.cpp)
+ ARuptureRivalCar* SpawnCop(const FVector& Where,float Yaw);
+ void TickPolice(float Dt);
+ void StartPursuit();
+ void EndPursuit(bool bBusted);
+ void SpawnRoadblock();
+ void ClearPolice();
+ void DrawPolice(AHUD* HUD,UCanvas* Canvas);
 };

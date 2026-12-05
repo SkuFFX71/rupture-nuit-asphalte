@@ -137,6 +137,12 @@
       "Rentre chez toi."
     ]
   },
+  "policeLines": [
+    "Central, véhicule en grand excès de vitesse, on engage la poursuite.",
+    "À toutes les unités : chauffard repéré, je le prends en chasse.",
+    "On le tient ! Bloquez-lui la route.",
+    "Il ne va pas aller bien loin, renforts demandés."
+  ],
   "rivals": [
     {
       "rank": 6,
