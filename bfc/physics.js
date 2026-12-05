@@ -98,7 +98,9 @@
         if (point && car.config.tires) {
           const tires = car.config.tires;
           wheel.surface = car.ground.surface(point.x, point.z,onDeck);
-          const grip = tires.surface[wheel.surface] ?? tires.surface.asphalt;
+          // La météo (si le terrain la fournit) module l'adhérence : chaussée mouillée, aquaplaning.
+          const speed = Math.hypot(car.body.linvel().x, car.body.linvel().z);
+          const grip = car.ground.grip ? car.ground.grip(wheel.surface, speed, tires.surface) : tires.surface[wheel.surface] ?? tires.surface.asphalt;
           const driveGrip = tires.driveSurface?.[wheel.surface] ?? grip;
           const response = 1 - Math.exp(-dt / tires.gripResponseSeconds);
           wheel.grip = (wheel.grip ?? grip) + (grip - (wheel.grip ?? grip)) * response;

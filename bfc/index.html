@@ -242,7 +242,7 @@
 #car-spec{font-size:13px;margin:4px 0 12px}#car-spec p{margin:3px 0;color:#fff}#car-spec a{color:#f6bc83;font-size:11px;margin-left:6px}
 #spec-model{color:#cbcbd0}#g-force{font-size:11px;color:#cfdae9;margin-top:3px;letter-spacing:.025em}#g-force.at-limit{color:#ffba62}
 </style><div id="art"></div><main id="menu"><header>RUPTURE / NUIT D’ASPHALTE</header><section><div class="label">EXPLORATION</div><h1>RUPTURE</h1><p>Bourgogne–Franche-Comté</p></section><section><div class="label">BIBLIOTHÈQUE</div><div class="row" id="garage-filters" aria-label="Origine"></div><div class="row" id="garage" aria-label="Véhicules"></div><div id="car-spec"><div id="spec-name"></div><p id="stats"></p><small id="spec-model"></small> <a id="spec-source" rel="noopener" target="_blank">Fiche constructeur</a> <a id="spec-weight-source" rel="noopener" target="_blank" hidden>Masse</a></div><div class="row"><button data-mode="explore" class="selected">Bourgogne–Franche-Comté</button><button data-mode="chrono">Circuit urbain</button><button data-mode="pursuit">Poursuite</button></div><output id="career-summary"></output><small id="career-stage"></small><div class="row"><button id="paint-open">Atelier 3D</button><button id="creator-open" type="button" hidden>Créateur</button><button class="primary" id="play">Prendre le volant ↗</button></div><details id="pad-help"><summary>Commandes manette</summary><p>À pied : stick gauche · marcher · stick droit · caméra · L3 · courir · A / × · sauter · B / ○ · accroupir · X / □ · interagir · Croix droite · véhicule<br>En voiture : stick gauche · direction<br>RT / R2 · gaz · LT / L2 · frein et marche arrière<br>A / × · confirmer ou frein à main · X / □ · caméra<br>Y / △ · remettre sur la route proche · croix droite · entrer/sortir · LB / L1 et RB / R1 · clignotants<br>Menu / Options · pause · Vue / Create · carte · B / ○ · retour</p></details><p style="font-size:12px"><a style="color:#d9d8d5" href="https://www.meshy.ai/">Modèles 3D Meshy</a> · <a style="color:#d9d8d5" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · matériaux adaptés pour Rupture</p><p id="bfc-loading" role="status" hidden></p><p id="error" role="alert" hidden></p></section></main>
-<div id="hud" hidden><div class="glass"><strong id="event"></strong><p id="time"></p><small id="objective"></small></div><canvas class="glass" id="map" width="180" height="120"></canvas><div class="glass" id="speedbox"><div id="speed">0</div><small id="gear"></small><div id="g-force"></div><small id="vehicle-damage" style="color:#ffb38a"></small><progress id="rev" value="0" max="1"></progress></div><div class="glass" id="hint">↑↓ ou Z/S · accélérer / freiner &nbsp; ←→ ou Q/D · tourner<br>Espace · frein à main &nbsp; C · caméra &nbsp; R · réinitialiser &nbsp; O · ESP &nbsp; Échap · pause<br>J / L · clignotants &nbsp; M · carte &nbsp; H · carrière</div></div>
+<div id="hud" hidden><div class="glass"><strong id="event"></strong><p id="time"></p><small id="objective"></small></div><canvas class="glass" id="map" width="180" height="120"></canvas><div class="glass" id="speedbox"><div id="speed">0</div><small id="gear"></small><div id="g-force"></div><small id="vehicle-damage" style="color:#ffb38a"></small><progress id="rev" value="0" max="1"></progress></div><div class="glass" id="hint">↑↓ ou Z/S · accélérer / freiner &nbsp; ←→ ou Q/D · tourner<br>Espace · frein à main &nbsp; C · caméra &nbsp; R · réinitialiser &nbsp; O · ESP &nbsp; V · météo &nbsp; Échap · pause<br>J / L · clignotants &nbsp; M · carte &nbsp; H · carrière</div></div>
 <div id="touch" hidden>
  <div class="steering"><button data-key="ArrowLeft" aria-label="Tourner à gauche">◀</button><button data-key="ArrowRight" aria-label="Tourner à droite">▶</button></div>
  <button data-key="Space" aria-label="Frein à main">Frein à main</button>
@@ -415,7 +415,7 @@ body>canvas.bfc-geographic-view{transform:scaleX(-1)}
   </tbody>
  </table>
  <p><span class="orange">Force pneu</span> · <span class="cyan">Charge verticale</span></p>
- <div class="row"><button id="detailed-abs" type="button" onclick="detailedAbs=!detailedAbs">ABS actif</button><button id="detailed-esc" type="button" onclick="cycleDetailedEsc()">ESP actif</button><button id="detailed-surface" type="button" onclick="detailedWet=!detailedWet">Asphalte sec</button></div>
+ <div class="row"><button id="detailed-abs" type="button" onclick="detailedAbs=!detailedAbs">ABS actif</button><button id="detailed-esc" type="button" onclick="cycleDetailedEsc()">ESP actif</button><button id="detailed-surface" type="button" onclick="cycleWeatherMode()">Asphalte sec</button></div>
  <p>T boîte auto/manuelle · I/K rapports · Maj embrayage · V chaussée</p>
 </aside>
 
@@ -6528,7 +6528,7 @@ const detailedRapier = (() => {const exports = {};"use strict";Object.defineProp
 //# sourceMappingURL=rapier.cjs.map
 
 return exports;})();
-</script><script src="physics.js?v=0.5.25-realisme"></script><script src="car-audio.js?v=1"></script><script src="damage-visual.js?v=0.5.14"></script><script>
+</script><script src="physics.js?v=0.5.26-pluie"></script><script src="car-audio.js?v=1"></script><script src="rain.js?v=1"></script><script src="damage-visual.js?v=0.5.14"></script><script>
 
 const detailedCarConfig = {
   "id": "m3-e46",
@@ -6705,15 +6705,50 @@ let detailedReady = false, detailedLoading = null, detailedSource = null, detail
 let detailedWheel = null, detailedLastBuzz = 0, detailedWet = false, detailedManual = false, detailedAbs = true;
 let detailedEsc = (()=>{ try { return localStorage.getItem('rupture-esp') || 'on'; } catch { return 'on'; } })();
 const DETAILED_ESC_LABELS = { on: 'ESP actif', sport: 'ESP Sport', off: 'ESP coupé' };
+function showDriveNotice(text, ms = 2200) {
+  const hint = document.getElementById('hint');
+  if (!hint) return;
+  hint.dataset.saved ??= hint.innerHTML;
+  hint.textContent = text;
+  clearTimeout(showDriveNotice.timer);
+  showDriveNotice.timer = setTimeout(() => { hint.innerHTML = hint.dataset.saved; delete hint.dataset.saved; }, ms);
+}
 function cycleDetailedEsc() {
   detailedEsc = detailedEsc === 'on' ? 'sport' : detailedEsc === 'sport' ? 'off' : 'on';
   try { localStorage.setItem('rupture-esp', detailedEsc); } catch {}
-  const hint = document.getElementById('hint');
-  if (hint) {
-    hint.dataset.saved ??= hint.innerHTML;
-    hint.textContent = DETAILED_ESC_LABELS[detailedEsc] + ' (touche O)';
-    clearTimeout(cycleDetailedEsc.timer);
-    cycleDetailedEsc.timer = setTimeout(() => { hint.innerHTML = hint.dataset.saved; delete hint.dataset.saved; }, 1800);
+  showDriveNotice(DETAILED_ESC_LABELS[detailedEsc] + ' (touche O)', 1800);
+}
+// Météo de la région BFC : averses automatiques, chaussée qui mouille et sèche (touche V : auto / pluie / sec).
+const bfcWeather = globalThis.RuptureRain ? new RuptureRain.Weather({ mode: (() => { try { return localStorage.getItem('rupture-meteo') || 'auto'; } catch { return 'auto'; } })() }) : null;
+const WEATHER_MODE_LABELS = { auto: 'Météo automatique', rain: 'Pluie forcée', dry: 'Temps sec forcé' };
+let bfcRainView = null, bfcRainSound = null, bfcRainPreset = null, bfcRainFrame = 0;
+if (bfcWeather) {
+  let wasRaining = bfcWeather.raining;
+  bfcWeather.onChange(w => {
+    if (w.raining !== wasRaining && status === 'racing' && isBfcActive()) showDriveNotice(w.raining ? 'La pluie commence : chaussée glissante, freine plus tôt' : 'La pluie s’arrête : la route va sécher peu à peu', 3200);
+    wasRaining = w.raining;
+  });
+}
+function cycleWeatherMode() {
+  if (!bfcWeather) { detailedWet = !detailedWet; return; }
+  const mode = bfcWeather.cycleMode();
+  try { localStorage.setItem('rupture-meteo', mode); } catch {}
+  showDriveNotice(WEATHER_MODE_LABELS[mode] + ' (touche V)', 1800);
+}
+function roadIsWet() { return isBfcActive() && bfcWeather ? bfcWeather.wetness > .3 : detailedWet; }
+function updateBfcRain(world) {
+  if (!bfcWeather || world !== bfcScene) { if (bfcRainView) bfcRainView.mesh.visible = false; bfcRainSound?.update(0, false); return; }
+  const now = performance.now(), dt = bfcRainFrame ? Math.min(.1, (now - bfcRainFrame) / 1000) : 0; bfcRainFrame = now;
+  bfcRainView ??= new RuptureRain.RainView(THREE);
+  bfcRainView.attach(bfcScene);
+  bfcRainView.update(dt, camera, bfcWeather.intensity);
+  if (engineAudio?.ctx && !bfcRainSound) bfcRainSound = RuptureRain.rainAudio(engineAudio.ctx);
+  bfcRainSound?.update(bfcWeather.intensity, status === 'racing');
+  const atmosphere = bfcRegion?.atmosphere;
+  if (atmosphere) {
+    const preset = bfcWeather.raining ? 'overcast' : 'cloudy';
+    if (preset !== bfcRainPreset) { atmosphere.setPreset(preset); bfcRainPreset = preset; atmosphere.baseFog = atmosphere.fog.density; }
+    atmosphere.fog.density = (atmosphere.baseFog ?? atmosphere.fog.density) * (1 + 2.5 * bfcWeather.intensity);
   }
 }
 const detailedFrom = new THREE.Quaternion(), detailedTo = new THREE.Quaternion();
@@ -6835,10 +6870,15 @@ const detailedGround = {
     return terrainHeight(x, z) + .52 * shoulder * shoulder * (3 - 2 * shoulder);
   },
   surface(x, z,onDeck=false) {
-    if(isBfcActive()&&onDeck)return detailedWet?'wet':'asphalt';
-    if(isBfcActive()){const road=bfcRoad(x+bfcOriginX,z+bfcOriginZ);return road.gap>2.25?'grass':road.gap>0?'dirt':detailedWet&&road.surface==='asphalt'?'wet':road.surface;}
+    if(isBfcActive()&&onDeck)return roadIsWet()?'wet':'asphalt';
+    if(isBfcActive()){const road=bfcRoad(x+bfcOriginX,z+bfcOriginZ);return road.gap>2.25?'grass':road.gap>0?'dirt':roadIsWet()&&road.surface==='asphalt'?'wet':road.surface;}
     const gap = detailedRoadGap(x, z);
     return gap <= 0 ? detailedWet ? 'wet' : 'asphalt' : gap < 2.5 ? 'dirt' : 'grass';
+  },
+  // Adhérence continue selon la quantité d'eau sur la route (BFC), sinon l'interrupteur sec/mouillé.
+  grip(surface, speed, table) {
+    if(isBfcActive()&&bfcWeather)return bfcWeather.gripFactor(surface, speed, table);
+    return table[surface] ?? table.asphalt;
   },
   buildings(x, z, halfSize) {
     if(isBfcActive())return [];
@@ -6903,7 +6943,7 @@ function pressDetailedDrive(code) {
   if (code === 'KeyT') detailedManual = !detailedManual;
   else if (code === 'KeyI') detailedVehicle.shift(1);
   else if (code === 'KeyK') detailedVehicle.shift(-1);
-  else if (code === 'KeyV') detailedWet = !detailedWet;
+  else if (code === 'KeyV') cycleWeatherMode();
   else if (code === 'KeyO') cycleDetailedEsc();
   else if (code === 'F3') toggleDetailedDebug();
   else return false;
@@ -6944,6 +6984,7 @@ function simulateDetailedDrive(dt) {
   if(isBfcActive())rebaseBfcPhysics();
   const started = isBfcActive()?careerCountdown(dt):stepCountdown(dt);
   const before = vehicle.body.linvel();
+  if(isBfcActive())bfcWeather?.update(dt);
   prepareDetailedInput(dt, !started);
   if(isBfcActive())bfcRegion.scenery.syncVehicle(vehicle,bfcOriginX,bfcOriginZ);
   vehicle.step(detailedInput);
@@ -7055,8 +7096,8 @@ function drawDetailedDebug(now, dt) {
   $('detailed-abs').setAttribute('aria-pressed', String(detailedAbs));
   $('detailed-esc').textContent = DETAILED_ESC_LABELS[detailedEsc];
   $('detailed-esc').setAttribute('aria-pressed', String(detailedEsc !== 'off'));
-  $('detailed-surface').textContent = detailedWet ? 'Asphalte mouillé' : 'Asphalte sec';
-  $('detailed-surface').setAttribute('aria-pressed', String(detailedWet));
+  $('detailed-surface').textContent = isBfcActive() && bfcWeather ? `${WEATHER_MODE_LABELS[bfcWeather.mode]} · ${bfcWeather.label}` : detailedWet ? 'Asphalte mouillé' : 'Asphalte sec';
+  $('detailed-surface').setAttribute('aria-pressed', String(roadIsWet()));
 }
 
 let bfcRegion = null, bfcLoading = null, bfcScene = null, bfcRadarTime = -1;
@@ -9812,6 +9853,7 @@ function drawHUD(){
 }
 const wanted=new THREE.Vector3(),look=new THREE.Vector3();
 function renderPlayScene(world){
+ updateBfcRain(world);
  // The regional grid is east/north while Three.js uses a right-handed y-up view.
  renderer.domElement.classList.toggle('bfc-geographic-view',world===bfcScene);
  renderer.render(world,camera);
