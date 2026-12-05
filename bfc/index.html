@@ -6528,7 +6528,7 @@ const detailedRapier = (() => {const exports = {};"use strict";Object.defineProp
 //# sourceMappingURL=rapier.cjs.map
 
 return exports;})();
-</script><script src="physics.js?v=0.5.28-degats"></script><script src="car-audio.js?v=1"></script><script src="rain.js?v=1"></script><script src="damage-visual.js?v=0.5.14"></script><script>
+</script><script src="physics.js?v=0.5.28-degats"></script><script src="car-audio.js?v=1"></script><script src="rain.js?v=1"></script><script src="tire-marks.js?v=1"></script><script src="damage-visual.js?v=0.5.14"></script><script>
 
 const detailedCarConfig = {
   "id": "m3-e46",
@@ -6736,7 +6736,7 @@ function cycleDetailedEsc() {
 // Météo de la région BFC : averses automatiques, chaussée qui mouille et sèche (touche V : auto / pluie / sec).
 const bfcWeather = globalThis.RuptureRain ? new RuptureRain.Weather({ mode: (() => { try { return localStorage.getItem('rupture-meteo') || 'auto'; } catch { return 'auto'; } })() }) : null;
 const WEATHER_MODE_LABELS = { auto: 'Météo automatique', rain: 'Pluie forcée', dry: 'Temps sec forcé' };
-let bfcRainView = null, bfcRainSound = null, bfcRainPreset = null, bfcRainFrame = 0;
+let bfcRainView = null, bfcRainSound = null, bfcRainPreset = null, bfcRainFrame = 0, detailedTireMarks = null;
 if (bfcWeather) {
   let wasRaining = bfcWeather.raining;
   bfcWeather.onChange(w => {
@@ -6926,6 +6926,7 @@ function placeDetailedDrive(position, yaw) {
   }
   const surfaceY=isBfcActive()?(position.y??bfcRegion.deckHeightAt(position.x,position.z,yaw)):undefined;
   detailedVehicle.reset(position.x-(isBfcActive()?bfcOriginX:0), position.z-(isBfcActive()?bfcOriginZ:0), yaw,surfaceY);
+  detailedTireMarks?.clear();
   player.altitude = detailedVehicle.current.position.y;
   detailedHold = 0;
   Object.assign(detailedKeyboard, { throttle: 0, brake: 0, steer: 0 });
@@ -7004,6 +7005,11 @@ function simulateDetailedDrive(dt) {
   if(isBfcActive())bfcRegion.scenery.syncVehicle(vehicle,bfcOriginX,bfcOriginZ);
   vehicle.step(detailedInput);
   announceDetailedDamage(vehicle);
+  if(globalThis.RuptureTireMarks&&car?.root?.parent){
+    detailedTireMarks??=new RuptureTireMarks.TireMarks(THREE);
+    detailedTireMarks.attach(car.root.parent);
+    detailedTireMarks.update(vehicle,dt,isBfcActive()?{x:bfcOriginX,z:bfcOriginZ}:{x:0,z:0});
+  }
   const { position, orientation } = vehicle.current;
   const right = P.rotate(orientation, P.v(1, 0, 0)), forward = P.rotate(orientation, P.v(0, 0, 1));
   const velocity = vehicle.body.linvel(), acceleration = P.mul(P.sub(velocity, before), 1 / dt);
