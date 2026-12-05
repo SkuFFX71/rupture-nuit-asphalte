@@ -95,8 +95,23 @@ for rival in blacklist['rivals']:
 ranks = [r['rank'] for r in blacklist['rivals']]
 assert ranks == sorted(ranks, reverse=True) and ranks[-1] == 1, 'Blacklist must run from the last rank to #1'
 
-career = {'version': 1, 'blacklist': blacklist, 'events': events}
+# Garages: on the road at the main towns (same snapped points as the travel destinations).
+GARAGE_TOWNS = ['L’Abergement-Sainte-Colombe', 'Chalon-sur-Saône', 'Dijon', 'Beaune', 'Mâcon', 'Lons-le-Saunier',
+                'Besançon', 'Dole', 'Auxerre', 'Nevers', 'Le Creusot', 'Belfort', 'Vesoul']
+GARAGE_NAMES = {'L’Abergement-Sainte-Colombe': 'Garage de la Bresse', 'Auxerre': "Garage d'Auxerre", 'Le Creusot': 'Garage du Creusot'}
+garages = []
+destinations_file = folder / 'destinations.json'
+if destinations_file.exists():
+    by_name = {d['name']: d for d in json.loads(destinations_file.read_text(encoding='utf-8'))}
+    for town in GARAGE_TOWNS:
+        d = by_name.get(town)
+        if d:
+            garages.append({'name': GARAGE_NAMES.get(town, 'Garage de ' + town), 'town': town, 'east': d['east'], 'north': d['north'], 'height': d['height'],
+                            'dirEast': d['dirEast'], 'dirNorth': d['dirNorth']})
+career = {'version': 1, 'blacklist': blacklist, 'events': events, 'garages': garages}
+cars = repo / 'unreal/Career/cars.json'
+(folder / 'cars.json').write_bytes(cars.read_bytes())
 (folder / 'career.json').write_text(json.dumps(career, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
 region['career'] = len(events)
 (folder / 'index.json').write_text(json.dumps(region, separators=(',', ':')), encoding='utf-8')
-print('Career:', len(events), 'events,', regular_count, 'street races,', len(blacklist['rivals']), 'Blacklist rivals')
+print('Career:', len(events), 'events,', regular_count, 'street races,', len(blacklist['rivals']), 'Blacklist rivals,', len(garages), 'garages')

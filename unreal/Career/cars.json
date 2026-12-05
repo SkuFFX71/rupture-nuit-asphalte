@@ -1,0 +1,1116 @@
+{
+ "version": 1,
+ "cars": {
+  "bmw-m3-e46": {
+   "name": "BMW M3 E46",
+   "brand": "BMW",
+   "year": 2000,
+   "engine": "S54 · 6 en ligne 3,2 L atmosphérique",
+   "hp": 343,
+   "torque": 365,
+   "mass": 1570,
+   "top": 250,
+   "limited": true,
+   "redline": 8000,
+   "ratios": [
+    4.23,
+    2.53,
+    1.67,
+    1.23,
+    1,
+    0.83
+   ],
+   "final": 3.62,
+   "tyreRadius": 0.329,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "manual6",
+   "grip": 1.02,
+   "frontWeight": 0.51,
+   "dragArea": 0.7,
+   "downforce": 0,
+   "torqueCurve": [
+    [
+     850,
+     183
+    ],
+    [
+     4900,
+     365
+    ],
+    [
+     7900,
+     305
+    ],
+    [
+     8000,
+     284
+    ]
+   ],
+   "price": 18690,
+   "source": "https://www.press.bmwgroup.com/deutschland/article/attachment/T0082243DE/125133"
+  },
+  "bmw-m2-f87": {
+   "name": "BMW M2 F87",
+   "brand": "BMW",
+   "year": 2016,
+   "engine": "N55 · 6 en ligne 3,0 L turbo",
+   "hp": 370,
+   "torque": 465,
+   "mass": 1495,
+   "top": 250,
+   "limited": true,
+   "redline": 7000,
+   "ratios": [
+    4.23,
+    2.53,
+    1.67,
+    1.23,
+    1,
+    0.83
+   ],
+   "final": 3.462,
+   "tyreRadius": 0.329,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "manual6",
+   "grip": 1.06,
+   "frontWeight": 0.51,
+   "dragArea": 0.76,
+   "downforce": 0,
+   "torqueCurve": [
+    [
+     850,
+     256
+    ],
+    [
+     1400,
+     465
+    ],
+    [
+     5560,
+     465
+    ],
+    [
+     6500,
+     400
+    ],
+    [
+     7000,
+     372
+    ]
+   ],
+   "price": 28350,
+   "source": "https://www.press.bmwgroup.com/global/article/attachment/T0238042EN/368917"
+  },
+  "bmw-m4-g82": {
+   "name": "BMW M4 G82",
+   "brand": "BMW",
+   "year": 2021,
+   "engine": "S58 · 6 en ligne 3,0 L biturbo",
+   "hp": 510,
+   "torque": 650,
+   "mass": 1725,
+   "top": 250,
+   "limited": true,
+   "redline": 7200,
+   "ratios": [
+    5,
+    3.2,
+    2.14,
+    1.72,
+    1.31,
+    1,
+    0.822,
+    0.64
+   ],
+   "final": 3.15,
+   "tyreRadius": 0.329,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "auto8",
+   "grip": 1.1,
+   "frontWeight": 0.53,
+   "dragArea": 0.78,
+   "downforce": 0,
+   "torqueCurve": [
+    [
+     850,
+     358
+    ],
+    [
+     2750,
+     650
+    ],
+    [
+     5500,
+     650
+    ],
+    [
+     6250,
+     573
+    ],
+    [
+     7200,
+     533
+    ]
+   ],
+   "price": 52430,
+   "source": "https://www.press.bmwgroup.com/global/article/detail/T0326324EN/specifications-of-the-bmw-m4-coupe-and-the-bmw-m4-competition-coupe-valid-from-03/2021"
+  },
+  "bmw-m3-e92": {
+   "name": "BMW M3 E92",
+   "brand": "BMW",
+   "year": 2007,
+   "engine": "S65 · V8 4,0 L atmosphérique",
+   "hp": 420,
+   "torque": 400,
+   "mass": 1580,
+   "top": 250,
+   "limited": true,
+   "redline": 8400,
+   "ratios": [
+    4.23,
+    2.53,
+    1.67,
+    1.23,
+    1,
+    0.83
+   ],
+   "final": 3.85,
+   "tyreRadius": 0.329,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "manual6",
+   "grip": 1.03,
+   "frontWeight": 0.52,
+   "dragArea": 0.72,
+   "downforce": 0,
+   "torqueCurve": [
+    [
+     850,
+     200
+    ],
+    [
+     3900,
+     400
+    ],
+    [
+     8300,
+     355
+    ],
+    [
+     8400,
+     331
+    ]
+   ],
+   "price": 26950,
+   "source": "https://www.press.bmwgroup.com/usa/article/attachment/T0017783EN_US/35231"
+  },
+  "bmw-m5-f90": {
+   "name": "BMW M5 F90",
+   "brand": "BMW",
+   "year": 2018,
+   "engine": "S63 · V8 4,4 L biturbo",
+   "hp": 625,
+   "torque": 750,
+   "mass": 1865,
+   "top": 250,
+   "limited": true,
+   "redline": 7200,
+   "ratios": [
+    5,
+    3.2,
+    2.14,
+    1.72,
+    1.31,
+    1,
+    0.822,
+    0.64
+   ],
+   "final": 3.15,
+   "tyreRadius": 0.329,
+   "frontDrive": 0.36,
+   "drive": "Intégrale",
+   "gearbox": "auto8",
+   "grip": 1.07,
+   "frontWeight": 0.55,
+   "dragArea": 0.8,
+   "downforce": 0,
+   "torqueCurve": [
+    [
+     850,
+     413
+    ],
+    [
+     1800,
+     750
+    ],
+    [
+     5860,
+     750
+    ],
+    [
+     6000,
+     732
+    ],
+    [
+     7200,
+     680
+    ]
+   ],
+   "price": 40250,
+   "source": "https://www.press.bmwgroup.com/global/article/attachment/T0280678EN/412670"
+  },
+  "volkswagen-golf-r": {
+   "name": "Volkswagen Golf R",
+   "brand": "Volkswagen",
+   "year": 2022,
+   "engine": "EA888 · 4 en ligne 2,0 L turbo",
+   "hp": 333,
+   "torque": 420,
+   "mass": 1551,
+   "top": 270,
+   "limited": true,
+   "redline": 6600,
+   "ratios": [
+    4.81,
+    2.59,
+    1.7,
+    1.28,
+    1,
+    0.84,
+    0.67
+   ],
+   "final": 3.4,
+   "tyreRadius": 0.329,
+   "frontDrive": 0.48,
+   "drive": "Intégrale",
+   "gearbox": "dual7",
+   "grip": 1.03,
+   "frontWeight": 0.59,
+   "dragArea": 0.73,
+   "downforce": 0,
+   "torqueCurve": [
+    [
+     850,
+     231
+    ],
+    [
+     2100,
+     420
+    ],
+    [
+     5350,
+     420
+    ],
+    [
+     5600,
+     418
+    ],
+    [
+     6600,
+     388
+    ]
+   ],
+   "price": 23590,
+   "source": "https://www.volkswagen-newsroom.com/en/the-volkswagen-r-models-15258/the-golf-r-20-years-15259"
+  },
+  "audi-rs3-8y": {
+   "name": "Audi RS 3 8Y",
+   "brand": "Audi",
+   "year": 2021,
+   "engine": "2.5 TFSI · 5 en ligne 2,5 L turbo",
+   "hp": 400,
+   "torque": 500,
+   "mass": 1570,
+   "top": 250,
+   "limited": true,
+   "redline": 7000,
+   "ratios": [
+    4.81,
+    2.59,
+    1.7,
+    1.28,
+    1,
+    0.84,
+    0.67
+   ],
+   "final": 3.8,
+   "tyreRadius": 0.329,
+   "frontDrive": 0.46,
+   "drive": "Intégrale",
+   "gearbox": "dual7",
+   "grip": 1.07,
+   "frontWeight": 0.58,
+   "dragArea": 0.77,
+   "downforce": 0,
+   "torqueCurve": [
+    [
+     850,
+     275
+    ],
+    [
+     2250,
+     500
+    ],
+    [
+     5600,
+     500
+    ],
+    [
+     6500,
+     432
+    ],
+    [
+     7000,
+     402
+    ]
+   ],
+   "price": 37730,
+   "source": "https://www.audi-mediacenter.com/en/high-performance-redefined-audi-rs-3-sportback-and-rs-3-sedan-14310/download"
+  },
+  "mercedes-amg-c63-s": {
+   "name": "Mercedes-AMG C 63 S",
+   "brand": "Mercedes-AMG",
+   "year": 2018,
+   "engine": "M177 · V8 4,0 L biturbo",
+   "hp": 510,
+   "torque": 700,
+   "mass": 1745,
+   "top": 290,
+   "limited": true,
+   "redline": 7000,
+   "ratios": [
+    5.35,
+    3.24,
+    2.25,
+    1.64,
+    1.21,
+    1,
+    0.87,
+    0.72,
+    0.6
+   ],
+   "final": 3.06,
+   "tyreRadius": 0.329,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "auto9",
+   "grip": 1.06,
+   "frontWeight": 0.55,
+   "dragArea": 0.78,
+   "downforce": 0,
+   "torqueCurve": [
+    [
+     850,
+     385
+    ],
+    [
+     2000,
+     700
+    ],
+    [
+     4500,
+     700
+    ],
+    [
+     5750,
+     623
+    ],
+    [
+     7000,
+     579
+    ]
+   ],
+   "price": 36750,
+   "source": "https://media.mercedes-benz.com/en/article/d1c7ef67-e286-4a6d-9c59-c43d9a4e04b6"
+  },
+  "porsche-911-gt3": {
+   "name": "Porsche 911 GT3",
+   "brand": "Porsche",
+   "year": 2021,
+   "engine": "Boxer 6 · 4,0 L atmosphérique",
+   "hp": 510,
+   "torque": 470,
+   "mass": 1418,
+   "top": 320,
+   "limited": false,
+   "redline": 9000,
+   "ratios": [
+    3.75,
+    2.38,
+    1.72,
+    1.34,
+    1.08,
+    0.84
+   ],
+   "final": 3.96,
+   "tyreRadius": 0.329,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "manual6",
+   "grip": 1.1,
+   "frontWeight": 0.4,
+   "dragArea": 0.71,
+   "downforce": 0.41,
+   "torqueCurve": [
+    [
+     850,
+     235
+    ],
+    [
+     6100,
+     470
+    ],
+    [
+     8400,
+     426
+    ],
+    [
+     9000,
+     397
+    ]
+   ],
+   "price": 111300,
+   "source": "https://newsroom.porsche.com/dam/jcr%3A7aecd785-06f9-4796-b30b-4bd851948bd4/Ficha%20911%20GT3%20992%20-%20cambio%20manual.pdf"
+  },
+  "alpine-a110-s": {
+   "name": "Alpine A110 S",
+   "brand": "Alpine",
+   "year": 2022,
+   "engine": "M5P · 4 en ligne 1,8 L turbo",
+   "hp": 300,
+   "torque": 340,
+   "mass": 1108,
+   "top": 260,
+   "limited": true,
+   "redline": 6800,
+   "ratios": [
+    4.81,
+    2.59,
+    1.7,
+    1.28,
+    1,
+    0.84,
+    0.67
+   ],
+   "final": 3.55,
+   "tyreRadius": 0.329,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "dual7",
+   "grip": 1.06,
+   "frontWeight": 0.44,
+   "dragArea": 0.64,
+   "downforce": 0,
+   "torqueCurve": [
+    [
+     850,
+     187
+    ],
+    [
+     2400,
+     340
+    ],
+    [
+     6000,
+     340
+    ],
+    [
+     6300,
+     334
+    ],
+    [
+     6800,
+     311
+    ]
+   ],
+   "price": 45360,
+   "source": "https://www.alpine-cars.co.uk/range.html"
+  },
+  "toyota-gr-supra-a90": {
+   "name": "Toyota GR Supra",
+   "brand": "Toyota",
+   "year": 2022,
+   "engine": "B58 · 6 en ligne 3,0 L turbo",
+   "hp": 340,
+   "torque": 500,
+   "mass": 1495,
+   "top": 250,
+   "limited": true,
+   "redline": 6800,
+   "ratios": [
+    5.25,
+    3.36,
+    2.172,
+    1.72,
+    1.316,
+    1,
+    0.822,
+    0.64
+   ],
+   "final": 3.15,
+   "tyreRadius": 0.329,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "auto8",
+   "grip": 1.06,
+   "frontWeight": 0.5,
+   "dragArea": 0.69,
+   "downforce": 0,
+   "torqueCurve": [
+    [
+     850,
+     275
+    ],
+    [
+     1600,
+     500
+    ],
+    [
+     4500,
+     500
+    ],
+    [
+     6000,
+     398
+    ],
+    [
+     6800,
+     370
+    ]
+   ],
+   "price": 34860,
+   "source": "https://media.toyota.co.uk/wp-content/uploads/sites/5/pdf/220509M-GR-Supra-Tech-Spec.pdf"
+  },
+  "ford-mustang-dark-horse": {
+   "name": "Ford Mustang Dark Horse",
+   "brand": "Ford",
+   "year": 2024,
+   "engine": "Coyote · V8 5,0 L atmosphérique",
+   "hp": 453,
+   "torque": 540,
+   "mass": 1742,
+   "top": 263,
+   "limited": true,
+   "redline": 7500,
+   "ratios": [
+    3.25,
+    2.23,
+    1.61,
+    1.24,
+    1,
+    0.63
+   ],
+   "final": 3.73,
+   "tyreRadius": 0.329,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "manual6",
+   "grip": 1.04,
+   "frontWeight": 0.54,
+   "dragArea": 0.83,
+   "downforce": 0,
+   "torqueCurve": [
+    [
+     850,
+     270
+    ],
+    [
+     5100,
+     540
+    ],
+    [
+     7250,
+     439
+    ],
+    [
+     7500,
+     408
+    ]
+   ],
+   "price": 46130,
+   "source": "https://media.ford.com/content/dam/fordmedia/Europe/de/Produkte/PKW/Mustang/TechSpec_Mustang_MY24.50_DE_05.09.2024.pdf"
+  },
+  "chevrolet-corvette-c8": {
+   "name": "Chevrolet Corvette C8",
+   "brand": "Chevrolet",
+   "year": 2020,
+   "engine": "LT2 · V8 6,2 L atmosphérique",
+   "hp": 496,
+   "torque": 630,
+   "mass": 1605,
+   "top": 312,
+   "limited": false,
+   "redline": 6600,
+   "ratios": [
+    2.91,
+    1.76,
+    1.22,
+    0.88,
+    0.65,
+    0.51,
+    0.4,
+    0.33
+   ],
+   "final": 4.9,
+   "tyreRadius": 0.329,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "auto8",
+   "grip": 1.07,
+   "frontWeight": 0.4,
+   "dragArea": 0.775,
+   "downforce": 0.22000000000000003,
+   "torqueCurve": [
+    [
+     850,
+     315
+    ],
+    [
+     5150,
+     630
+    ],
+    [
+     6450,
+     540
+    ],
+    [
+     6600,
+     502
+    ]
+   ],
+   "price": 64750,
+   "source": "https://media.chevrolet.com/content/dam/Media/images/US/Release_Images/2019/08-19/2020-corvette-stingray-pricing.pdf"
+  },
+  "bmw-m3-e30": {
+   "name": "BMW M3 E30",
+   "brand": "BMW",
+   "year": 1990,
+   "engine": "S14 · 4 en ligne 2,5 L atmosphérique",
+   "hp": 238,
+   "torque": 240,
+   "mass": 1200,
+   "top": 248,
+   "limited": false,
+   "redline": 7500,
+   "ratios": [
+    3.72,
+    2.4,
+    1.77,
+    1.26,
+    1
+   ],
+   "final": 3.15,
+   "tyreRadius": 0.305,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "manual5",
+   "grip": 0.98,
+   "frontWeight": 0.52,
+   "dragArea": 0.72,
+   "downforce": 0.06,
+   "torqueCurve": [
+    [
+     850,
+     120
+    ],
+    [
+     4750,
+     240
+    ],
+    [
+     7000,
+     239
+    ],
+    [
+     7500,
+     222
+    ]
+   ],
+   "price": 55930,
+   "source": "https://www.press.bmwgroup.com/italy/article/attachment/T0015168IT/31610"
+  },
+  "mazda-mx5-nd": {
+   "name": "Mazda MX-5 ND",
+   "brand": "Mazda",
+   "year": 2024,
+   "engine": "Skyactiv-G · 4 en ligne 2,0 L atmosphérique",
+   "hp": 184,
+   "torque": 205,
+   "mass": 1053,
+   "top": 219,
+   "limited": false,
+   "redline": 7500,
+   "ratios": [
+    5.087,
+    2.991,
+    2.035,
+    1.594,
+    1.286,
+    1
+   ],
+   "final": 2.866,
+   "tyreRadius": 0.306,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "manual6",
+   "grip": 0.99,
+   "frontWeight": 0.51,
+   "dragArea": 0.776,
+   "downforce": 0,
+   "torqueCurve": [
+    [
+     850,
+     103
+    ],
+    [
+     4000,
+     205
+    ],
+    [
+     7000,
+     185
+    ],
+    [
+     7500,
+     172
+    ]
+   ],
+   "price": 11340,
+   "source": "https://media-assets.mazda.eu/raw/upload/mazdauk/globalassets/uk/pdfs/fy159/p2/4.09.24/mx-5/mx-5-price-and-spec-sept-2024.pdf"
+  },
+  "lotus-emira-v6": {
+   "name": "Lotus Emira V6",
+   "brand": "Lotus",
+   "year": 2025,
+   "engine": "2GR-FE · V6 3,5 L à compresseur",
+   "hp": 406,
+   "torque": 420,
+   "mass": 1446,
+   "top": 290,
+   "limited": false,
+   "redline": 7000,
+   "ratios": [
+    3.54,
+    1.91,
+    1.41,
+    1.09,
+    0.97,
+    0.78
+   ],
+   "final": 3.78,
+   "tyreRadius": 0.329,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "manual6",
+   "grip": 1.1,
+   "frontWeight": 0.4,
+   "dragArea": 0.81,
+   "downforce": 0.26,
+   "torqueCurve": [
+    [
+     850,
+     231
+    ],
+    [
+     3700,
+     420
+    ],
+    [
+     5300,
+     420
+    ],
+    [
+     6800,
+     419
+    ],
+    [
+     7000,
+     390
+    ]
+   ],
+   "price": 58730,
+   "source": "https://www.lotuscars.com/en-US/emira/specifications"
+  },
+  "ferrari-458-italia": {
+   "name": "Ferrari 458 Italia",
+   "brand": "Ferrari",
+   "year": 2009,
+   "engine": "F136 · V8 4,5 L atmosphérique",
+   "hp": 570,
+   "torque": 540,
+   "mass": 1485,
+   "top": 325,
+   "limited": false,
+   "redline": 9000,
+   "ratios": [
+    3.08,
+    2.19,
+    1.63,
+    1.29,
+    1.03,
+    0.84,
+    0.69
+   ],
+   "final": 4.38,
+   "tyreRadius": 0.329,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "dual7",
+   "grip": 1.1,
+   "frontWeight": 0.42,
+   "dragArea": 0.754,
+   "downforce": 0.4,
+   "torqueCurve": [
+    [
+     850,
+     270
+    ],
+    [
+     6000,
+     540
+    ],
+    [
+     9000,
+     445
+    ]
+   ],
+   "price": 124600,
+   "source": "https://www.ferrari.com/en-EN/auto/458-italia"
+  },
+  "bmw-116i-e87": {
+   "name": "BMW 116i E87",
+   "brand": "BMW",
+   "year": 2010,
+   "engine": "4 cylindres 2,0 L atmosphérique",
+   "hp": 122,
+   "torque": 185,
+   "mass": 1350,
+   "top": 204,
+   "limited": false,
+   "redline": 6500,
+   "ratios": [
+    4.32,
+    2.46,
+    1.66,
+    1.23,
+    1,
+    0.85
+   ],
+   "final": 3.38,
+   "tyreRadius": 0.309,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "manual6",
+   "grip": 0.96,
+   "frontWeight": 0.51,
+   "dragArea": 0.65,
+   "downforce": 0,
+   "torqueCurve": [
+    [
+     850,
+     93
+    ],
+    [
+     3000,
+     185
+    ],
+    [
+     6000,
+     143
+    ],
+    [
+     6500,
+     133
+    ]
+   ],
+   "price": 3360,
+   "source": "https://www.press.bmwgroup.com/spain/article/attachment/T0084819ES/132019"
+  },
+  "bmw-316i-e46": {
+   "name": "BMW 316i E46",
+   "brand": "BMW",
+   "year": 2002,
+   "engine": "N42 · 4 en ligne 1,8 L atmosphérique",
+   "hp": 115,
+   "torque": 175,
+   "mass": 1300,
+   "top": 206,
+   "limited": false,
+   "redline": 6500,
+   "ratios": [
+    4.23,
+    2.52,
+    1.66,
+    1.22,
+    1
+   ],
+   "final": 3.38,
+   "tyreRadius": 0.329,
+   "frontDrive": 0,
+   "drive": "Propulsion",
+   "gearbox": "manual5",
+   "grip": 0.97,
+   "frontWeight": 0.5,
+   "dragArea": 0.64,
+   "downforce": 0,
+   "torqueCurve": [
+    [
+     850,
+     88
+    ],
+    [
+     3750,
+     175
+    ],
+    [
+     5500,
+     147
+    ],
+    [
+     6500,
+     137
+    ]
+   ],
+   "price": 2900,
+   "source": "https://zeperfs.com/en/fiche2187-bmw-316-i.htm"
+  }
+ },
+ "upgrades": [
+  {
+   "id": "engine",
+   "label": "Moteur",
+   "levels": [
+    {
+     "name": "De série",
+     "price": 0,
+     "torque": 1
+    },
+    {
+     "name": "Admission et échappement sport",
+     "price": 1800,
+     "torque": 1.06
+    },
+    {
+     "name": "Reprogrammation stage 1",
+     "price": 3400,
+     "torque": 1.12
+    },
+    {
+     "name": "Préparation stage 2",
+     "price": 6800,
+     "torque": 1.22
+    }
+   ]
+  },
+  {
+   "id": "transmission",
+   "label": "Transmission",
+   "levels": [
+    {
+     "name": "De série",
+     "price": 0,
+     "final": 1
+    },
+    {
+     "name": "Embrayage renforcé et pont court",
+     "price": 1400,
+     "final": 1.07
+    },
+    {
+     "name": "Boîte à rapports rapprochés",
+     "price": 3600,
+     "final": 1.12,
+     "shift": 0.6
+    }
+   ]
+  },
+  {
+   "id": "weight",
+   "label": "Allègement",
+   "levels": [
+    {
+     "name": "De série",
+     "price": 0,
+     "mass": 1
+    },
+    {
+     "name": "Sièges baquets et batterie légère",
+     "price": 1200,
+     "mass": 0.97
+    },
+    {
+     "name": "Allègement course",
+     "price": 4200,
+     "mass": 0.92
+    }
+   ]
+  },
+  {
+   "id": "tires",
+   "label": "Pneus",
+   "levels": [
+    {
+     "name": "Route",
+     "price": 0,
+     "grip": 1
+    },
+    {
+     "name": "Sport",
+     "price": 950,
+     "grip": 1.05
+    },
+    {
+     "name": "Semi-slick",
+     "price": 2300,
+     "grip": 1.11
+    }
+   ]
+  },
+  {
+   "id": "brakes",
+   "label": "Freins",
+   "levels": [
+    {
+     "name": "De série",
+     "price": 0,
+     "brake": 1
+    },
+    {
+     "name": "Disques et plaquettes sport",
+     "price": 850,
+     "brake": 1.15
+    },
+    {
+     "name": "Kit piste 6 pistons",
+     "price": 2400,
+     "brake": 1.32
+    }
+   ]
+  },
+  {
+   "id": "suspension",
+   "label": "Suspension",
+   "levels": [
+    {
+     "name": "De série",
+     "price": 0,
+     "grip": 1
+    },
+    {
+     "name": "Ressorts courts et amortisseurs sport",
+     "price": 1300,
+     "grip": 1.03
+    },
+    {
+     "name": "Combinés filetés piste",
+     "price": 2900,
+     "grip": 1.06
+    }
+   ]
+  }
+ ],
+ "priceScale": 0.7
+}

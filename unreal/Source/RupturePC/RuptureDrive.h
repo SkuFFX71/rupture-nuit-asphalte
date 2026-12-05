@@ -23,6 +23,20 @@ class UWorld;
 RUPTUREPC_API void RuptureFitCar(UStaticMeshComponent* Mesh,UStaticMesh* Asset,float Bottom,float YawOffset);
 RUPTUREPC_API bool RuptureRoadGround(UWorld* World,FVector& Position,AActor* Ignore);
 
+// Real manufacturer figures of a car (Content/RuptureRegion/cars.json), after garage upgrades.
+struct FRuptureCarSpec {
+ FString Name,Brand,Engine,Drive,Gearbox;
+ int32 Year=0,Price=0;
+ double Hp=122,TorquePeak=185,MassKg=1400,TopKmh=204,Redline=6500,Final=3.909,TyreRadiusM=.314;
+ double FrontShare=0,Grip=1,CdA=.61,Downforce=0,Brake=1,ShiftScale=1,FrontWeight=.51;
+ bool bLimited=false;
+ TArray<double> Ratios{4.171,2.340,1.521,1.143,.867,.691};
+ TArray<FVector2D> Torque{FVector2D(850,88),FVector2D(3000,185),FVector2D(4250,185),FVector2D(6000,143)};
+ double TorqueAt(double Rpm)const;
+};
+// Garage upgrade multipliers for one car.
+struct FRuptureTuning {double Torque=1,Mass=1,Grip=1,Brake=1,Final=1,Shift=1;};
+
 USTRUCT(BlueprintType)
 struct FRupturePath {
  GENERATED_BODY()
@@ -109,13 +123,37 @@ public:
  void SetCarIndex(int32 Index);
  bool BeginTransfer(const FVector& Where,float Yaw);
  void SetRaceLock(bool bLock);
+ // Real performance and garage upgrades.
+ const TMap<FString,FRuptureCarSpec>& GetCarCatalog() const {return CarCatalog;}
+ const FRuptureCarSpec& GetSpec() const {return Spec;}
+ bool GetBaseSpec(const FString& Car,FRuptureCarSpec& Out) const;
+ static FRuptureCarSpec ApplyTuningTo(const FRuptureCarSpec& Base,const FRuptureTuning& T);
+ void SetTuning(const FString& Car,const FRuptureTuning& Tuning);
+ // Garage showroom: car parked on a turntable, no physics.
+ void EnterShowroom(const FTransform& Where);
+ void ExitShowroom(const FVector& Road,float Yaw);
+ bool IsInShowroom() const {return bShowroom;}
+ void SetShowroomYaw(float Yaw);
+ UStaticMesh* GetCubeMesh() const;
 private:
  UPROPERTY() TObjectPtr<ARuptureCareer> Career;
  UPROPERTY() TObjectPtr<UStaticMesh> BeaconMesh;
  UPROPERTY() TObjectPtr<UMaterialInterface> BeaconMaterial;
- bool bRaceLock=false;
+ bool bRaceLock=false,bShowroom=false;
+ UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
+ TMap<FString,FRuptureCarSpec> CarCatalog;
+ TMap<FString,FRuptureTuning> Tunings;
+ FRuptureCarSpec Spec;
+ void LoadCarCatalog();
+ void RefreshSpec();
  void CareerEvent();
  void CareerBoard();
+ void UIUp();
+ void UIDown();
+ void UILeft();
+ void UIRight();
+ void UIConfirm();
+ void UIBack();
  UPROPERTY(VisibleAnywhere) TObjectPtr<UBoxComponent> Chassis;
  UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Visual;
  UPROPERTY(VisibleAnywhere) TObjectPtr<UPoseableMeshComponent> AnimatedVisual;
