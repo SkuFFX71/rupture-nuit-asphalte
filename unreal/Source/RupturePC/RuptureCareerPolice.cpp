@@ -35,7 +35,7 @@ void ARuptureRivalCar::MakePolice(UStaticMesh* Cube,UMaterialInterface* Base,UTe
  Flash->SetMobility(EComponentMobility::Movable);Flash->SetIntensityUnits(ELightUnits::Lumens);Flash->SetIntensity(0.f);
  Flash->SetAttenuationRadius(2600.f);Flash->SetLightColor(FLinearColor(.1f,.3f,1));Flash->SetCastShadows(false);
  Flash->RegisterComponent();
- SirenAudio=RuptureMakeSynthSound(this,URuptureSynth::Siren,true,SirenSynth);
+ URuptureSynth* Synth=nullptr;SirenAudio=RuptureMakeSynthSound(this,URuptureSynth::Siren,true,Synth);SirenSynth=Synth;
 }
 void ARuptureRivalCar::SetSiren(bool bOn,float Dt){
  FlashClock+=Dt;

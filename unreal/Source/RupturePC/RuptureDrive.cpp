@@ -118,7 +118,7 @@ void ARuptureDrivePawn::BeginPlay(){
  // Blacklist career; kept out of the automated driving test.
  if(!bSmokeTest){
   LoadCarCatalog();RefreshSpec();
-  EngineAudio=RuptureMakeSynthSound(this,URuptureSynth::Engine,false,EngineSynth);
+  {URuptureSynth* Synth=nullptr;EngineAudio=RuptureMakeSynthSound(this,URuptureSynth::Engine,false,Synth);EngineSynth=Synth;}
   FActorSpawnParameters P;P.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
   Career=GetWorld()->SpawnActor<ARuptureCareer>(ARuptureCareer::StaticClass(),FTransform::Identity,P);
  }
