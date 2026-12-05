@@ -108,7 +108,7 @@ bool ARuptureCareer::ParseData(const FString& Json){
  auto ReadPools=[](const TSharedPtr<FJsonObject>& O,TMap<FString,TArray<FString>>& Out){
   if(!O.IsValid())return;
   for(const auto& Pair:O->Values){
-   TArray<FString>& Pool=Out.FindOrAdd(Pair.Key);
+   TArray<FString>& Pool=Out.FindOrAdd(FString(Pair.Key));
    const TArray<TSharedPtr<FJsonValue>>* Rows=nullptr;
    if(Pair.Value.IsValid()&&Pair.Value->TryGetArray(Rows))for(const auto& L:*Rows)Pool.Add(L->AsString());
   }
@@ -117,7 +117,7 @@ bool ARuptureCareer::ParseData(const FString& Json){
  B->TryGetStringField(TEXT("starterCar"),StarterCar);
  B->TryGetStringArrayField(TEXT("prologue"),Prologue);
  const TSharedPtr<FJsonObject>* Names=nullptr;
- if(B->TryGetObjectField(TEXT("cars"),Names)&&Names)for(const auto& Pair:(*Names)->Values)CarLabels.Add(Pair.Key,Pair.Value->AsString());
+ if(B->TryGetObjectField(TEXT("cars"),Names)&&Names)for(const auto& Pair:(*Names)->Values)CarLabels.Add(FString(Pair.Key),Pair.Value->AsString());
  const TSharedPtr<FJsonObject>* RewardsPtr=nullptr;
  if(B->TryGetObjectField(TEXT("rewards"),RewardsPtr)&&RewardsPtr){
   const auto& R=*RewardsPtr;
@@ -270,8 +270,8 @@ FString ARuptureCareer::EventLabel(int32 I)const{
 void ARuptureCareer::ApplyAllowedCars(){
  // Every car can be driven freely; career races need a car you own.
  if(!Pawn||!Save||!Traffic)return;
- const int32 Current=Pawn->GetCarIndex();
- if(Traffic->CarNames.IsValidIndex(Current)&&Save->OwnedCars.Contains(Traffic->CarNames[Current]))return;
+ const int32 CurrentCar=Pawn->GetCarIndex();
+ if(Traffic->CarNames.IsValidIndex(CurrentCar)&&Save->OwnedCars.Contains(Traffic->CarNames[CurrentCar]))return;
  for(int32 I=Save->OwnedCars.Num()-1;I>=0;--I){
   const int32 Index=CarIndexByName(Save->OwnedCars[I]);
   if(Index!=INDEX_NONE){Pawn->SetCarIndex(Index);SetNotice(TEXT("Course en ")+CarLabel(Save->OwnedCars[I])+TEXT(" : seules tes voitures peuvent courir"));return;}
