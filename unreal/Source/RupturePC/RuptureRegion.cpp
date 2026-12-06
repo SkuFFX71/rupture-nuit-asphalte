@@ -197,13 +197,14 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
   }
   // Facades: windows with frames and shutters on every floor, a front door on the longest wall.
   // Kept as features (Unreal units) so detailed tiles can snap them onto the imported walls.
-  if(Hgt>=2.2){
+  // Capped per chunk: a city chunk would otherwise hold hundreds of thousands of windows and exhaust memory.
+  if(Hgt>=2.2&&Data->Facades.Num()<9000){
    const int32 R0=Rings[0],R1=Rings[1];
    double Area0=0;for(int32 K=R0;K<R1;++K){const FVector& A=Foot[K];const FVector& B=Foot[K+1<R1?K+1:R0];Area0+=A.X*B.Y-B.X*A.Y;}
    const double Out0=Area0>=0?1.:-1.;
    int32 Longest=-1;double LongLen=0;
    for(int32 K=R0;K<R1;++K){const double L=FVector::Dist2D(Foot[K],Foot[K+1<R1?K+1:R0]);if(L>LongLen){LongLen=L;Longest=K;}}
-   const int32 Floors=FMath::Clamp(FMath::FloorToInt((Hgt-.6)/2.9),1,12);
+   const int32 Floors=FMath::Clamp(FMath::FloorToInt((Hgt-.6)/2.9),1,3);
    for(int32 K=R0;K<R1;++K){
     const FVector A=Foot[K],B=Foot[K+1<R1?K+1:R0];const double Len=FVector::Dist2D(A,B);if(Len<2.2)continue;
     const FVector U=FVector(B.X-A.X,B.Y-A.Y,0)/Len,Nl=FVector(B.Y-A.Y,A.X-B.X,0).GetSafeNormal()*Out0;
@@ -267,7 +268,7 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
    return F;
   };
   // Outward from the road edge: offset (m), height above the ground (m). Ditch about 50 cm below the road.
-  const double ProfOff[]={0.,.45,1.15,1.55,2.25,3.5},ProfH[]={.45,.36,-.03,-.03,.30,-.12};
+  const double ProfOff[]={0.,.45,1.15,1.55,2.25,3.5},ProfH[]={.18,.14,-.03,-.03,.25,-.12};
   for(const FDitchSeg& D:DitchSegs){
    if(!D.bDitch)continue;
    const FVector2D AB=D.B-D.A;const double Len=AB.Size();if(Len<1.)continue;
@@ -292,7 +293,7 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
    };
    TArray<double> RO,LO,Hs;for(int32 J=0;J<6;++J){RO.Add(D.Half+ProfOff[J]);LO.Add(-D.Half-ProfOff[J]);Hs.Add(ProfH[J]);}
    Strip(Data->Ditch,RO,Hs,0.);Strip(Data->Ditch,LO,Hs,0.);
-   Strip(Data->RaisedRoad,{-D.Half,D.Half},{.45,.45},.12);
+   Strip(Data->RaisedRoad,{-D.Half,D.Half},{.18,.18},.12);
   }
  }
 
