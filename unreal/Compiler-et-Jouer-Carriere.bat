@@ -8,7 +8,7 @@ rem Attend jusqu a 90 s qu un editeur en cours de fermeture se termine.
 rem Ferme le jeu s il tourne encore (fenetre "RupturePC ..."), jamais l editeur.
 taskkill /F /FI "IMAGENAME eq UnrealEditor.exe" /FI "WINDOWTITLE eq RupturePC*" >nul 2>&1
 rem Jeu encore en chargement (pas encore de fenetre) : reconnu a son option -game, jamais l'editeur.
-powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'UnrealEditor.exe' -and $_.CommandLine -match ' -game' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" >nul 2>&1
+powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'UnrealEditor.exe' -and $_.CommandLine -like '*-game*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" >nul 2>&1
 timeout /t 3 /nobreak >nul
 rem Ferme un editeur reste bloque sur son ecran de demarrage (ne repond plus).
 taskkill /F /FI "IMAGENAME eq UnrealEditor.exe" /FI "STATUS eq NOT RESPONDING" /FI "WINDOWTITLE eq SplashScreenGuard" >nul 2>&1
