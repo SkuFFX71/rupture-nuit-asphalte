@@ -24,6 +24,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "GameFramework/GameUserSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "EngineUtils.h"
@@ -102,6 +103,7 @@ ARuptureDrivePawn::ARuptureDrivePawn(){
 }
 void ARuptureDrivePawn::BeginPlay(){
  Super::BeginPlay();
+ AutoDetectGraphics();
  for(TActorIterator<ARuptureTraffic> It(GetWorld());It;++It){Traffic=*It;break;}
  for(TActorIterator<ARuptureRegion> It(GetWorld());It;++It){Region=*It;break;}
  SpawnAnchor=GetActorLocation();Respawn=GetActorTransform();
@@ -134,10 +136,10 @@ void ARuptureDrivePawn::SetupPlayerInputComponent(UInputComponent* I){
  I->BindAction("RuptureTravel",IE_Pressed,this,&ARuptureDrivePawn::TravelToDestination);
  I->BindAction("RuptureEvent",IE_Pressed,this,&ARuptureDrivePawn::CareerEvent);
  I->BindAction("RuptureBlacklist",IE_Pressed,this,&ARuptureDrivePawn::CareerBoard);
- I->BindAction("RuptureUIUp",IE_Pressed,this,&ARuptureDrivePawn::UIUp);
- I->BindAction("RuptureUIDown",IE_Pressed,this,&ARuptureDrivePawn::UIDown);
- I->BindAction("RuptureUILeft",IE_Pressed,this,&ARuptureDrivePawn::UILeft);
- I->BindAction("RuptureUIRight",IE_Pressed,this,&ARuptureDrivePawn::UIRight);
+ I->BindAction("RuptureUIUp",IE_Pressed,this,&ARuptureDrivePawn::UIUp).bExecuteWhenPaused=true;
+ I->BindAction("RuptureUIDown",IE_Pressed,this,&ARuptureDrivePawn::UIDown).bExecuteWhenPaused=true;
+ I->BindAction("RuptureUILeft",IE_Pressed,this,&ARuptureDrivePawn::UILeft).bExecuteWhenPaused=true;
+ I->BindAction("RuptureUIRight",IE_Pressed,this,&ARuptureDrivePawn::UIRight).bExecuteWhenPaused=true;
  I->BindAction("RuptureUIConfirm",IE_Pressed,this,&ARuptureDrivePawn::UIConfirm);
  I->BindAction("RuptureUIBack",IE_Pressed,this,&ARuptureDrivePawn::UIBack);
  I->BindAction("RuptureMenu",IE_Pressed,this,&ARuptureDrivePawn::ToggleMenu).bExecuteWhenPaused=true;
@@ -212,17 +214,84 @@ FString ARuptureDrivePawn::QualityLabel()const{
  const UGameUserSettings* S=GEngine?GEngine->GetGameUserSettings():nullptr;
  if(!S)return TEXT("Non disponible");
  const int32 L=S->GetOverallScalabilityLevel();
- return L==0?TEXT("Performance"):L==1?TEXT("Equilibre"):L>=2?TEXT("Qualite"):TEXT("Personnalise");
+ static const TCHAR* Names[]={TEXT("Bas"),TEXT("Moyen"),TEXT("Eleve"),TEXT("Epique"),TEXT("Cinematique")};
+ return L>=0&&L<5?Names[L]:TEXT("Personnalise");
 }
 void ARuptureDrivePawn::ApplyQuality(int32 L){
  if(bSmokeTest||!GEngine)return;
  UGameUserSettings* S=GEngine->GetGameUserSettings();if(!S)return;
- L=FMath::Clamp(L,0,3);
+ L=FMath::Clamp(L,0,4);
  S->SetOverallScalabilityLevel(L);
  // Keep source textures intact; change rendering resolution and quality at runtime.
- S->SetResolutionScaleValueEx(L==0?65.f:L==1?80.f:100.f);
+ S->SetResolutionScaleValueEx(L==0?67.f:L==1?85.f:100.f);
  S->ApplySettings(false);S->SaveSettings();
  MenuStatus=TEXT("Profil graphique enregistre : ")+QualityLabel();
+}
+namespace{
+const FIntPoint GResolutions[]={{1280,720},{1600,900},{1920,1080},{2560,1440},{3840,2160},{7680,4320}};
+const float GScales[]={50.f,67.f,75.f,85.f,100.f};
+const float GFps[]={30.f,60.f,120.f,144.f,0.f};
+const TCHAR* GLevels[]={TEXT("Bas"),TEXT("Moyen"),TEXT("Eleve"),TEXT("Epique"),TEXT("Cinematique")};
+const TCHAR* GTextures[]={TEXT("Basse (512)"),TEXT("Moyenne (1K)"),TEXT("Haute (2K)"),TEXT("Tres haute (4K)"),TEXT("Maximale (8K / source)")};
+constexpr int32 GRows=11;
+FString Level(int32 L){return L>=0&&L<5?GLevels[L]:TEXT("Personnalise");}
+float ScaleValue(const UGameUserSettings* S){float N=1,V=100,Lo=0,Hi=100;S->GetResolutionScaleInformationEx(N,V,Lo,Hi);return V;}
+void SetCVar(const TCHAR* Name,int32 V){if(IConsoleVariable* C=IConsoleManager::Get().FindConsoleVariable(Name))C->Set(V,ECVF_SetByGameSetting);}
+}
+void ARuptureDrivePawn::GetGraphicsRows(TArray<FString>& L,TArray<FString>& V)const{
+ const UGameUserSettings* S=GEngine?GEngine->GetGameUserSettings():nullptr;if(!S)return;
+ const FIntPoint R=S->GetScreenResolution();const EWindowMode::Type M=S->GetFullscreenMode();const float Fps=S->GetFrameRateLimit();
+ L={TEXT("Preset"),TEXT("Resolution"),TEXT("Affichage"),TEXT("Echelle de rendu"),TEXT("Textures"),TEXT("Ombres"),TEXT("Distance d'affichage"),TEXT("Vegetation"),TEXT("Effets et post-traitement"),TEXT("Anticrenelage"),TEXT("Synchro verticale / limite d'images")};
+ V={Level(S->GetOverallScalabilityLevel()),
+  FString::Printf(TEXT("%d x %d%s"),R.X,R.Y,R.Y>=4320?TEXT("  (8K)"):R.Y>=2160?TEXT("  (4K)"):R.Y>=1440?TEXT("  (1440p)"):R.Y>=1080?TEXT("  (1080p)"):TEXT("")),
+  M==EWindowMode::Fullscreen?TEXT("Plein ecran"):M==EWindowMode::WindowedFullscreen?TEXT("Plein ecran fenetre"):TEXT("Fenetre"),
+  FString::Printf(TEXT("%.0f %%"),ScaleValue(S)),
+  S->GetTextureQuality()>=0&&S->GetTextureQuality()<5?FString(GTextures[S->GetTextureQuality()]):TEXT("Personnalise"),
+  Level(S->GetShadowQuality()),Level(S->GetViewDistanceQuality()),Level(S->GetFoliageQuality()),Level(S->GetVisualEffectQuality()),Level(S->GetAntiAliasingQuality()),
+  FString::Printf(TEXT("%s / %s"),S->IsVSyncEnabled()?TEXT("oui"):TEXT("non"),Fps<=0?TEXT("illimitee"):*FString::Printf(TEXT("%.0f i/s"),Fps))};
+}
+void ARuptureDrivePawn::MenuInput(int32 Row,int32 D){
+ if(!bMenuOpen||!GEngine)return;
+ UGameUserSettings* S=GEngine->GetGameUserSettings();if(!S)return;
+ if(Row){MenuRow=(MenuRow+Row+GRows)%GRows;return;}
+ auto Step=[D](int32 V,int32 N){return FMath::Clamp((V<0?2:V)+D,0,N-1);};
+ switch(MenuRow){
+ case 0:S->SetOverallScalabilityLevel(Step(S->GetOverallScalabilityLevel(),5));break;
+ case 1:{
+  const FIntPoint R=S->GetScreenResolution();int32 I=0;for(int32 K=0;K<6;++K)if(GResolutions[K].Y<=R.Y)I=K;
+  S->SetScreenResolution(GResolutions[FMath::Clamp(I+D,0,5)]);break;}
+ case 2:{
+  const int32 M=int32(S->GetFullscreenMode());S->SetFullscreenMode(EWindowMode::Type(FMath::Clamp(M-D,0,2)));break;}
+ case 3:{
+  const float Cur=ScaleValue(S);int32 I=0;for(int32 K=0;K<5;++K)if(GScales[K]<=Cur+.5f)I=K;
+  S->SetResolutionScaleValueEx(GScales[FMath::Clamp(I+D,0,4)]);break;}
+ case 4:S->SetTextureQuality(Step(S->GetTextureQuality(),5));break;
+ case 5:S->SetShadowQuality(Step(S->GetShadowQuality(),5));break;
+ case 6:S->SetViewDistanceQuality(Step(S->GetViewDistanceQuality(),5));break;
+ case 7:S->SetFoliageQuality(Step(S->GetFoliageQuality(),5));break;
+ case 8:{const int32 V=Step(S->GetVisualEffectQuality(),5);S->SetVisualEffectQuality(V);S->SetPostProcessingQuality(V);break;}
+ case 9:S->SetAntiAliasingQuality(Step(S->GetAntiAliasingQuality(),5));break;
+ case 10:{
+  // Steps: vsync off with a limit of 30/60/120/144/unlimited, then vsync on.
+  const float Fps=S->GetFrameRateLimit();int32 I=4;for(int32 K=0;K<5;++K)if(GFps[K]==Fps)I=K;if(S->IsVSyncEnabled())I=5;
+  I=FMath::Clamp(I+D,0,5);S->SetVSyncEnabled(I==5);S->SetFrameRateLimit(I==5?0.f:GFps[I]);break;}
+ }
+ S->ApplySettings(false);S->SaveSettings();
+ // Virtual shadow maps only on high shadow settings (costly on small graphics cards).
+ SetCVar(TEXT("r.Shadow.Virtual.Enable"),S->GetShadowQuality()>=3?1:0);
+ MenuStatus=TEXT("Reglage applique et enregistre");
+}
+void ARuptureDrivePawn::AutoDetectGraphics(){
+ // First launch on this machine: measure CPU/GPU, pick matching settings, use the screen's resolution.
+ if(bSmokeTest||!GEngine)return;
+ UGameUserSettings* S=GEngine->GetGameUserSettings();if(!S)return;
+ if(S->GetLastGPUBenchmarkResult()<0.f){
+  S->RunHardwareBenchmark();S->ApplyHardwareBenchmarkResults();
+  S->SetScreenResolution(S->GetDesktopResolution());S->SetFullscreenMode(EWindowMode::WindowedFullscreen);
+  S->ApplySettings(false);S->SaveSettings();
+  UE_LOG(LogTemp,Display,TEXT("Rupture: graphics detected, preset %d, %dx%d"),S->GetOverallScalabilityLevel(),S->GetScreenResolution().X,S->GetScreenResolution().Y);
+ }
+ SetCVar(TEXT("r.Shadow.Virtual.Enable"),S->GetShadowQuality()>=3?1:0);
 }
 void ARuptureDrivePawn::QualityLow(){ApplyQuality(0);}
 void ARuptureDrivePawn::QualityMedium(){ApplyQuality(1);}
@@ -780,10 +849,10 @@ bool ARuptureDrivePawn::BeginTransfer(const FVector& Where,float Yaw){
  return true;
 }
 void ARuptureDrivePawn::CareerEvent(){if(!bMenuOpen&&Career)Career->OnEventKey();}
-void ARuptureDrivePawn::UIUp(){if(!bMenuOpen&&Career)Career->OnUIKey(0);}
-void ARuptureDrivePawn::UIDown(){if(!bMenuOpen&&Career)Career->OnUIKey(1);}
-void ARuptureDrivePawn::UILeft(){if(!bMenuOpen&&Career)Career->OnUIKey(2);}
-void ARuptureDrivePawn::UIRight(){if(!bMenuOpen&&Career)Career->OnUIKey(3);}
+void ARuptureDrivePawn::UIUp(){if(bMenuOpen){MenuInput(-1,0);return;}if(Career)Career->OnUIKey(0);}
+void ARuptureDrivePawn::UIDown(){if(bMenuOpen){MenuInput(1,0);return;}if(Career)Career->OnUIKey(1);}
+void ARuptureDrivePawn::UILeft(){if(bMenuOpen){MenuInput(0,-1);return;}if(Career)Career->OnUIKey(2);}
+void ARuptureDrivePawn::UIRight(){if(bMenuOpen){MenuInput(0,1);return;}if(Career)Career->OnUIKey(3);}
 void ARuptureDrivePawn::UIConfirm(){if(!bMenuOpen&&Career)Career->OnUIKey(4);}
 void ARuptureDrivePawn::UIBack(){if(!bMenuOpen&&Career)Career->OnUIKey(5);}
 void ARuptureDrivePawn::CareerBoard(){if(!bMenuOpen&&Career&&bDriveReady)Career->OnBoardKey();}
@@ -924,13 +993,18 @@ void ARuptureHUD::DrawHUD(){
   const float W=Canvas->ClipX,H=Canvas->ClipY,X=W*.12f,Y=H*.16f;
   DrawRect(FLinearColor(.015f,.025f,.04f,.96f),0,0,W,H);
   DrawText(TEXT("RUPTURE / PAUSE"),FLinearColor::White,X,Y,GEngine->GetLargeFont(),1.7f);
-  DrawText(TEXT("Profil graphique : ")+Car->QualityLabel(),FLinearColor(.7f,.85f,1,1),X,Y+64,GEngine->GetLargeFont(),1);
-  DrawText(TEXT("F1 Performance   F2 Equilibre   F3 Qualite"),FLinearColor::White,X,Y+100,GEngine->GetSmallFont(),1.25f);
-  DrawText(TEXT("Croix bas : changer de profil"),FLinearColor::White,X,Y+132,GEngine->GetSmallFont(),1.2f);
-  DrawText(TEXT("F5 / X : sauvegarder la position"),FLinearColor::White,X,Y+166,GEngine->GetSmallFont(),1.2f);
-  DrawText(TEXT("Echap / Start : reprendre"),FLinearColor::White,X,Y+200,GEngine->GetSmallFont(),1.2f);
-  DrawText(TEXT("F10 / Y : sauvegarder et quitter"),FLinearColor::White,X,Y+234,GEngine->GetSmallFont(),1.2f);
-  DrawText(Car->GetMenuStatus(),FLinearColor(.7f,.9f,.75f,1),X,Y+280,GEngine->GetSmallFont(),1.1f);
+  DrawText(TEXT("GRAPHISMES"),FLinearColor(.7f,.85f,1,1),X,Y+56,GEngine->GetLargeFont(),1.1f);
+  DrawText(TEXT("Fleches haut/bas : choisir    gauche/droite : modifier    (applique tout de suite)"),FLinearColor(.65f,.7f,.78f,1),X,Y+86,GEngine->GetSmallFont(),1.f);
+  TArray<FString> Labels,Values;Car->GetGraphicsRows(Labels,Values);
+  for(int32 I=0;I<Labels.Num()&&I<Values.Num();++I){
+   const float RY=Y+116+I*30.f;const bool Sel=I==Car->GetMenuRow();
+   if(Sel)DrawRect(FLinearColor(.25f,.5f,.9f,.35f),X-10,RY-4,W*.62f,28);
+   DrawText(Labels[I],Sel?FLinearColor::White:FLinearColor(.75f,.8f,.88f,1),X,RY,GEngine->GetSmallFont(),1.2f);
+   DrawText(FString::Printf(TEXT("<  %s  >"),*Values[I]),Sel?FLinearColor(1,.8f,.35f,1):FLinearColor::White,X+W*.28f,RY,GEngine->GetSmallFont(),1.2f);
+  }
+  const float BY=Y+116+Labels.Num()*30.f+20;
+  DrawText(TEXT("F5 / X : sauvegarder la position     Echap / Start : reprendre     F10 / Y : sauvegarder et quitter"),FLinearColor::White,X,BY,GEngine->GetSmallFont(),1.1f);
+  DrawText(Car->GetMenuStatus(),FLinearColor(.7f,.9f,.75f,1),X,BY+32,GEngine->GetSmallFont(),1.1f);
   return;
  }
  if(Car->IsLoading()){

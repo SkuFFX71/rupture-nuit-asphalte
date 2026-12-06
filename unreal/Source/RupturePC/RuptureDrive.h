@@ -123,6 +123,9 @@ public:
  bool IsStreamGuardActive() const {return bStreamGuard;}
  bool IsMenuOpen() const {return bMenuOpen;}
  FString QualityLabel() const;
+ // Graphics settings shown in the pause menu: label/value rows and the selected row.
+ void GetGraphicsRows(TArray<FString>& Labels,TArray<FString>& Values)const;
+ int32 GetMenuRow()const{return MenuRow;}
  FString GetMenuStatus() const {return MenuStatus;}
  FString DestinationLabel() const;
  float DestinationDistanceKm() const;
@@ -199,6 +202,9 @@ private:
  void QualityHigh();
  void ApplyQuality(int32 Level);
  void CycleQuality();
+ int32 MenuRow=0;
+ void MenuInput(int32 Row,int32 Delta);
+ void AutoDetectGraphics();
  void SaveProgress();
  void RestoreProgress();
  void QuitGame();
