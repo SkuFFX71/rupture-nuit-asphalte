@@ -14,6 +14,9 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInterface.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "EngineUtils.h"
+#include "Math/RandomStream.h"
 
 namespace {
 constexpr int32 Grid=64,Side=65;
@@ -89,8 +92,11 @@ void EmitRoad(FSection& S,TArray<FVector> P,const FCoordinates& Co,const FVector
  S.Polygon(P,Co.Normal(Normal),UV);
 }
 }
+// Vegetation placed on the worker thread: chunk-local Unreal position, yaw, scale.
+struct FRuptureFlora{FVector P;float Yaw=0,Scale=1;uint8 Kind=0;uint16 Variant=0;};
 struct FRuptureRegionData{
  FSection Ground,Road,Gravel,Walls,Roof;
+ TArray<FRuptureFlora> Flora;
 };
 namespace {
 TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& File,const FCoordinates& Co){
@@ -105,6 +111,7 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
  TArray<int16> H;H.SetNumUninitialized(Side*Side);for(int16& V:H)V=int16(R.Read(2));
  auto Data=MakeShared<FRuptureRegionData,ESPMode::ThreadSafe>();
  auto& Terrain=Data->Ground;
+ struct FSeg{FVector2D A,B;double Half;};TArray<FSeg> RoadSegs;TArray<FBox2D> Blocks;
  auto P=[&](int32 X,int32 Y){return FVector(X*Cell,Y*Cell,.1*H[Y*Side+X]);};
  for(int32 Y=0;Y<Side;++Y)for(int32 X=0;X<Side;++X){
   const FVector Point=P(X,Y);const FVector A=P(FMath::Max(0,X-1),Y),B=P(FMath::Min(Grid,X+1),Y),C=P(X,FMath::Max(0,Y-1)),D=P(X,FMath::Min(Grid,Y+1));
@@ -125,6 +132,7 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
   const int32 MinX=FMath::Clamp(FMath::FloorToInt((FMath::Min(AX,BX)-Half-Overlap)/Cell),0,63),MaxX=FMath::Clamp(FMath::FloorToInt((FMath::Max(AX,BX)+Half+Overlap)/Cell),0,63);
   const int32 MinY=FMath::Clamp(FMath::FloorToInt((FMath::Min(AY,BY)-Half-Overlap)/Cell),0,63),MaxY=FMath::Clamp(FMath::FloorToInt((FMath::Max(AY,BY)+Half+Overlap)/Cell),0,63);
   FSection& S=((Meta>>16)&255)||Kind>=8?Data->Gravel:Data->Road;
+  RoadSegs.Add({FVector2D(AX,AY),FVector2D(BX,BY),Half});
   for(int32 Y=MinY;Y<=MaxY;++Y)for(int32 X=MinX;X<=MaxX;++X){
    const FVector SW=P(X,Y),SE=P(X+1,Y),NW=P(X,Y+1),NE=P(X+1,Y+1);
    EmitRoad(S,{SW,SE,NW},Co,Along,Across,A,Len,Half,Overlap);
@@ -138,6 +146,7 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
   TArray<FVector> Foot;Foot.Reserve(NV);double Top=-1e9;
   for(int32 K=0;K<NV;++K){const double X=int16(R.Read(2))*.25,Y=int16(R.Read(2))*.25,Z=Height(H,X,Y);Foot.Add(FVector(X,Y,Z-.35));Top=FMath::Max(Top,Z);}
   Top+=Hgt;
+  {FBox2D Box(ForceInit);for(const FVector& F:Foot)Box+=FVector2D(F.X,F.Y);Blocks.Add(Box.ExpandBy(3.));}
   // Use stored footprint triangulation, including holes. Rectangular roofs use measured rise.
   TArray<int32> Tri;Tri.Reserve(NT);for(int32 K=0;K<NT;++K){const int32 V=R.Read(2);if(V>=NV)return nullptr;Tri.Add(V);}
   if(!R.Ok)return nullptr;
@@ -172,12 +181,62 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
    for(int32 K=0;K<NT;K+=3)Data->Roof.Face(Base+Tri[K],Base+Tri[K+1],Base+Tri[K+2],FVector::UpVector);
   }
  }
+
+ // Countryside vegetation: woods from low-frequency noise, isolated trees, hedges along roads.
+ {
+  FRandomStream Rng(int32(GetTypeHash(File)));
+  constexpr int32 B=16;constexpr double BS=4000./B;
+  TArray<TArray<int32>> RB,BB;RB.SetNum(B*B);BB.SetNum(B*B);
+  auto Cells=[&](const FBox2D& Box,TFunctionRef<void(int32)> Fn){
+   const int32 X0=FMath::Clamp(FMath::FloorToInt(Box.Min.X/BS),0,B-1),X1=FMath::Clamp(FMath::FloorToInt(Box.Max.X/BS),0,B-1);
+   const int32 Y0=FMath::Clamp(FMath::FloorToInt(Box.Min.Y/BS),0,B-1),Y1=FMath::Clamp(FMath::FloorToInt(Box.Max.Y/BS),0,B-1);
+   for(int32 Y=Y0;Y<=Y1;++Y)for(int32 X=X0;X<=X1;++X)Fn(Y*B+X);
+  };
+  for(int32 K=0;K<RoadSegs.Num();++K){FBox2D Box(ForceInit);Box+=RoadSegs[K].A;Box+=RoadSegs[K].B;Cells(Box.ExpandBy(RoadSegs[K].Half+12.),[&](int32 C){RB[C].Add(K);});}
+  for(int32 K=0;K<Blocks.Num();++K)Cells(Blocks[K],[&](int32 C){BB[C].Add(K);});
+  auto Free=[&](double X,double Y,double Margin){
+   if(X<1||Y<1||X>3999||Y>3999)return false;
+   const int32 C=FMath::Clamp(FMath::FloorToInt(Y/BS),0,B-1)*B+FMath::Clamp(FMath::FloorToInt(X/BS),0,B-1);
+   const FVector2D Q(X,Y);
+   for(int32 K:RB[C]){const FSeg& S=RoadSegs[K];const FVector2D AB=S.B-S.A;const double L2=AB.SizeSquared();
+    const double T=L2>0?FMath::Clamp(FVector2D::DotProduct(Q-S.A,AB)/L2,0.,1.):0.;if(FVector2D::Distance(Q,S.A+AB*T)<S.Half+Margin)return false;}
+   for(int32 K:BB[C])if(Blocks[K].IsInside(Q))return false;
+   return true;
+  };
+  const FVector2D Off(Rng.FRandRange(0,1000),Rng.FRandRange(0,1000));
+  auto Wood=[&](double X,double Y){return FMath::PerlinNoise2D(FVector2D(X,Y)/650.+Off)+.35*FMath::PerlinNoise2D(FVector2D(X,Y)/160.+Off*2.);};
+  int32 Trees=0,Bushes=0;
+  auto Put=[&](double X,double Y,uint8 Kind){
+   FRuptureFlora F;F.P=Co.Point(FVector(X,Y,Height(H,X,Y)-.15));F.Yaw=Rng.FRandRange(0,360);
+   F.Scale=Kind?Rng.FRandRange(.7f,1.3f):Rng.FRandRange(.8f,1.25f);F.Kind=Kind;F.Variant=uint16(Rng.RandHelper(1024));
+   Data->Flora.Add(F);(Kind?Bushes:Trees)++;
+  };
+  for(int32 K=0;K<26000&&Trees<9000;++K){
+   const double X=Rng.FRandRange(2,3998),Y=Rng.FRandRange(2,3998);const double N=Wood(X,Y);
+   const bool InWood=N>.28;if(!(InWood?Rng.FRand()<.6:Rng.FRand()<.012))continue;
+   if(!Free(X,Y,5.))continue;
+   Put(X,Y,0);if(InWood&&Bushes<9000&&Rng.FRand()<.35){const double BX=X+Rng.FRandRange(-4,4),BY=Y+Rng.FRandRange(-4,4);if(Free(BX,BY,3.))Put(BX,BY,1);}
+  }
+  for(const FSeg& S:RoadSegs){
+   const FVector2D AB=S.B-S.A;const double Len=AB.Size();if(Len<2||S.Half>6)continue;
+   const FVector2D Dir=AB/Len,Side(Dir.Y,-Dir.X);
+   for(double D=Rng.FRandRange(0,8);D<Len&&Bushes<9000;D+=Rng.FRandRange(6,11)){
+    for(int32 Sgn=-1;Sgn<=1;Sgn+=2){
+     const FVector2D Base=S.A+Dir*D;const double Hedge=FMath::PerlinNoise2D(Base/220.+Off*3.);
+     if(Hedge<.05||Rng.FRand()>.55)continue;
+     const FVector2D Q=Base+Side*Sgn*(S.Half+Rng.FRandRange(2.5,4.));if(Free(Q.X,Q.Y,2.))Put(Q.X,Q.Y,1);
+     if(Trees<9000&&Rng.FRand()<.07){const FVector2D T=Base+Side*Sgn*(S.Half+Rng.FRandRange(6,9));if(Free(T.X,T.Y,5.))Put(T.X,T.Y,0);}
+    }
+   }
+  }
+ }
  if(!R.Ok||R.At!=Bytes.Num())return nullptr;return Data;
 }
 }
 ARuptureRegion::ARuptureRegion(){PrimaryActorTick.bCanEverTick=true;PrimaryActorTick.TickInterval=.25f;SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));}
 void ARuptureRegion::BeginPlay(){
  Super::BeginPlay();DataDirectory=FPaths::ProjectContentDir()/TEXT("RuptureRegion");
+ ApplyVisualPack();
  // Seen from above in Unreal (left-handed), east must be 90 degrees clockwise from north.
  // Levels imported before the fix stored mirrored axes: correct them so streamed sectors are not mirrored.
  if(FVector::CrossProduct(NorthDirection,EastDirection).Z<=0){
@@ -302,7 +361,7 @@ void ARuptureRegion::Refresh(const FVector& Player){
  Desired.Reset();
  // Always keep current and prefetch adjacent chunks near their boundaries, up to 4 at once.
  for(int32 DY=-1;DY<=1;++DY)for(int32 DX=-1;DX<=1;++DX){
-  FIntPoint K(CX+DX,CY+DY);if(!Available.Contains(K)||IsDetailed(K))continue;
+  FIntPoint K(CX+DX,CY+DY);if(!Available.Contains(K)||(IsDetailed(K)&&TreeMeshes.IsEmpty()&&BushMeshes.IsEmpty()))continue;
   const double GapX=FMath::Max(0.,FMath::Max(K.X*RegionChunkSizeMetres-X,X-(K.X+1)*RegionChunkSizeMetres)),GapY=FMath::Max(0.,FMath::Max(K.Y*RegionChunkSizeMetres-Y,Y-(K.Y+1)*RegionChunkSizeMetres));
   if(FMath::Max(GapX,GapY)<=PreloadMetres)Desired.Add(K);
  }
@@ -334,8 +393,12 @@ void ARuptureRegion::Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,E
   M->CreateMeshSection_LinearColor(0,S.V,S.I,S.N,S.UV,S.Color,S.T,Collision);
   if(Material)M->SetMaterial(0,Material);
  };
- Add(Data->Ground,GroundMaterial,true,true);Add(Data->Road,RoadMaterial,false);Add(Data->Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
- Add(Data->Walls,WallMaterial,true);Add(Data->Roof,RoofMaterial,true);
+ // Detailed tiles already have imported meshes: only vegetation is added there.
+ if(!IsDetailed(Key)){
+  Add(Data->Ground,GroundMaterial,true,true);Add(Data->Road,RoadMaterial,false);Add(Data->Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
+  Add(Data->Walls,WallMaterial,true);Add(Data->Roof,RoofMaterial,true);
+ }
+ SpawnFlora(A,Key,*Data);
  Loaded.Add(Key,A);
 }
 void ARuptureRegion::Tick(float Dt){
@@ -344,4 +407,62 @@ void ARuptureRegion::Tick(float Dt){
 }
 void ARuptureRegion::EndPlay(const EEndPlayReason::Type Reason){
  for(auto& K:Loaded)if(IsValid(K.Value.Get()))K.Value->Destroy();Loaded.Empty();Super::EndPlay(Reason);
+}
+
+void ARuptureRegion::ApplyVisualPack(){
+ // Realistic materials and vegetation from the City Park pack, when it is in the project.
+ auto Mat=[](const TCHAR* Path)->UMaterialInterface*{return Cast<UMaterialInterface>(StaticLoadObject(UMaterialInterface::StaticClass(),nullptr,Path,nullptr,LOAD_NoWarn|LOAD_Quiet));};
+ TMap<UMaterialInterface*,UMaterialInterface*> Replace;
+ auto Use=[&](TObjectPtr<UMaterialInterface>& Slot,const TCHAR* Path){
+  UMaterialInterface* New=Mat(Path);if(!New)return;
+  if(Slot&&Slot.Get()!=New)Replace.Add(Slot.Get(),New);
+  Slot=New;
+ };
+ Use(RoadMaterial,TEXT("/Game/CityPark/Materials/Road/MI_Asphalt01.MI_Asphalt01"));
+ Use(GravelMaterial,TEXT("/Game/CityPark/Materials/Road/MI_ParkPath.MI_ParkPath"));
+ Use(GroundMaterial,TEXT("/Game/CityPark/Materials/Ground/MI_Ground01.MI_Ground01"));
+ Use(WallMaterial,TEXT("/Game/CityPark/Materials/Buildings/MI_Wall01_1.MI_Wall01_1"));
+ Use(RoofMaterial,TEXT("/Game/CityPark/Materials/Buildings/MI_RoofTile01_1.MI_RoofTile01_1"));
+ int32 Swapped=0;
+ if(!Replace.IsEmpty())for(TActorIterator<AActor> It(GetWorld());It;++It){
+  TArray<UStaticMeshComponent*> Comps;It->GetComponents(Comps);
+  for(UStaticMeshComponent* C:Comps)for(int32 J=0;J<C->GetNumMaterials();++J)if(UMaterialInterface** New=Replace.Find(C->GetMaterial(J))){C->SetMaterial(J,*New);++Swapped;}
+ }
+ auto Mesh=[](const FString& Path){return Cast<UStaticMesh>(StaticLoadObject(UStaticMesh::StaticClass(),nullptr,*Path,nullptr,LOAD_NoWarn|LOAD_Quiet));};
+ for(const TCHAR* N:{TEXT("Elm01"),TEXT("Elm02"),TEXT("Elm03"),TEXT("Elm04"),TEXT("Elm05"),TEXT("Elm06"),TEXT("Maple01"),TEXT("Maple02"),TEXT("Maple03"),TEXT("Maple04"),TEXT("AmurCork01"),TEXT("AmurCork02")}){
+  if(UStaticMesh* M=Mesh(FString::Printf(TEXT("/Game/CityPark/Meshes/Flora/Trees/SM_%s.SM_%s"),N,N)))TreeMeshes.Add(M);
+ }
+ for(const TCHAR* N:{TEXT("Bush1_01"),TEXT("Bush1_02"),TEXT("Bush2_01"),TEXT("Bush2_02"),TEXT("Bush3_01"),TEXT("Bush4_01"),TEXT("Bush4_02"),TEXT("Bush5_01")}){
+  if(UStaticMesh* M=Mesh(FString::Printf(TEXT("/Game/CityPark/Meshes/Flora/Bushs/SM_%s.SM_%s"),N,N)))BushMeshes.Add(M);
+ }
+ UE_LOG(LogTemp,Display,TEXT("Rupture: visual pack %s, %d materials swapped, %d trees, %d bushes"),Replace.IsEmpty()?TEXT("unchanged"):TEXT("loaded"),Swapped,TreeMeshes.Num(),BushMeshes.Num());
+}
+void ARuptureRegion::SpawnFlora(AActor* Chunk,FIntPoint Key,const FRuptureRegionData& Data){
+ if(Data.Flora.IsEmpty()||(TreeMeshes.IsEmpty()&&BushMeshes.IsEmpty()))return;
+ const bool bDetailed=IsDetailed(Key);const FVector Origin=Chunk->GetActorLocation();
+ TMap<UStaticMesh*,TArray<FTransform>> Groups;
+ FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureFlora),false);
+ for(const FRuptureFlora& F:Data.Flora){
+  const auto& Set=F.Kind?BushMeshes:TreeMeshes;if(Set.IsEmpty())continue;
+  FVector P=F.P;
+  if(bDetailed){
+   // Imported pilot meshes differ slightly from regional heights: rest on what is really there.
+   FHitResult Hit;const FVector W=Origin+P;
+   if(!GetWorld()->LineTraceSingleByChannel(Hit,W+FVector(0,0,8000),W-FVector(0,0,8000),ECC_WorldStatic,Q))continue;
+   const auto* SM=Cast<UStaticMeshComponent>(Hit.GetComponent());const UStaticMesh* HitMesh=SM?SM->GetStaticMesh():nullptr;
+   if(!HitMesh||!HitMesh->GetName().StartsWith(TEXT("terrain_")))continue;
+   P.Z=Hit.ImpactPoint.Z-Origin.Z-15.;
+  }
+  Groups.FindOrAdd(Set[F.Variant%Set.Num()]).Add(FTransform(FRotator(0,F.Yaw,0),P,FVector(F.Scale)));
+ }
+ for(auto& G:Groups){
+  const bool bTree=TreeMeshes.Contains(G.Key);
+  auto* H=NewObject<UHierarchicalInstancedStaticMeshComponent>(Chunk);
+  H->SetStaticMesh(G.Key);H->SetupAttachment(Chunk->GetRootComponent());H->SetMobility(EComponentMobility::Movable);
+  H->SetCullDistances(bTree?18000:9000,bTree?30000:14000);H->SetCastShadow(bTree);
+  H->SetCollisionEnabled(bTree?ECollisionEnabled::QueryAndPhysics:ECollisionEnabled::NoCollision);
+  if(bTree)H->SetCollisionProfileName(TEXT("BlockAll"));
+  Chunk->AddInstanceComponent(H);H->RegisterComponent();
+  H->AddInstances(G.Value,false,false);
+ }
 }
