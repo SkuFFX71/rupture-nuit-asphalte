@@ -30,6 +30,7 @@ namespace {
 constexpr int32 Grid=64,Side=65;
 constexpr double Cell=62.5,RegionChunkSizeMetres=4000.;
 const FName DriveSurfaceTag(TEXT("RuptureDriveSurface"));
+const FName RoadSurfaceTag(TEXT("RuptureRoad"));
 bool IsDriveSurface(const UPrimitiveComponent* Component){
  if(!Component)return false;
  if(Component->ComponentHasTag(DriveSurfaceTag))return true;
@@ -103,7 +104,7 @@ void EmitRoad(FSection& S,TArray<FVector> P,const FCoordinates& Co,const FVector
 // Vegetation placed on the worker thread: chunk-local Unreal position, yaw, scale.
 struct FRuptureFlora{FVector P;float Yaw=0,Scale=1;uint8 Kind=0;uint16 Variant=0;};
 struct FRuptureRegionData{
- FSection Ground,Road,Gravel,Walls,Roof,Marks;
+ FSection Ground,Road,Gravel,Walls,Roof,Marks,RaisedRoad,Ditch;
  TArray<FRuptureFlora> Flora;
 };
 namespace {
@@ -119,7 +120,8 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
  TArray<int16> H;H.SetNumUninitialized(Side*Side);for(int16& V:H)V=int16(R.Read(2));
  auto Data=MakeShared<FRuptureRegionData,ESPMode::ThreadSafe>();
  auto& Terrain=Data->Ground;
- struct FSeg{FVector2D A,B;double Half;};TArray<FSeg> RoadSegs;TArray<FBox2D> Blocks;
+ struct FSeg{FVector2D A,B;double Half;};TArray<FSeg> RoadSegs;
+ struct FDitchSeg{FVector2D A,B;double Half;bool bDitch;};TArray<FDitchSeg> DitchSegs;TArray<FBox2D> Blocks;
  auto P=[&](int32 X,int32 Y){return FVector(X*Cell,Y*Cell,.1*H[Y*Side+X]);};
  for(int32 Y=0;Y<Side;++Y)for(int32 X=0;X<Side;++X){
   const FVector Point=P(X,Y);const FVector A=P(FMath::Max(0,X-1),Y),B=P(FMath::Min(Grid,X+1),Y),C=P(X,FMath::Max(0,Y-1)),D=P(X,FMath::Min(Grid,Y+1));
@@ -133,7 +135,11 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
  for(uint32 J=0;J<Roads&&R.Ok;++J){
   const double AX=R.Read(2)*.25,AY=R.Read(2)*.25,BX=R.Read(2)*.25,BY=R.Read(2)*.25;
   const uint32 Meta=R.Read(4),Kind=Meta&255,Flags=Meta>>24;
-  double Width=((Meta>>8)&255)*.1;if(Kind<=7&&Width>=.5&&!(Flags&8))Width=Width*1.4+FMath::Min(Width*.14,1.1)+1.;
+  double Width=((Meta>>8)&255)*.1;
+  // Wider than reality for a margin at speed; the surveyed local roads (flag 8) get 1.8 m more.
+  if(Kind<=7&&Width>=.5){if(!(Flags&8))Width=Width*1.4+FMath::Min(Width*.14,1.1)+1.8;else if(Kind<=6)Width+=1.8;}
+  // Ditches only along paved country roads (secondary to residential), never on bridges or tunnels.
+  DitchSegs.Add({FVector2D(AX,AY),FVector2D(BX,BY),FMath::Max(Width,1.)*.5,Kind>=3&&Kind<=6&&!(Flags&3)&&!((Meta>>16)&255)&&Width>=.5});
   // Footways and paths are not drawn: they made grey bands across fields and roads.
   if(Kind>7||Width<.5)continue;
   const FVector A(AX,AY,0),B(BX,BY,0),Delta=B-A;const double Len=Delta.Size();if(Len<.01)continue;
@@ -148,7 +154,7 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
    EmitRoad(S,{SE,NE,NW},Co,Along,Across,A,Len,Half,Overlap);
   }
   // Road markings on paved roads wide enough for two lanes: edge lines and a dashed centre line.
-  if(&S==&Data->Road&&Width>=6.5){
+  if(&S==&Data->Road&&Kind<=3&&Width>=6.5){
    auto Strip=[&](const FVector& From,double L,double Offset,double HalfW){
     const FVector O=From+Across*Offset;
     const int32 X0=FMath::Clamp(FMath::FloorToInt((FMath::Min(O.X,O.X+Along.X*L)-1)/Cell),0,63),X1=FMath::Clamp(FMath::FloorToInt((FMath::Max(O.X,O.X+Along.X*L)+1)/Cell),0,63);
@@ -202,6 +208,62 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
    const int32 Base=Data->Roof.V.Num();
    for(FVector V:Foot){V.Z=Top;Data->Roof.Vertex(Co.Point(V),FVector::UpVector,FVector2D(V.X*.5,-V.Y*.5));}
    for(int32 K=0;K<NT;K+=3)Data->Roof.Face(Base+Tri[K],Base+Tri[K+1],Base+Tri[K+2],FVector::UpVector);
+  }
+ }
+
+ // Roadside ditches along country roads: the road sits on a low embankment, a ditch runs on each side
+ // and a small bank separates it from the field. They fade out near junctions, dead ends, field
+ // entrances and houses. The height above the ground is kept in Color.R for draping on detailed tiles.
+ {
+  auto NodeKey=[](const FVector2D& Q){return FIntPoint(FMath::RoundToInt(Q.X*4),FMath::RoundToInt(Q.Y*4));};
+  TMap<FIntPoint,int32> Degree;TSet<FIntPoint> Stop;
+  for(const FDitchSeg& D:DitchSegs){Degree.FindOrAdd(NodeKey(D.A))++;Degree.FindOrAdd(NodeKey(D.B))++;if(!D.bDitch){Stop.Add(NodeKey(D.A));Stop.Add(NodeKey(D.B));}}
+  TArray<FVector2D> Blockers;
+  for(const auto& E:Degree){
+   const FVector2D Q(E.Key.X*.25,E.Key.Y*.25);const bool Border=Q.X<.5||Q.Y<.5||Q.X>3999.5||Q.Y>3999.5;
+   if(!Border&&(E.Value!=2||Stop.Contains(E.Key)))Blockers.Add(Q);
+  }
+  constexpr int32 DB=64;constexpr double DBS=4000./DB;
+  TArray<TArray<int32>> NB,HB;NB.SetNum(DB*DB);HB.SetNum(DB*DB);
+  auto Cell2=[&](double V){return FMath::Clamp(FMath::FloorToInt(V/DBS),0,DB-1);};
+  for(int32 K=0;K<Blockers.Num();++K)NB[Cell2(Blockers[K].Y)*DB+Cell2(Blockers[K].X)].Add(K);
+  for(int32 K=0;K<Blocks.Num();++K)for(int32 Y=Cell2(Blocks[K].Min.Y);Y<=Cell2(Blocks[K].Max.Y);++Y)for(int32 X=Cell2(Blocks[K].Min.X);X<=Cell2(Blocks[K].Max.X);++X)HB[Y*DB+X].Add(K);
+  auto Fade=[&](const FVector2D& Q,double Half){
+   const int32 CX=Cell2(Q.X),CY=Cell2(Q.Y);double F=1;
+   for(int32 Y=FMath::Max(0,CY-1);Y<=FMath::Min(DB-1,CY+1);++Y)for(int32 X=FMath::Max(0,CX-1);X<=FMath::Min(DB-1,CX+1);++X){
+    for(int32 K:NB[Y*DB+X])F=FMath::Min(F,FMath::Clamp((FVector2D::Distance(Q,Blockers[K])-Half-4.)/10.,0.,1.));
+    for(int32 K:HB[Y*DB+X]){const FBox2D& Bx=Blocks[K];const double DX=FMath::Max3(Bx.Min.X-Q.X,0.,Q.X-Bx.Max.X),DY=FMath::Max3(Bx.Min.Y-Q.Y,0.,Q.Y-Bx.Max.Y);
+     F=FMath::Min(F,FMath::Clamp((FMath::Sqrt(DX*DX+DY*DY)-Half-1.)/5.,0.,1.));}
+   }
+   return F;
+  };
+  // Outward from the road edge: offset (m), height above the ground (m). Ditch about 50 cm below the road.
+  const double ProfOff[]={0.,.45,1.15,1.55,2.25,3.5},ProfH[]={.45,.36,-.03,-.03,.30,-.12};
+  for(const FDitchSeg& D:DitchSegs){
+   if(!D.bDitch)continue;
+   const FVector2D AB=D.B-D.A;const double Len=AB.Size();if(Len<1.)continue;
+   const FVector2D Al=AB/Len,Ac(Al.Y,-Al.X);
+   const int32 N=FMath::Max(1,FMath::CeilToInt(Len/6.));const double Ext=FMath::Min(1.2,Len*.2);
+   TArray<double> F;F.SetNum(N+1);bool Any=false;
+   for(int32 S=0;S<=N;++S){F[S]=Fade(D.A+AB*(double(S)/N),D.Half);Any|=F[S]>.05;}
+   if(!Any)continue;
+   auto Strip=[&](FSection& Out,const TArray<double>& Offs,const TArray<double>& Hs,double RoadLift){
+    const int32 M=Offs.Num(),Base=Out.V.Num();
+    for(int32 S=0;S<=N;++S)for(int32 J=0;J<M;++J){
+     const double T=-Ext+(Len+2*Ext)*double(S)/N;const FVector2D Q=D.A+Al*T+Ac*Offs[J];
+     auto Dz=[&](int32 K){return Hs[K]>0?Hs[K]*F[S]+RoadLift:Hs[K];};
+     const int32 J0=FMath::Max(0,J-1),J1=FMath::Min(M-1,J+1);
+     const double Grad=J1>J0?(Dz(J1)-Dz(J0))/(Offs[J1]-Offs[J0]):0.;
+     const double Z=Dz(J);
+     Out.Vertex(Co.Point(FVector(Q.X,Q.Y,Height(H,Q.X,Q.Y)+Z)),Co.Normal(FVector(-Grad*Ac.X,-Grad*Ac.Y,1.).GetSafeNormal()),FVector2D(Q.X*.5,-Q.Y*.5));
+     Out.Color.Last().R=float(Z);
+    }
+    for(int32 S=0;S<N;++S){if(F[S]<.05&&F[S+1]<.05)continue;
+     for(int32 J=0;J+1<M;++J){const int32 A0=Base+S*M+J,B0=A0+1,C0=A0+M,D0=C0+1;Out.Face(A0,B0,C0,FVector::UpVector);Out.Face(B0,D0,C0,FVector::UpVector);}}
+   };
+   TArray<double> RO,LO,Hs;for(int32 J=0;J<6;++J){RO.Add(D.Half+ProfOff[J]);LO.Add(-D.Half-ProfOff[J]);Hs.Add(ProfH[J]);}
+   Strip(Data->Ditch,RO,Hs,0.);Strip(Data->Ditch,LO,Hs,0.);
+   Strip(Data->RaisedRoad,{-D.Half,D.Half},{.45,.45},.12);
   }
  }
 
@@ -300,6 +362,11 @@ bool ARuptureRegion::HasGroundCollision(const FVector& Position) const {
  const APlayerController* PC=GetWorld()->GetFirstPlayerController();
  FHitResult Hit;
  return TraceDriveSurface(Hit,Position+FVector(0,0,180000),Position-FVector(0,0,180000),PC?PC->GetPawn():nullptr);
+}
+bool ARuptureRegion::IsRoadSurface(const UPrimitiveComponent* Component){
+ if(!Component)return false;if(Component->ComponentHasTag(RoadSurfaceTag))return true;
+ const auto* Static=Cast<UStaticMeshComponent>(Component);const UStaticMesh* Mesh=Static?Static->GetStaticMesh():nullptr;
+ return Mesh&&Mesh->GetName().StartsWith(TEXT("roads_"));
 }
 bool ARuptureRegion::TraceDriveSurface(FHitResult& Ground,const FVector& Start,const FVector& End,const AActor* Ignore) const {
  FCollisionQueryParams Query(SCENE_QUERY_STAT(RuptureDriveSurface),true,Ignore);
@@ -416,11 +483,12 @@ void ARuptureRegion::Refresh(const FVector& Player){
 void ARuptureRegion::Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>& Data){
  AActor* A=GetWorld()->SpawnActor<AActor>(AActor::StaticClass(),FVector::ZeroVector,FRotator::ZeroRotator);if(!A)return;
  USceneComponent* Root=NewObject<USceneComponent>(A);A->SetRootComponent(Root);A->AddInstanceComponent(Root);Root->RegisterComponent();A->SetActorLocation(ChunkPosition(Key));
- auto Add=[&](const FSection& S,UMaterialInterface* Material,bool Collision,bool bDriveSurface=false){
+ auto Add=[&](const FSection& S,UMaterialInterface* Material,bool Collision,bool bDriveSurface=false,bool bRoad=false){
   if(S.I.IsEmpty())return;
-  UProceduralMeshComponent* M=NewObject<UProceduralMeshComponent>(A);A->AddInstanceComponent(M);M->SetupAttachment(Root);M->SetMobility(EComponentMobility::Movable);M->bUseAsyncCooking=false;M->bUseComplexAsSimpleCollision=true;
+  UProceduralMeshComponent* M=NewObject<UProceduralMeshComponent>(A);A->AddInstanceComponent(M);M->SetupAttachment(Root);M->SetMobility(EComponentMobility::Movable);M->bUseAsyncCooking=bRoad;M->bUseComplexAsSimpleCollision=true;
   M->SetCollisionProfileName(Collision?TEXT("BlockAll"):TEXT("NoCollision"));M->SetCollisionObjectType(ECC_WorldStatic);M->RegisterComponent();
   if(bDriveSurface)M->ComponentTags.Add(DriveSurfaceTag);
+  if(bRoad)M->ComponentTags.Add(RoadSurfaceTag);
   M->CreateMeshSection_LinearColor(0,S.V,S.I,S.N,S.UV,S.Color,S.T,Collision);
   if(Material)M->SetMaterial(0,Material);
  };
@@ -438,8 +506,20 @@ void ARuptureRegion::Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,E
   // Only paved roads and their markings: the imported meshes already show tracks and paths.
   FSection Road=Data->Road,Marks=Data->Marks;Drape(Road,7.);Drape(Marks,10.);
   Add(Road,RoadMaterial,false);if(MarkMaterial)Add(Marks,MarkMaterial,false);
+  // Embanked roads and ditches keep their height above the imported ground.
+  auto DrapeRelative=[&](FSection& S){
+   for(int32 K=0;K<S.V.Num();++K){
+    FHitResult Hit;const FVector W=Origin+S.V[K];
+    if(!GetWorld()->LineTraceSingleByChannel(Hit,W+FVector(0,0,3000),W-FVector(0,0,3000),ECC_WorldStatic,Q))continue;
+    const auto* SM=Cast<UStaticMeshComponent>(Hit.GetComponent());const UStaticMesh* HM=SM?SM->GetStaticMesh():nullptr;
+    if(HM&&HM->GetName().StartsWith(TEXT("terrain_")))S.V[K].Z=Hit.ImpactPoint.Z-Origin.Z+S.Color[K].R*100.;
+   }
+  };
+  FSection Raised=Data->RaisedRoad,Ditch=Data->Ditch;DrapeRelative(Raised);DrapeRelative(Ditch);
+  Add(Raised,RoadMaterial,true,true,true);Add(Ditch,GroundMaterial,true,true,true);
  }else{
-  Add(Data->Ground,GroundMaterial,true,true);Add(Data->Road,RoadMaterial,false);Add(Data->Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
+  Add(Data->Ground,GroundMaterial,true,true);Add(Data->Road,RoadMaterial,true,true,true);
+  Add(Data->RaisedRoad,RoadMaterial,true,true,true);Add(Data->Ditch,GroundMaterial,true,true,true);Add(Data->Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
   Add(Data->Walls,WallMaterial,true);Add(Data->Roof,RoofMaterial,true);
   if(MarkMaterial)Add(Data->Marks,MarkMaterial,false);
  }

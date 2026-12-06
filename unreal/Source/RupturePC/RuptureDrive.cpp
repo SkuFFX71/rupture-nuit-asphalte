@@ -148,6 +148,8 @@ void ARuptureDrivePawn::SetupPlayerInputComponent(UInputComponent* I){
  I->BindAction("RuptureQualityHigh",IE_Pressed,this,&ARuptureDrivePawn::QualityHigh).bExecuteWhenPaused=true;
  I->BindAction("RuptureQualityCycle",IE_Pressed,this,&ARuptureDrivePawn::CycleQuality).bExecuteWhenPaused=true;
  I->BindAction("RuptureSave",IE_Pressed,this,&ARuptureDrivePawn::SaveProgress).bExecuteWhenPaused=true;
+ I->BindAction("RupturePhoto4K",IE_Pressed,this,&ARuptureDrivePawn::Photo4K).bExecuteWhenPaused=true;
+ I->BindAction("RupturePhoto8K",IE_Pressed,this,&ARuptureDrivePawn::Photo8K).bExecuteWhenPaused=true;
  I->BindAction("RuptureQuit",IE_Pressed,this,&ARuptureDrivePawn::QuitGame).bExecuteWhenPaused=true;
  I->BindAction("RuptureVehicleOrSave",IE_Pressed,this,&ARuptureDrivePawn::VehicleOrSave).bExecuteWhenPaused=true;
  I->BindAction("RuptureResetOrQuit",IE_Pressed,this,&ARuptureDrivePawn::ResetOrQuit).bExecuteWhenPaused=true;
@@ -229,13 +231,17 @@ void ARuptureDrivePawn::ApplyQuality(int32 L){
 }
 namespace{
 const FIntPoint GResolutions[]={{1280,720},{1600,900},{1920,1080},{2560,1440},{3840,2160},{7680,4320}};
-const float GScales[]={50.f,67.f,75.f,85.f,100.f};
+const float GScales[]={50.f,67.f,75.f,85.f,100.f,150.f,200.f,400.f};
 const float GFps[]={30.f,60.f,120.f,144.f,0.f};
 const TCHAR* GLevels[]={TEXT("Bas"),TEXT("Moyen"),TEXT("Eleve"),TEXT("Epique"),TEXT("Cinematique")};
 const TCHAR* GTextures[]={TEXT("Basse (512)"),TEXT("Moyenne (1K)"),TEXT("Haute (2K)"),TEXT("Tres haute (4K)"),TEXT("Maximale (8K / source)")};
 constexpr int32 GRows=11;
 FString Level(int32 L){return L>=0&&L<5?GLevels[L]:TEXT("Personnalise");}
-float ScaleValue(const UGameUserSettings* S){float N=1,V=100,Lo=0,Hi=100;S->GetResolutionScaleInformationEx(N,V,Lo,Hi);return V;}
+float ScaleValue(const UGameUserSettings* S){
+ float N=1,V=100,Lo=0,Hi=100;S->GetResolutionScaleInformationEx(N,V,Lo,Hi);
+ if(const IConsoleVariable* C=IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))if(C->GetFloat()>100.5f)return C->GetFloat();
+ return V;
+}
 void SetCVar(const TCHAR* Name,int32 V){if(IConsoleVariable* C=IConsoleManager::Get().FindConsoleVariable(Name))C->Set(V,ECVF_SetByGameSetting);}
 }
 void ARuptureDrivePawn::GetGraphicsRows(TArray<FString>& L,TArray<FString>& V)const{
@@ -245,7 +251,7 @@ void ARuptureDrivePawn::GetGraphicsRows(TArray<FString>& L,TArray<FString>& V)co
  V={Level(S->GetOverallScalabilityLevel()),
   FString::Printf(TEXT("%d x %d%s"),R.X,R.Y,R.Y>=4320?TEXT("  (8K)"):R.Y>=2160?TEXT("  (4K)"):R.Y>=1440?TEXT("  (1440p)"):R.Y>=1080?TEXT("  (1080p)"):TEXT("")),
   M==EWindowMode::Fullscreen?TEXT("Plein ecran"):M==EWindowMode::WindowedFullscreen?TEXT("Plein ecran fenetre"):TEXT("Fenetre"),
-  FString::Printf(TEXT("%.0f %%"),ScaleValue(S)),
+  FString::Printf(TEXT("%.0f %%%s"),ScaleValue(S),ScaleValue(S)>=399.f?TEXT("  (rendu 8K, tres lent)"):ScaleValue(S)>=199.f?TEXT("  (rendu 4K)"):TEXT("")),
   S->GetTextureQuality()>=0&&S->GetTextureQuality()<5?FString(GTextures[S->GetTextureQuality()]):TEXT("Personnalise"),
   Level(S->GetShadowQuality()),Level(S->GetViewDistanceQuality()),Level(S->GetFoliageQuality()),Level(S->GetVisualEffectQuality()),Level(S->GetAntiAliasingQuality()),
   FString::Printf(TEXT("%s / %s"),S->IsVSyncEnabled()?TEXT("oui"):TEXT("non"),Fps<=0?TEXT("illimitee"):*FString::Printf(TEXT("%.0f i/s"),Fps))};
@@ -263,8 +269,11 @@ void ARuptureDrivePawn::MenuInput(int32 Row,int32 D){
  case 2:{
   const int32 M=int32(S->GetFullscreenMode());S->SetFullscreenMode(EWindowMode::Type(FMath::Clamp(M-D,0,2)));break;}
  case 3:{
-  const float Cur=ScaleValue(S);int32 I=0;for(int32 K=0;K<5;++K)if(GScales[K]<=Cur+.5f)I=K;
-  S->SetResolutionScaleValueEx(GScales[FMath::Clamp(I+D,0,4)]);break;}
+  const float Cur=ScaleValue(S);int32 I=0;for(int32 K=0;K<8;++K)if(GScales[K]<=Cur+.5f)I=K;
+  const float New=GScales[FMath::Clamp(I+D,0,7)];
+  S->SetResolutionScaleValueEx(FMath::Min(New,100.f));
+  if(IConsoleVariable* C=IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))C->Set(New,ECVF_SetByConsole);
+  break;}
  case 4:S->SetTextureQuality(Step(S->GetTextureQuality(),5));break;
  case 5:S->SetShadowQuality(Step(S->GetShadowQuality(),5));break;
  case 6:S->SetViewDistanceQuality(Step(S->GetViewDistanceQuality(),5));break;
@@ -329,6 +338,14 @@ void ARuptureDrivePawn::RestoreProgress(){
  BeforeTravel=GetActorTransform();bTravelPending=true;
  SetActorLocationAndRotation(S->Position,FRotator(0,S->Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
  SpawnAnchor=GetActorLocation();Respawn=GetActorTransform();LoadingSeconds=GroundStableSeconds=0;Recenter();
+}
+void ARuptureDrivePawn::Photo4K(){TakePhoto(3840,2160,TEXT("4K"));}
+void ARuptureDrivePawn::Photo8K(){TakePhoto(7680,4320,TEXT("8K"));}
+void ARuptureDrivePawn::TakePhoto(int32 Width,int32 Height,const TCHAR* Label){
+ // Real 4K / 8K render of the current view, whatever the screen: saved in Saved/Screenshots.
+ APlayerController* PC=Cast<APlayerController>(GetController());if(!PC)return;
+ PC->ConsoleCommand(FString::Printf(TEXT("HighResShot %dx%d"),Width,Height),true);
+ FlashMessage=FString::Printf(TEXT("Photo %s enregistree : RupturePC\\Saved\\Screenshots"),Label);FlashSeconds=5.f;
 }
 void ARuptureDrivePawn::QuitGame(){
  if(!bMenuOpen||bSmokeTest)return;
@@ -567,12 +584,23 @@ void ARuptureDrivePawn::Tick(float Dt){
   for(const FHitResult& H:Hits){const auto* SM=Cast<UStaticMeshComponent>(H.GetComponent());const UStaticMesh* M=SM?SM->GetStaticMesh():nullptr;
    if(M&&M->GetName().StartsWith(TEXT("water_"))){bOverWater=true;break;}}
  }
- if(bOverWater&&!bDrowning&&bDriveReady&&!bShowroom&&!bRaceLock){bDrowning=true;DrownTime=0;VisualRest=Visual->GetRelativeLocation();}
+ if(bOverWater&&!bDrowning&&bDriveReady&&!bShowroom&&!bRaceLock){
+  bDrowning=true;DrownTime=0;VisualRest=Visual->GetRelativeLocation();AnimatedRest=AnimatedVisual->GetRelativeLocation();AnimatedRestRot=AnimatedVisual->GetRelativeRotation();
+ }
  if(bDrowning){
   DrownTime+=Dt;Throttle=0;Reverse=0;
-  Chassis->SetPhysicsLinearVelocity(Velocity*FMath::Max(0.,1.-3.*Dt));
-  Visual->SetRelativeLocation(VisualRest-FVector(0,0,FMath::Min(1.f,DrownTime/1.6f)*140.f));
-  if(DrownTime>2.f){bDrowning=false;Visual->SetRelativeLocation(VisualRest);Reset();return;}
+  Chassis->SetPhysicsLinearVelocity(Velocity*FMath::Max(0.,1.-2.*Dt));
+  // Both car meshes (static and wheel-rigged) go under the surface, nose first.
+  const float Sink=FMath::InterpEaseIn(0.f,1.f,FMath::Min(1.f,DrownTime/2.4f),1.6f);
+  const FRotator Nose=AnimatedRestRot+FRotator(-14.f*Sink,0,0);
+  Visual->SetRelativeLocation(VisualRest-FVector(0,0,Sink*180.f));AnimatedVisual->SetRelativeLocation(AnimatedRest-FVector(0,0,Sink*180.f));
+  AnimatedVisual->SetRelativeRotation(Nose);
+  if(DrownTime>3.f){
+   bDrowning=false;Visual->SetRelativeLocation(VisualRest);AnimatedVisual->SetRelativeLocation(AnimatedRest);AnimatedVisual->SetRelativeRotation(AnimatedRestRot);
+   // Back on the last road driven, not on the bank of the pond.
+   if(bHasRoadTransform&&FVector::Dist2D(LastRoadTransform.GetLocation(),Position)<500000.){LastSafeTransform=LastRoadTransform;bHasSafeTransform=true;}
+   Reset();return;
+  }
  }
  const FVector Predicted=Position+Velocity.GetSafeNormal2D()*FMath::Max(350.,Velocity.Size2D()*1.25);
  bStreamGuard=Region&&Velocity.Size2D()>60.&&!Region->IsPositionStreamed(Predicted);
@@ -588,12 +616,14 @@ void ARuptureDrivePawn::Tick(float Dt){
  const int32 Supports=ApplySuspension(FMath::Min(Dt,.05f),!bStreamGuard);
  UpdateWheelVisuals(Dt);
  SaveClock+=Dt;if(SaveClock>60.f){SaveClock=0;SaveProgress();}
+ FlashSeconds=FMath::Max(0.f,FlashSeconds-Dt);
  SafeClock+=Dt;
  if(SafeClock>.25f){
   SafeClock=0;
   const double Clearance=Position.Z-Ground.ImpactPoint.Z;
   if(bHasGround&&!bOverWater&&!bDrowning&&Supports>=3&&Clearance>35.&&Clearance<105.&&GetActorUpVector().Z>.65){
    LastSafeTransform=GetActorTransform();bHasSafeTransform=true;
+   if(ARuptureRegion::IsRoadSurface(Ground.GetComponent())){LastRoadTransform=LastSafeTransform;bHasRoadTransform=true;}
   }
  }
  Orbit=FMath::UnwindDegrees(Orbit+LookX*100*Dt);Pitch=FMath::Clamp(Pitch+LookY*65*Dt,-55.f,5.f);
@@ -1003,7 +1033,7 @@ void ARuptureHUD::DrawHUD(){
    DrawText(FString::Printf(TEXT("<  %s  >"),*Values[I]),Sel?FLinearColor(1,.8f,.35f,1):FLinearColor::White,X+W*.28f,RY,GEngine->GetSmallFont(),1.2f);
   }
   const float BY=Y+116+Labels.Num()*30.f+20;
-  DrawText(TEXT("F5 / X : sauvegarder la position     Echap / Start : reprendre     F10 / Y : sauvegarder et quitter"),FLinearColor::White,X,BY,GEngine->GetSmallFont(),1.1f);
+  DrawText(TEXT("F12 : photo 4K   F9 : photo 8K     F5 / X : sauvegarder la position     Echap / Start : reprendre     F10 / Y : sauvegarder et quitter"),FLinearColor::White,X,BY,GEngine->GetSmallFont(),1.1f);
   DrawText(Car->GetMenuStatus(),FLinearColor(.7f,.9f,.75f,1),X,BY+32,GEngine->GetSmallFont(),1.1f);
   return;
  }
@@ -1071,6 +1101,7 @@ void ARuptureHUD::DrawHUD(){
   const float Angle=FMath::DegreesToRadians(Car->DestinationBearing()-90.f),CX=X+300,CY=Y+27;
   DrawLine(CX,CY,CX+FMath::Cos(Angle)*18,CY+FMath::Sin(Angle)*18,FLinearColor(.4f,.8f,1,1),3);
  }
+ if(!Car->GetFlashMessage().IsEmpty())DrawText(Car->GetFlashMessage(),FLinearColor(1,.9f,.3f,1),30,190,GEngine->GetSmallFont(),1.3f);
  if(Car->IsDrowning()){
   const FString T=TEXT("VOITURE A L'EAU");float TW=0,TH=0;GetTextSize(T,TW,TH,GEngine->GetLargeFont(),2.5f);
   DrawText(T,FLinearColor(.45f,.75f,1,1),(Canvas->ClipX-TW)*.5f,Canvas->ClipY*.32f,GEngine->GetLargeFont(),2.5f);
