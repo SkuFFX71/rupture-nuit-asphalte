@@ -546,6 +546,7 @@ void ARuptureRegion::UnmirrorLevel(){
   for(FRupturePath& P:It->CarPaths)for(FVector& V:P.Points)V=Reflect(V);
   for(FRupturePath& P:It->FootPaths)for(FVector& V:P.Points)V=Reflect(V);
  }
+ bUnmirrored=true;UnmirrorMatrix=M;
  NorthDirection=-NorthDirection;
  UE_LOG(LogTemp,Warning,TEXT("Rupture: level imported mirrored, %d actors and the routes put back the right way round"),Count);
 }

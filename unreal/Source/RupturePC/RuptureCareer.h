@@ -44,6 +44,7 @@ public:
  UPROPERTY(SaveGame) bool bHasHome=false;
  UPROPERTY(SaveGame) FVector Home=FVector::ZeroVector;
  UPROPERTY(SaveGame) float HomeYaw=0;
+ UPROPERTY(SaveGame) bool bHomeTrueAxes=false;
  // Garage interior: floor, walls, neon, lighting, turntable.
  UPROPERTY(SaveGame) TArray<int32> Decor;
  // Last Blacklist rival announced by a cinematic.

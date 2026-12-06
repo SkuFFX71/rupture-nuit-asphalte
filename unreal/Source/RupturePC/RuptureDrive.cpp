@@ -236,7 +236,7 @@ void ARuptureDrivePawn::SaveProgress(){
  if(bSmokeTest||!bDriveReady||!Region||!bHasSafeTransform){if(bMenuOpen)MenuStatus=TEXT("Sauvegarde indisponible pendant le chargement");return;}
  if(!Region->IsTravelPositionAvailable(LastSafeTransform.GetLocation()))return;
  URuptureSave* S=Cast<URuptureSave>(UGameplayStatics::CreateSaveGameObject(URuptureSave::StaticClass()));if(!S)return;
- S->Position=LastSafeTransform.GetLocation();S->Yaw=LastSafeTransform.Rotator().Yaw;S->CarIndex=CarIndex;S->DestinationIndex=DestinationIndex;
+ S->Position=LastSafeTransform.GetLocation();S->Yaw=LastSafeTransform.Rotator().Yaw;S->bTrueAxes=true;S->CarIndex=CarIndex;S->DestinationIndex=DestinationIndex;
  const bool OK=UGameplayStatics::SaveGameToSlot(S,TEXT("RuptureFreeDrive"),0);
  if(bMenuOpen)MenuStatus=OK?TEXT("Position et vehicule sauvegardes"):TEXT("Impossible de sauvegarder");
 }
@@ -249,7 +249,8 @@ void ARuptureDrivePawn::RestoreProgress(){
   if(bSmokeTest)FinishSmoke(false,TEXT("regression save missing"));
   return;
  }
- const URuptureSave* S=Cast<URuptureSave>(UGameplayStatics::LoadGameFromSlot(Slot,0));
+ URuptureSave* S=Cast<URuptureSave>(UGameplayStatics::LoadGameFromSlot(Slot,0));
+ if(S&&!S->bTrueAxes){Region->FixLegacyPlacement(S->Position,S->Yaw);S->bTrueAxes=true;}
  if(!S||S->Version!=1||S->Position.ContainsNaN()||!FMath::IsFinite(S->Yaw)||!Region->IsTravelPositionAvailable(S->Position)){
   if(bSmokeTest)FinishSmoke(false,TEXT("regression save is invalid"));
   return;
