@@ -219,6 +219,12 @@ void ARuptureCareer::LoadSave(){
 }
 void ARuptureCareer::WriteSave(){if(Save)UGameplayStatics::SaveGameToSlot(Save,CareerSlot,0);}
 
+float ARuptureCareer::EaseFor(const FString& EventId)const{
+ // First races: opponents at 85 % rising to 100 % over the first 6 wins; then -3 % per defeat in a row (max -12 %).
+ float Ease=FMath::Lerp(.85f,1.f,FMath::Clamp(DistinctWins()/6.f,0.f,1.f));
+ if(const int32* L=Save?Save->Losses.Find(EventId):nullptr)Ease-=FMath::Min(4,*L)*.03f;
+ return FMath::Clamp(Ease,.7f,1.f);
+}
 int32 ARuptureCareer::DistinctWins()const{
  int32 Count=0;
  if(Save)for(const FString& Id:Save->WonEvents)for(const FEvent& E:Events)if(E.Id==Id&&E.Kind!=TEXT("duel")){++Count;break;}
@@ -459,6 +465,7 @@ void ARuptureCareer::BeginIntro(){
  TArray<FSlot> Slots=bDuel?TArray<FSlot>{{1000,180}}:bChrono?TArray<FSlot>():TArray<FSlot>{{1800,180},{1800,-180},{1000,180}};
  Opponents.Reset();
  const int32 Beaten=Save?Save->RivalsBeaten:0;
+ CurrentEase=EaseFor(E.Id);
  for(int32 I=0;I<Slots.Num();++I){
   FOpponent O;O.S=Slots[I].S;O.Lateral=O.TargetLateral=Slots[I].Lateral;
   if(bDuel){
@@ -475,10 +482,11 @@ void ARuptureCareer::BeginIntro(){
   if(!Car)continue;
   int32 Model=CarIndexByName(O.Car);if(Model==INDEX_NONE&&Traffic->CarModels.Num()>0)Model=(I+1)%Traffic->CarModels.Num();
   Car->SetModel(Traffic->GetModel(Model),Traffic->ModelYawOffset);
+  O.Skill*=CurrentEase;
   O.Actor=Car;Spawned.Add(Car);Opponents.Add(O);
  }
  Checkpoints.Reset();PlayerRadarKmh.Reset();
- TargetTime=bChrono?E.BaseTime/(.86f+.022f*E.Tier):0.f;
+ TargetTime=bChrono?E.BaseTime/(.86f+.022f*E.Tier)/CurrentEase:0.f;
  for(float R:E.Radars)if(ARuptureBeacon* B=MakeBeacon(PathAt(E,R),FLinearColor(1,.85f,.05f),30,.7f))Spawned.Add(B);
  for(float S=CheckpointSpacing;S<E.Length-5000.f;S+=CheckpointSpacing)Checkpoints.Add(S);
  Checkpoints.Add(E.Length);
@@ -511,6 +519,7 @@ void ARuptureCareer::BeginIntro(){
   if(bChrono)Wide.Subtitle=FString::Printf(TEXT("Contre-la-montre  -  %.1f km  -  temps à battre %s  -  %s"),E.Length/100000.f,*Clock(TargetTime),*Money(E.Purse));
   else if(E.Mode==TEXT("radar"))Wide.Subtitle=FString::Printf(TEXT("Radars  -  passe le plus vite possible devant les 3 radars  -  %.1f km  -  %s"),E.Length/100000.f,*Money(E.Purse));
   else Wide.Subtitle=FString::Printf(TEXT("Sprint  -  %s  -  %.1f km  -  %d adversaires  -  %s"),*E.City,E.Length/100000.f,Opponents.Num(),*Money(E.Purse));
+  if(CurrentEase<.99f)Wide.Subtitle+=FString::Printf(TEXT("  -  difficulté %d %%"),FMath::RoundToInt(CurrentEase*100.f));
   Seq.Add(Wide);
   if(Opponents.Num()>0){
    FShot Close;Close.Follow=Opponents[0].Actor.Get();Close.Yaw0=FwdYaw-30;Close.Yaw1=FwdYaw+25;Close.Radius=640;Close.Height=105;Close.Duration=3.2f;Close.Fov=44;
@@ -564,7 +573,7 @@ void ARuptureCareer::TickOpponent(FOpponent& O,const FEvent& E,float Dt){
   float Target=E.Profile[I]*O.Skill;
   const float Gap=O.S-PlayerS;
   if(Gap>15000.f)Target*=bBoss?.95f:.9f;
-  else if(Gap<-12000.f)Target*=1.f+FMath::Min(bBoss?.06f:.12f,(-Gap-12000.f)/100000.f);
+  else if(Gap<-12000.f)Target*=1.f+FMath::Min(bBoss?.06f:.12f,(-Gap-12000.f)/100000.f)*(CurrentEase<.99f?.3f:1.f);
   const float Top=FMath::Clamp(E.Pace*1.8f,140.f,250.f)/.036f;
   if(O.Speed<Target)O.Speed=FMath::Min(Target,O.Speed+Dt*720.f*O.Skill*FMath::Clamp(1.f-O.Speed/(Top*1.15f),.15f,1.f));
   else O.Speed=FMath::Max(Target,O.Speed-Dt*RivalBrake*1.1f);
@@ -692,6 +701,7 @@ void ARuptureCareer::ApplyRewards(){
  if(!Save)return;
  const FEvent& E=Events[ActiveEvent];
  const bool bWin=FinalPosition==1;
+ if(bWin)Save->Losses.Remove(E.Id);else Save->Losses.FindOrAdd(E.Id)++;
  FString Rewards;
  if(E.Kind==TEXT("duel")){
   const int32 RI=NextRivalIndex();
