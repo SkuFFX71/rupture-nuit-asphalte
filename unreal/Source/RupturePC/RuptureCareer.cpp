@@ -749,6 +749,7 @@ void ARuptureCareer::Tick(float Dt){
   if(!Region||!Traffic||!Region->IsIndexReady()||Pawn->IsLoading())return;
   LoadData();if(!bDataReady){Phase=EPhase::Idle;return;}
   LoadSave();LoadUpgrades();PushTunings();
+  if(Save->bHasHome&&!Save->bHomeTrueAxes&&Region){FVector H=Save->Home;Region->FixLegacyPlacement(H,Save->HomeYaw);Save->Home=H;Save->bHomeTrueAxes=true;}
   if(Save->bHasHome&&Garages.Num()>0){Garages[0].Road=Save->Home;Garages[0].Yaw=Save->HomeYaw;}
   SpawnGarageBeacons();RefreshStarts();Phase=EPhase::Idle;
   if(!Save->bIntroSeen){Save->bIntroSeen=true;WriteSave();BeginStory(IntroLines);}
@@ -1135,7 +1136,7 @@ void ARuptureCareer::PlaceHome(){
  if(Pawn->SpeedKmh()>5.f){SetNotice(TEXT("Arrête-toi pour installer ta planque"));return;}
  FVector Where=Pawn->GetActorLocation();GroundAt(Where,Pawn);
  Garages[0].Road=Where+FVector(0,0,60);Garages[0].Yaw=Pawn->GetActorRotation().Yaw;
- Save->bHasHome=true;Save->Home=Garages[0].Road;Save->HomeYaw=Garages[0].Yaw;WriteSave();
+ Save->bHasHome=true;Save->bHomeTrueAxes=true;Save->Home=Garages[0].Road;Save->HomeYaw=Garages[0].Yaw;WriteSave();
  bBoardOpen=false;SpawnGarageBeacons();RefreshSelectable();
  SetNotice(TEXT("Ta planque est installée ici (colonne dorée)"));
 }

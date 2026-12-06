@@ -51,6 +51,11 @@ private:
  UPROPERTY() TArray<TObjectPtr<UStaticMesh>> BushMeshes;
  void ApplyVisualPack();
  void UnmirrorLevel();
+ bool bUnmirrored=false;FMatrix UnmirrorMatrix=FMatrix::Identity;
+public:
+ // Positions saved while the level was still mirrored: move them to the corrected map.
+ void FixLegacyPlacement(FVector& Position,float& Yaw)const{if(!bUnmirrored)return;Position=UnmirrorMatrix.TransformPosition(Position);const FVector F=UnmirrorMatrix.TransformVector(FRotator(0,Yaw,0).Vector());Yaw=F.Rotation().Yaw;}
+private:
  void SpawnFlora(AActor* Chunk,FIntPoint Key,const FRuptureRegionData& Data);
  TSet<FIntPoint> Available,Failed,Desired;
  TFuture<TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>> Pending;

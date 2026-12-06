@@ -94,6 +94,8 @@ public:
  UPROPERTY(SaveGame) float Yaw=0;
  UPROPERTY(SaveGame) int32 CarIndex=0;
  UPROPERTY(SaveGame) int32 DestinationIndex=0;
+ // Saved after the map was put the right way round (older saves hold mirrored positions).
+ UPROPERTY(SaveGame) bool bTrueAxes=false;
 };
 
 UCLASS()
