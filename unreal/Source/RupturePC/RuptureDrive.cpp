@@ -1081,7 +1081,7 @@ void ARuptureDrivePawn::ApplyPaint(){
 }
 void ARuptureDrivePawn::SetFlatTyres(bool bFlat){bFlatTyres=bFlat;}
 ARuptureGameMode::ARuptureGameMode(){DefaultPawnClass=ARuptureDrivePawn::StaticClass();HUDClass=ARuptureHUD::StaticClass();}
-void ARuptureHUD::DrawMinimap(ARuptureDrivePawn* Car){
+void ARuptureHUD::DrawMinimap(const ARuptureDrivePawn* Car){
  ARuptureRegion* Region=Car?Car->GetRegion():nullptr;if(!Region||!Canvas)return;
  const float S=FMath::Clamp(Canvas->ClipY*.3f,180.f,320.f),X0=30.f,Y0=Canvas->ClipY-S-80.f,CX=X0+S*.5f,CY=Y0+S*.5f;
  const double Scale=S/70000.; // 700 m across

@@ -292,7 +292,7 @@ class RUPTUREPC_API ARuptureHUD : public AHUD {
  GENERATED_BODY()
 public: virtual void DrawHUD() override;
 private:
- void DrawMinimap(class ARuptureDrivePawn* Car);
+ void DrawMinimap(const class ARuptureDrivePawn* Car);
  TArray<FRuptureMapSegment> MapCache;FVector MapCacheAt=FVector(1e12);float MapCacheTime=-100.f;
 };
 
