@@ -490,6 +490,21 @@ void ARuptureDrivePawn::Tick(float Dt){
   if(bSmokeTest)FinishSmoke(false,TEXT("ground recovery was needed"));else Reset();
   return;
  }
+ // Ponds and rivers (imported water meshes, overlap only): the car sinks and is brought back.
+ bOverWater=false;
+ {
+  TArray<FHitResult> Hits;FCollisionQueryParams WQ(SCENE_QUERY_STAT(RuptureWater),true,this);
+  GetWorld()->LineTraceMultiByChannel(Hits,Position+FVector(0,0,250),Position-FVector(0,0,250),ECC_WorldStatic,WQ);
+  for(const FHitResult& H:Hits){const auto* SM=Cast<UStaticMeshComponent>(H.GetComponent());const UStaticMesh* M=SM?SM->GetStaticMesh():nullptr;
+   if(M&&M->GetName().StartsWith(TEXT("water_"))){bOverWater=true;break;}}
+ }
+ if(bOverWater&&!bDrowning&&bDriveReady&&!bShowroom&&!bRaceLock){bDrowning=true;DrownTime=0;VisualRest=Visual->GetRelativeLocation();}
+ if(bDrowning){
+  DrownTime+=Dt;Throttle=0;Reverse=0;
+  Chassis->SetPhysicsLinearVelocity(Velocity*FMath::Max(0.,1.-3.*Dt));
+  Visual->SetRelativeLocation(VisualRest-FVector(0,0,FMath::Min(1.f,DrownTime/1.6f)*140.f));
+  if(DrownTime>2.f){bDrowning=false;Visual->SetRelativeLocation(VisualRest);Reset();return;}
+ }
  const FVector Predicted=Position+Velocity.GetSafeNormal2D()*FMath::Max(350.,Velocity.Size2D()*1.25);
  bStreamGuard=Region&&Velocity.Size2D()>60.&&!Region->IsPositionStreamed(Predicted);
  SetRaceLock(Career&&Career->LocksPlayer());
@@ -508,7 +523,7 @@ void ARuptureDrivePawn::Tick(float Dt){
  if(SafeClock>.25f){
   SafeClock=0;
   const double Clearance=Position.Z-Ground.ImpactPoint.Z;
-  if(bHasGround&&Supports>=3&&Clearance>35.&&Clearance<105.&&GetActorUpVector().Z>.65){
+  if(bHasGround&&!bOverWater&&!bDrowning&&Supports>=3&&Clearance>35.&&Clearance<105.&&GetActorUpVector().Z>.65){
    LastSafeTransform=GetActorTransform();bHasSafeTransform=true;
   }
  }
@@ -981,6 +996,10 @@ void ARuptureHUD::DrawHUD(){
   DrawText(TEXT("T : rejoindre a l'arret"),FLinearColor::White,X+12,Y+62,GEngine->GetSmallFont(),1);
   const float Angle=FMath::DegreesToRadians(Car->DestinationBearing()-90.f),CX=X+300,CY=Y+27;
   DrawLine(CX,CY,CX+FMath::Cos(Angle)*18,CY+FMath::Sin(Angle)*18,FLinearColor(.4f,.8f,1,1),3);
+ }
+ if(Car->IsDrowning()){
+  const FString T=TEXT("VOITURE A L'EAU");float TW=0,TH=0;GetTextSize(T,TW,TH,GEngine->GetLargeFont(),2.5f);
+  DrawText(T,FLinearColor(.45f,.75f,1,1),(Canvas->ClipX-TW)*.5f,Canvas->ClipY*.32f,GEngine->GetLargeFont(),2.5f);
  }
  if(Car->IsStreamGuardActive())DrawText(TEXT("Chargement du secteur suivant - ralentissement de securite"),FLinearColor(1,.75f,.2f,1),30,160,GEngine->GetSmallFont(),1);
  DrawText(TEXT("Z/W: gaz | S: frein/recul | Q/A,D: volant | Espace: frein a main | F: voiture a l'arret | R: reset | C: camera | E: course | Tab: Blacklist"),FLinearColor::White,30,Canvas->ClipY-50,GEngine->GetSmallFont(),1);

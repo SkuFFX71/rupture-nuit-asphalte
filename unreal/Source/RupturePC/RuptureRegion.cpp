@@ -484,6 +484,10 @@ void ARuptureRegion::ApplyVisualPack(){
  for(TActorIterator<AActor> It(GetWorld());It;++It){
   TArray<UStaticMeshComponent*> Comps;It->GetComponents(Comps);
   for(UStaticMeshComponent* C:Comps)if(C->GetStaticMesh()&&C->GetStaticMesh()->GetName().StartsWith(TEXT("roads_")))C->SetHiddenInGame(true);
+  // Water no longer carries the car: it is only detected (overlap) so the car can sink.
+  for(UStaticMeshComponent* C:Comps)if(C->GetStaticMesh()&&C->GetStaticMesh()->GetName().StartsWith(TEXT("water_"))){
+   C->SetMobility(EComponentMobility::Movable);C->SetCollisionEnabled(ECollisionEnabled::QueryOnly);C->SetCollisionResponseToAllChannels(ECR_Overlap);
+  }
  }
  int32 Swapped=0;
  if(!Replace.IsEmpty())for(TActorIterator<AActor> It(GetWorld());It;++It){
