@@ -103,9 +103,13 @@ void EmitRoad(FSection& S,TArray<FVector> P,const FCoordinates& Co,const FVector
 }
 // Vegetation placed on the worker thread: chunk-local Unreal position, yaw, scale.
 struct FRuptureFlora{FVector P;float Yaw=0,Scale=1;uint8 Kind=0;uint16 Variant=0;};
+// A window or door on a building wall: centre, outward normal, horizontal direction (Unreal units).
+struct FRuptureFacade{FVector C,N,U;float W=100,H=120;bool bDoor=false;};
 struct FRuptureRegionData{
  FSection Ground,Road,Gravel,Walls,Roof,Marks,RaisedRoad,Ditch;
  TArray<FRuptureFlora> Flora;
+ TArray<FRuptureFacade> Facades;
+ TArray<FRuptureMapSegment> Map;
 };
 namespace {
 TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& File,const FCoordinates& Co){
@@ -140,6 +144,7 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
   if(Kind<=7&&Width>=.5){if(!(Flags&8))Width=Width*1.4+FMath::Min(Width*.14,1.1)+1.8;else if(Kind<=6)Width+=1.8;}
   // Ditches only along paved country roads (secondary to residential), never on bridges or tunnels.
   DitchSegs.Add({FVector2D(AX,AY),FVector2D(BX,BY),FMath::Max(Width,1.)*.5,Kind>=3&&Kind<=6&&!(Flags&3)&&!((Meta>>16)&255)&&Width>=.5});
+  if(Kind<=8){const FVector MA=Co.Point(FVector(AX,AY,0)),MB=Co.Point(FVector(BX,BY,0));Data->Map.Add({FVector2D(MA.X,MA.Y),FVector2D(MB.X,MB.Y),uint8(Kind)});}
   // Footways and paths are not drawn: they made grey bands across fields and roads.
   if(Kind>7||Width<.5)continue;
   const FVector A(AX,AY,0),B(BX,BY,0),Delta=B-A;const double Len=Delta.Size();if(Len<.01)continue;
@@ -188,6 +193,30 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
     const FVector A=Foot[K],B=Foot[K+1<Rings[Q+1]?K+1:Rings[Q]];const double Len=FVector::Dist2D(A,B);if(Len<.05)continue;
     const FVector N=Co.Normal(FVector(B.Y-A.Y,A.X-B.X,0).GetSafeNormal()*Outward);
     Data->Walls.Polygon({Co.Point(A),Co.Point(B),Co.Point(FVector(B.X,B.Y,Top)),Co.Point(FVector(A.X,A.Y,Top))},N,{FVector2D(0,0),FVector2D(Len*.5,0),FVector2D(Len*.5,(Top-B.Z)*.5),FVector2D(0,(Top-A.Z)*.5)});
+   }
+  }
+  // Facades: windows with frames and shutters on every floor, a front door on the longest wall.
+  // Kept as features (Unreal units) so detailed tiles can snap them onto the imported walls.
+  if(Hgt>=2.2){
+   const int32 R0=Rings[0],R1=Rings[1];
+   double Area0=0;for(int32 K=R0;K<R1;++K){const FVector& A=Foot[K];const FVector& B=Foot[K+1<R1?K+1:R0];Area0+=A.X*B.Y-B.X*A.Y;}
+   const double Out0=Area0>=0?1.:-1.;
+   int32 Longest=-1;double LongLen=0;
+   for(int32 K=R0;K<R1;++K){const double L=FVector::Dist2D(Foot[K],Foot[K+1<R1?K+1:R0]);if(L>LongLen){LongLen=L;Longest=K;}}
+   const int32 Floors=FMath::Clamp(FMath::FloorToInt((Hgt-.6)/2.9),1,12);
+   for(int32 K=R0;K<R1;++K){
+    const FVector A=Foot[K],B=Foot[K+1<R1?K+1:R0];const double Len=FVector::Dist2D(A,B);if(Len<2.2)continue;
+    const FVector U=FVector(B.X-A.X,B.Y-A.Y,0)/Len,Nl=FVector(B.Y-A.Y,A.X-B.X,0).GetSafeNormal()*Out0;
+    const int32 Count=FMath::Max(1,FMath::FloorToInt((Len-.8)/3.2));
+    const int32 DoorSlot=K==Longest?Count/2:-1;
+    for(int32 F=0;F<Floors;++F)for(int32 S=0;S<Count;++S){
+     const double T=Len*(S+.5)/Count;const double Base=FMath::Lerp(A.Z,B.Z,T/Len)+.35;
+     const bool bDoor=F==0&&S==DoorSlot;
+     const double W=bDoor?1.:1.05,Hh=bDoor?2.1:1.25,Mid=bDoor?Base+1.05:Base+F*2.9+.9+Hh*.5;
+     if(Mid+Hh*.5>Top-.3)continue;
+     const FVector C=A+U*T+FVector(0,0,Mid-A.Z);
+     FRuptureFacade Fe;Fe.C=Co.Point(C);Fe.N=Co.Normal(Nl);Fe.U=Co.Normal(U);Fe.W=W*100.;Fe.H=Hh*100.;Fe.bDoor=bDoor;Data->Facades.Add(Fe);
+    }
    }
   }
   if(NV==4&&NH==0&&Rise>=.3&&Rise<12){
@@ -463,7 +492,7 @@ void ARuptureRegion::Refresh(const FVector& Player){
   const double GapX=FMath::Max(0.,FMath::Max(K.X*RegionChunkSizeMetres-X,X-(K.X+1)*RegionChunkSizeMetres)),GapY=FMath::Max(0.,FMath::Max(K.Y*RegionChunkSizeMetres-Y,Y-(K.Y+1)*RegionChunkSizeMetres));
   if(FMath::Max(GapX,GapY)<=PreloadMetres)Desired.Add(K);
  }
- for(auto It=Loaded.CreateIterator();It;++It){if(!Desired.Contains(It.Key())){if(IsValid(It.Value().Get()))It.Value()->Destroy();It.RemoveCurrent();}}
+ for(auto It=Loaded.CreateIterator();It;++It){if(!Desired.Contains(It.Key())){if(IsValid(It.Value().Get()))It.Value()->Destroy();MapRoads.Remove(It.Key());It.RemoveCurrent();}}
  if(Pending.IsValid()){
   if(!Pending.IsReady())return;
   auto Data=Pending.Get();if(Data.IsValid()&&Desired.Contains(PendingKey))Publish(PendingKey,Data);
@@ -523,6 +552,8 @@ void ARuptureRegion::Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,E
   Add(Data->Walls,WallMaterial,true);Add(Data->Roof,RoofMaterial,true);
   if(MarkMaterial)Add(Data->Marks,MarkMaterial,false);
  }
+ SpawnFacades(A,Key,*Data);
+ {TArray<FRuptureMapSegment>& M=MapRoads.FindOrAdd(Key);M=Data->Map;const FVector O=A->GetActorLocation();for(FRuptureMapSegment& G:M){G.A+=FVector2D(O.X,O.Y);G.B+=FVector2D(O.X,O.Y);}}
  SpawnFlora(A,Key,*Data);
  Loaded.Add(Key,A);
 }
@@ -659,4 +690,56 @@ void ARuptureRegion::UnmirrorLevel(){
  bUnmirrored=true;UnmirrorMatrix=M;
  NorthDirection=-NorthDirection;
  UE_LOG(LogTemp,Warning,TEXT("Rupture: level imported mirrored, %d actors and the routes put back the right way round"),Count);
+}
+
+void ARuptureRegion::GetMapSegments(const FVector& Center,double Radius,TArray<FRuptureMapSegment>& Out)const{
+ const FVector2D C(Center.X,Center.Y);const double R2=FMath::Square(Radius);
+ for(const auto& E:MapRoads)for(const FRuptureMapSegment& G:E.Value){
+  const FVector2D AB=G.B-G.A;const double L2=AB.SizeSquared();
+  const double T=L2>0?FMath::Clamp(FVector2D::DotProduct(C-G.A,AB)/L2,0.,1.):0.;
+  if(FVector2D::DistSquared(C,G.A+AB*T)<=R2)Out.Add(G);
+ }
+}
+void ARuptureRegion::SpawnFacades(AActor* Chunk,FIntPoint Key,const FRuptureRegionData& Data){
+ if(Data.Facades.IsEmpty())return;
+ auto Mid=[&](FLinearColor Color)->UMaterialInterface*{
+  UMaterialInterface* Base=Cast<UMaterialInterface>(StaticLoadObject(UMaterialInterface::StaticClass(),nullptr,TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")));
+  if(!Base)return nullptr;UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Base,Chunk);M->SetVectorParameterValue(TEXT("Color"),Color);return M;
+ };
+ UMaterialInterface* Mats[4]={Mid(FLinearColor(.86f,.85f,.82f)),Mid(FLinearColor(.035f,.05f,.065f)),Mid(FLinearColor(.24f,.14f,.07f)),Mid(FLinearColor(.29f,.17f,.08f))};
+ const bool bDetailed=IsDetailed(Key);const FVector Origin=Chunk->GetActorLocation();
+ FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureFacade),false);
+ // 500 m blocks so far blocks are culled; sections: 0 frames, 1 glass, 2 shutters, 3 doors.
+ TMap<int32,TArray<FSection>> Blocks;
+ const double BlockSize=RegionChunkSizeMetres*100./8.;
+ for(const FRuptureFacade& F0:Data.Facades){
+  FRuptureFacade F=F0;
+  if(bDetailed){
+   // Snap onto the imported wall; skip when there is no wall there.
+   FHitResult Hit;const FVector W=Origin+F.C;
+   if(!GetWorld()->LineTraceSingleByChannel(Hit,W+F.N*250.,W-F.N*350.,ECC_WorldStatic,Q))continue;
+   const auto* SM=Cast<UStaticMeshComponent>(Hit.GetComponent());const UStaticMesh* HM=SM?SM->GetStaticMesh():nullptr;
+   if(!HM||HM->GetName().StartsWith(TEXT("terrain_"))||HM->GetName().StartsWith(TEXT("roads_"))||HM->GetName().StartsWith(TEXT("water_")))continue;
+   if(FVector::DotProduct(Hit.ImpactNormal,F.N)<.6)continue;
+   F.N=Hit.ImpactNormal;F.U=FVector::CrossProduct(FVector::UpVector,F.N).GetSafeNormal();if(F.U.IsNearlyZero())continue;
+   F.C=Hit.ImpactPoint-Origin;
+  }
+  const int32 BX=FMath::Clamp(FMath::FloorToInt(F.C.X/BlockSize),-16,16),BY=FMath::Clamp(FMath::FloorToInt(F.C.Y/BlockSize),-16,16);
+  TArray<FSection>& S=Blocks.FindOrAdd((BY+16)*64+BX+16);if(S.IsEmpty())S.SetNum(4);
+  auto Quad=[&](FSection& Out,const FVector& Centre,double W,double H,double Off){
+   const FVector C=Centre+F.N*Off,X=F.U*(W*.5),Z=FVector(0,0,H*.5);
+   Out.Polygon({C-X-Z,C+X-Z,C+X+Z,C-X+Z},F.N,{FVector2D(0,1),FVector2D(1,1),FVector2D(1,0),FVector2D(0,0)});
+  };
+  if(F.bDoor){
+   Quad(S[0],F.C,F.W+16.,F.H+8.,3.);Quad(S[3],F.C-FVector(0,0,2.),F.W,F.H,5.);
+  }else{
+   Quad(S[0],F.C,F.W+18.,F.H+18.,3.);Quad(S[1],F.C,F.W,F.H,5.);
+   Quad(S[2],F.C-F.U*(F.W*.75+12.),F.W*.5,F.H+10.,4.);Quad(S[2],F.C+F.U*(F.W*.75+12.),F.W*.5,F.H+10.,4.);
+  }
+ }
+ for(auto& E:Blocks){
+  UProceduralMeshComponent* M=NewObject<UProceduralMeshComponent>(Chunk);Chunk->AddInstanceComponent(M);M->SetupAttachment(Chunk->GetRootComponent());
+  M->SetMobility(EComponentMobility::Movable);M->SetCollisionEnabled(ECollisionEnabled::NoCollision);M->SetCastShadow(false);M->SetCullDistance(90000.f);M->RegisterComponent();
+  for(int32 I=0;I<4;++I){const FSection& S=E.Value[I];if(S.I.IsEmpty())continue;M->CreateMeshSection_LinearColor(I,S.V,S.I,S.N,S.UV,S.Color,S.T,false);if(Mats[I])M->SetMaterial(I,Mats[I]);}
+ }
 }

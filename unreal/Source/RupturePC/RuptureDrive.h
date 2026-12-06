@@ -6,6 +6,9 @@
 #include "GameFramework/HUD.h"
 #include "GameFramework/SaveGame.h"
 #include "RuptureDrive.generated.h"
+
+// Road segment for the minimap, world position (cm), road category.
+struct FRuptureMapSegment { FVector2D A=FVector2D::ZeroVector,B=FVector2D::ZeroVector; uint8 Kind=0; };
 class UBoxComponent;
 class UStaticMeshComponent;
 class USkeletalMeshComponent;
@@ -78,6 +81,7 @@ private:
   int32 Segment=0;
   float Along=0, Speed=0, Wait=0, WalkPhase=0;
   bool bPedestrian=false;
+  bool bCrashed=false; // hit by the player: free physics body, no longer follows its route
  };
  TArray<FAgent> Agents;
  float PopulationClock=0;
@@ -118,6 +122,8 @@ public:
  FString VehicleName() const;
  bool IsDrifting() const {return bHand;}
  bool IsDrowning() const {return bDrowning;}
+ bool IsParked() const {return bParked;}
+ FVector DestinationPosition() const;
  bool IsLoading() const {return !bDriveReady;}
  bool HasLoadingError() const {return bLoadingError;}
  bool IsStreamGuardActive() const {return bStreamGuard;}
@@ -268,6 +274,8 @@ private:
  int32 ApplySuspension(float Dt,bool bAllowDrive);
  double DriveForce(float Dt,double ForwardSpeed,bool bAllowDrive,bool bBraking);
  int32 ForwardGear=1;
+ // Stopped with no pedal: neutral and handbrake on all four wheels, released by either pedal.
+ bool bParked=false;float StillSeconds=0;
  float EngineRpm=850.f,ShiftTime=0.f;
  bool bReverseGear=false;
  struct FVisualWheel {
@@ -283,6 +291,9 @@ UCLASS()
 class RUPTUREPC_API ARuptureHUD : public AHUD {
  GENERATED_BODY()
 public: virtual void DrawHUD() override;
+private:
+ void DrawMinimap(class ARuptureDrivePawn* Car);
+ TArray<FRuptureMapSegment> MapCache;FVector MapCacheAt=FVector(1e12);float MapCacheTime=-100.f;
 };
 
 UCLASS()
