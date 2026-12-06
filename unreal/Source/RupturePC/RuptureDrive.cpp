@@ -1,4 +1,6 @@
 #include "RuptureDrive.h"
+#include "RHI.h"
+#include "Misc/ConfigCacheIni.h"
 #include "RuptureRegion.h"
 #include "RuptureChaosTrial.h"
 #include "RuptureCareer.h"
@@ -274,7 +276,7 @@ void ARuptureDrivePawn::MenuInput(int32 Row,int32 D){
   S->SetResolutionScaleValueEx(FMath::Min(New,100.f));
   if(IConsoleVariable* C=IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))C->Set(New,ECVF_SetByConsole);
   break;}
- case 4:S->SetTextureQuality(Step(S->GetTextureQuality(),5));break;
+ case 4:S->SetTextureQuality(Step(S->GetTextureQuality(),5));GConfig->SetBool(TEXT("Rupture"),TEXT("bTexturesChosen"),true,GGameUserSettingsIni);break;
  case 5:S->SetShadowQuality(Step(S->GetShadowQuality(),5));break;
  case 6:S->SetViewDistanceQuality(Step(S->GetViewDistanceQuality(),5));break;
  case 7:S->SetFoliageQuality(Step(S->GetFoliageQuality(),5));break;
@@ -299,6 +301,15 @@ void ARuptureDrivePawn::AutoDetectGraphics(){
   S->SetScreenResolution(S->GetDesktopResolution());S->SetFullscreenMode(EWindowMode::WindowedFullscreen);
   S->ApplySettings(false);S->SaveSettings();
   UE_LOG(LogTemp,Display,TEXT("Rupture: graphics detected, preset %d, %dx%d"),S->GetOverallScalabilityLevel(),S->GetScreenResolution().X,S->GetScreenResolution().Y);
+ }
+ // Small graphics cards (4 GB, like a GTX 1050): 4K textures exhaust video memory, so 2K unless the player chose.
+ {
+  FTextureMemoryStats Mem;RHIGetTextureMemoryStats(Mem);
+  bool bChosen=false;GConfig->GetBool(TEXT("Rupture"),TEXT("bTexturesChosen"),bChosen,GGameUserSettingsIni);
+  if(!bChosen&&Mem.DedicatedVideoMemory>0&&Mem.DedicatedVideoMemory<int64(6)*1024*1024*1024&&S->GetTextureQuality()>2){
+   S->SetTextureQuality(2);S->ApplySettings(false);S->SaveSettings();
+   UE_LOG(LogTemp,Display,TEXT("Rupture: %lld MB of video memory, textures set to 2K"),Mem.DedicatedVideoMemory/(1024*1024));
+  }
  }
  SetCVar(TEXT("r.Shadow.Virtual.Enable"),S->GetShadowQuality()>=3?1:0);
 }

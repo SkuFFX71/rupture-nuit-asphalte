@@ -45,11 +45,24 @@ def import_texture(path, folder, name, kind):
     return tex
 
 
+def usages(m):
+    # The imported map meshes are Nanite: without this flag they fall back to the grey default material.
+    for prop in ('used_with_nanite', 'used_with_instanced_static_meshes', 'used_with_static_lighting'):
+        try:
+            m.set_editor_property(prop, True)
+        except Exception as e:
+            log('usage %s: %s' % (prop, e))
+
+
 def master(defaults):
     path = DEST + '/M_PolyHaven'
     if eal.does_asset_exist(path):
-        return unreal.load_asset(path)
+        m = unreal.load_asset(path)
+        usages(m)
+        mel.recompile_material(m)
+        return m
     m = tools.create_asset('M_PolyHaven', DEST, unreal.Material, unreal.MaterialFactoryNew())
+    usages(m)
     tc = mel.create_material_expression(m, unreal.MaterialExpressionTextureCoordinate, -1000, 0)
     til = mel.create_material_expression(m, unreal.MaterialExpressionScalarParameter, -1000, 160)
     til.set_editor_property('parameter_name', 'Tiling')
