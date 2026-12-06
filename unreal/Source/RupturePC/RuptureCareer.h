@@ -37,6 +37,8 @@ public:
  UPROPERTY(SaveGame) int32 Reputation=0;
  UPROPERTY(SaveGame) int32 RivalsBeaten=0;
  UPROPERTY(SaveGame) TArray<FString> WonEvents;
+ // Races lost in a row per event: each one makes that race a little easier (difficulty regulator).
+ UPROPERTY(SaveGame) TMap<FString,int32> Losses;
  UPROPERTY(SaveGame) TArray<FString> OwnedCars;
  // Garage: "car:group" -> installed level, "car:group:max" -> best level bought.
  UPROPERTY(SaveGame) TMap<FString,int32> Upgrades;
@@ -208,6 +210,10 @@ private:
  int32 NextRivalIndex() const;
  bool RivalUnlocked(int32 RivalIndex) const;
  int32 DistinctWins() const;
+ // 1 = full difficulty; lower in the first races and after repeated defeats.
+ float EaseFor(const FString& EventId) const;
+ float CurrentEase=1.f;
+ float EvadeTarget() const {return 6.f+1.5f*Heat;}
  int32 NearestAvailableStart(float& OutMetres) const;
  const FRival* RivalByRank(int32 Rank) const;
  void ApplyAllowedCars();

@@ -146,8 +146,10 @@ void ARuptureCareer::TickPolice(float Dt){
 
  // ---- Pursuit bookkeeping.
  if(Heat>0){
-  PursuitTime+=Dt;Bounty+=Dt*35.f*Heat;
-  const int32 Wanted=FMath::Clamp(1+FMath::FloorToInt(PursuitTime/40.f),1,5);
+  // Heat only builds while the police is on you (closer than 150 m), one star per minute.
+  if(EvadeClock<=0.f)PursuitTime+=Dt;
+  Bounty+=Dt*35.f*Heat;
+  const int32 Wanted=FMath::Clamp(1+FMath::FloorToInt(PursuitTime/60.f),1,5);
   if(Wanted>Heat){Heat=Wanted;SetNotice(FString::Printf(TEXT("Niveau de recherche %d"),Heat),2.5f);}
   if(Trail.Num()==0||FVector::Dist(Trail.Last(),PP-FVector(0,0,13))>TrailStep){
    Trail.Add(PP-FVector(0,0,13));
@@ -156,7 +158,8 @@ void ARuptureCareer::TickPolice(float Dt){
   // Reinforcements arrive along the player's path, 250 m behind.
   int32 Active=0;for(const FCop& C:Cops)if(C.Actor.IsValid()&&C.Stunned<=0)++Active;
   const int32 Units=FMath::Min(2+Heat,6);
-  if(Active<Units&&Trail.Num()>40&&FMath::FRand()<Dt*.5f){
+  // No reinforcements once the player is getting away.
+  if(Active<Units&&EvadeClock<=0.f&&Trail.Num()>40&&FMath::FRand()<Dt*.35f){
    const int32 I=FMath::Max(0,Trail.Num()-32);
    if(ARuptureRivalCar* Car=SpawnCop(Trail[I],(Trail[FMath::Min(I+1,Trail.Num()-1)]-Trail[I]).Rotation().Yaw)){
     FCop C;C.Actor=Car;C.bPatrol=false;C.Trail=float(I);C.Z=Trail[I].Z;C.Speed=PlayerKmh/.036f;C.Lateral=(Cops.Num()%2?1.f:-1.f)*150.f;Cops.Add(C);
@@ -213,8 +216,9 @@ void ARuptureCareer::TickPolice(float Dt){
     C.Trail=float(Best);
    }
   }else{
-   // Far: follow the exact path the player drove, faster than him.
-   const float Want=C.Stunned>0?0.f:FMath::Min(MaxSpeed,PlayerKmh/.036f+1500.f);
+   // Far: follow the exact path the player drove. They close in on a slow driver,
+   // but a player flat out stays ahead and can get away.
+   const float Want=C.Stunned>0?0.f:FMath::Min(MaxSpeed,PlayerKmh/.036f*.92f+400.f);
    C.Speed=FMath::FInterpConstantTo(C.Speed,Want,Dt,700.f);
    float Move=C.Speed*Dt;
    while(Move>0&&C.Trail<Trail.Num()-1){
@@ -230,7 +234,7 @@ void ARuptureCareer::TickPolice(float Dt){
   }
   // Ramming a cruiser hard takes it out for a while and raises the bounty.
   if(Dist<420.f&&PlayerKmh>65.f&&C.Stunned<=0&&ImpactCooldown<=0){
-   C.Stunned=6.f;Bounty+=750.f;ImpactCooldown=1.f;PursuitTime+=8.f;
+   C.Stunned=8.f;Bounty+=750.f;ImpactCooldown=1.f;PursuitTime+=4.f;
    SetNotice(TEXT("Voiture de police neutralisée  +750"),2.f);
   }
   if(C.Stunned<=0)Nearest=FMath::Min(Nearest,Dist);
@@ -252,8 +256,9 @@ void ARuptureCareer::TickPolice(float Dt){
  // ---- Busted / escaped.
  if(PlayerKmh<12.f&&Nearest<900.f)BustClock+=Dt;else BustClock=FMath::Max(0.f,BustClock-Dt*1.5f);
  if(BustClock>=3.5f){EndPursuit(true);return;}
- if(Nearest>30000.f)EvadeClock+=Dt;else EvadeClock=0.f;
- if(EvadeClock>=8.f+2.f*Heat)EndPursuit(false);
+ // Escape: no working cruiser within 150 m for 6 s (+1.5 s per star); the bar drains slowly if one comes back.
+ if(Nearest>15000.f)EvadeClock+=Dt;else EvadeClock=FMath::Max(0.f,EvadeClock-Dt*2.f);
+ if(EvadeClock>=EvadeTarget())EndPursuit(false);
 }
 
 void ARuptureCareer::DrawPolice(AHUD* HUD,UCanvas* Canvas){
@@ -280,6 +285,6 @@ void ARuptureCareer::DrawPolice(AHUD* HUD,UCanvas* Canvas){
   HUD->DrawRect(FLinearColor(.2f,.05f,.05f,1),X+130,Y+80,PW-150,10);HUD->DrawRect(FLinearColor(1,.25f,.2f,1),X+130,Y+80,(PW-150)*FMath::Min(1.f,BustClock/3.5f),10);
  }else if(EvadeClock>0){
   HUD->DrawText(TEXT("FUITE"),FLinearColor(.35f,1,.5f,1),X+16,Y+74,Small,1.f);
-  HUD->DrawRect(FLinearColor(.05f,.2f,.08f,1),X+130,Y+80,PW-150,10);HUD->DrawRect(FLinearColor(.35f,1,.5f,1),X+130,Y+80,(PW-150)*FMath::Min(1.f,EvadeClock/(8.f+2.f*Heat)),10);
+  HUD->DrawRect(FLinearColor(.05f,.2f,.08f,1),X+130,Y+80,PW-150,10);HUD->DrawRect(FLinearColor(.35f,1,.5f,1),X+130,Y+80,(PW-150)*FMath::Min(1.f,EvadeClock/EvadeTarget()),10);
  }
 }
