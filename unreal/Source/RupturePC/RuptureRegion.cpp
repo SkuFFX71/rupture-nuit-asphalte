@@ -133,7 +133,7 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
  for(uint32 J=0;J<Roads&&R.Ok;++J){
   const double AX=R.Read(2)*.25,AY=R.Read(2)*.25,BX=R.Read(2)*.25,BY=R.Read(2)*.25;
   const uint32 Meta=R.Read(4),Kind=Meta&255,Flags=Meta>>24;
-  double Width=((Meta>>8)&255)*.1;if(Kind<=7&&Width>=.5&&!(Flags&8))Width=Width*1.25+FMath::Min(Width*.14,1.1)+.6;
+  double Width=((Meta>>8)&255)*.1;if(Kind<=7&&Width>=.5&&!(Flags&8))Width=Width*1.4+FMath::Min(Width*.14,1.1)+1.;
   // Footways and paths are not drawn: they made grey bands across fields and roads.
   if(Kind>7||Width<.5)continue;
   const FVector A(AX,AY,0),B(BX,BY,0),Delta=B-A;const double Len=Delta.Size();if(Len<.01)continue;
@@ -243,21 +243,21 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
   // Tufts of tall grass along the roads, denser near the verge: only drawn close to the camera.
   for(const FSeg& S:RoadSegs){
    const FVector2D AB=S.B-S.A;const double Len=AB.Size();if(Len<2||S.Half>8)continue;
-   const FVector2D Dir=AB/Len,Side(Dir.Y,-Dir.X);
+   const FVector2D Dir=AB/Len,Perp(Dir.Y,-Dir.X);
    for(double D=Rng.FRandRange(0,3);D<Len&&Grass<40000;D+=Rng.FRandRange(2.5,4.5))for(int32 Sgn=-1;Sgn<=1;Sgn+=2){
-    const double Out=S.Half+.8+FMath::Square(Rng.FRand())*28.;const FVector2D Q=S.A+Dir*D+Side*Sgn*Out;
+    const double Out=S.Half+.8+FMath::Square(Rng.FRand())*28.;const FVector2D Q=S.A+Dir*D+Perp*Sgn*Out;
     if(Free(Q.X,Q.Y,.6))Put(Q.X,Q.Y,2);
    }
   }
   for(const FSeg& S:RoadSegs){
    const FVector2D AB=S.B-S.A;const double Len=AB.Size();if(Len<2||S.Half>6)continue;
-   const FVector2D Dir=AB/Len,Side(Dir.Y,-Dir.X);
+   const FVector2D Dir=AB/Len,Perp(Dir.Y,-Dir.X);
    for(double D=Rng.FRandRange(0,8);D<Len&&Bushes<9000;D+=Rng.FRandRange(6,11)){
     for(int32 Sgn=-1;Sgn<=1;Sgn+=2){
      const FVector2D Base=S.A+Dir*D;const double Hedge=FMath::PerlinNoise2D(Base/220.+Off*3.);
      if(Hedge<.05||Rng.FRand()>.55)continue;
-     const FVector2D Q=Base+Side*Sgn*(S.Half+Rng.FRandRange(2.5,4.));if(Free(Q.X,Q.Y,2.))Put(Q.X,Q.Y,1);
-     if(Trees<9000&&Rng.FRand()<.07){const FVector2D T=Base+Side*Sgn*(S.Half+Rng.FRandRange(6,9));if(Free(T.X,T.Y,5.))Put(T.X,T.Y,0);}
+     const FVector2D Q=Base+Perp*Sgn*(S.Half+Rng.FRandRange(2.5,4.));if(Free(Q.X,Q.Y,2.))Put(Q.X,Q.Y,1);
+     if(Trees<9000&&Rng.FRand()<.07){const FVector2D T=Base+Perp*Sgn*(S.Half+Rng.FRandRange(6,9));if(Free(T.X,T.Y,5.))Put(T.X,T.Y,0);}
     }
    }
   }
