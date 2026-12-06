@@ -5,6 +5,8 @@ set "UE_ROOT=D:\Program Files\UE_5.8"
 set "LOG=%CD%\Saved\Logs\Build-Carriere.log"
 if not exist "%CD%\Saved\Logs" mkdir "%CD%\Saved\Logs"
 rem Attend jusqu a 90 s qu un editeur en cours de fermeture se termine.
+rem Ferme un editeur reste bloque sur son ecran de demarrage (ne repond plus).
+taskkill /F /FI "IMAGENAME eq UnrealEditor.exe" /FI "STATUS eq NOT RESPONDING" /FI "WINDOWTITLE eq SplashScreenGuard" >nul 2>&1
 set /a ATTENTE=0
 :attente_editeur
 tasklist /FI "IMAGENAME eq UnrealEditor.exe" 2>nul | find /I "UnrealEditor.exe" >nul || goto editeur_ferme
