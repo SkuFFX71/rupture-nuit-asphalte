@@ -127,6 +127,7 @@ public:
  void GetGraphicsRows(TArray<FString>& Labels,TArray<FString>& Values)const;
  int32 GetMenuRow()const{return MenuRow;}
  FString GetMenuStatus() const {return MenuStatus;}
+ FString GetFlashMessage() const {return FlashSeconds>0?FlashMessage:FString();}
  FString DestinationLabel() const;
  float DestinationDistanceKm() const;
  float DestinationBearing() const;
@@ -208,6 +209,9 @@ private:
  void SaveProgress();
  void RestoreProgress();
  void QuitGame();
+ void Photo4K();
+ void Photo8K();
+ void TakePhoto(int32 Width,int32 Height,const TCHAR* Label);
  void VehicleOrSave();
  void ResetOrQuit();
  bool bSmokeTest=false,bSmokeFinished=false;
@@ -233,7 +237,10 @@ private:
  FTransform LastSafeTransform;
  float SafeClock=0,MissingGroundSeconds=0;
  // Driven into a pond: the car sinks, then comes back at the last safe spot.
- bool bDrowning=false,bOverWater=false;float DrownTime=0;FVector VisualRest=FVector::ZeroVector;
+ bool bDrowning=false,bOverWater=false;float DrownTime=0;FVector VisualRest=FVector::ZeroVector,AnimatedRest=FVector::ZeroVector;FRotator AnimatedRestRot=FRotator::ZeroRotator;
+ // Last position driven on a road: where the car comes back after falling into water.
+ FTransform LastRoadTransform;bool bHasRoadTransform=false;
+ FString FlashMessage;float FlashSeconds=0;
  bool bHasSafeTransform=false;
  float LoadingSeconds=0,GroundStableSeconds=0;
  FVector SpawnAnchor=FVector::ZeroVector;

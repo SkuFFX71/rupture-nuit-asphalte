@@ -32,6 +32,7 @@ public:
  bool IsAreaReady(const FVector& Position) const;
  bool IsPositionStreamed(const FVector& Position) const;
  bool TraceDriveSurface(FHitResult& Ground,const FVector& Start,const FVector& End,const AActor* Ignore) const;
+ static bool IsRoadSurface(const UPrimitiveComponent* Component);
  void RetryFailedSectors();
  const TArray<FRuptureDestination>& GetDestinations()const{return Destinations;}
  bool IsTravelPositionAvailable(const FVector& Position)const;
