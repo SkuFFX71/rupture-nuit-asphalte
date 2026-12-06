@@ -5,6 +5,9 @@ set "UE_ROOT=D:\Program Files\UE_5.8"
 set "LOG=%CD%\Saved\Logs\Build-Carriere.log"
 if not exist "%CD%\Saved\Logs" mkdir "%CD%\Saved\Logs"
 rem Attend jusqu a 90 s qu un editeur en cours de fermeture se termine.
+rem Ferme le jeu s il tourne encore (fenetre "RupturePC ..."), jamais l editeur.
+taskkill /F /FI "IMAGENAME eq UnrealEditor.exe" /FI "WINDOWTITLE eq RupturePC*" >nul 2>&1
+timeout /t 3 /nobreak >nul
 rem Ferme un editeur reste bloque sur son ecran de demarrage (ne repond plus).
 taskkill /F /FI "IMAGENAME eq UnrealEditor.exe" /FI "STATUS eq NOT RESPONDING" /FI "WINDOWTITLE eq SplashScreenGuard" >nul 2>&1
 set /a ATTENTE=0
