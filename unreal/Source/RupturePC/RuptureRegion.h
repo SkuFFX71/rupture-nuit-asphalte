@@ -49,6 +49,7 @@ private:
  UPROPERTY() TObjectPtr<UMaterialInterface> MarkMaterial;
  UPROPERTY() TArray<TObjectPtr<UStaticMesh>> TreeMeshes;
  UPROPERTY() TArray<TObjectPtr<UStaticMesh>> BushMeshes;
+ UPROPERTY() TArray<TObjectPtr<UStaticMesh>> GrassMeshes;
  void ApplyVisualPack();
  void UnmirrorLevel();
  bool bUnmirrored=false;FMatrix UnmirrorMatrix=FMatrix::Identity;

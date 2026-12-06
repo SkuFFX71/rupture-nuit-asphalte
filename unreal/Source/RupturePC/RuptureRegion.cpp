@@ -18,6 +18,8 @@
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "EngineUtils.h"
 #include "Math/RandomStream.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Algo/Reverse.h"
 #include "RuptureDrive.h"
 #include "GameFramework/PlayerStart.h"
@@ -131,7 +133,7 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
  for(uint32 J=0;J<Roads&&R.Ok;++J){
   const double AX=R.Read(2)*.25,AY=R.Read(2)*.25,BX=R.Read(2)*.25,BY=R.Read(2)*.25;
   const uint32 Meta=R.Read(4),Kind=Meta&255,Flags=Meta>>24;
-  double Width=((Meta>>8)&255)*.1;if(Kind<=7&&Width>=.5&&!(Flags&8))Width=Width*1.25+FMath::Min(Width*.14,1.1)+.6;
+  double Width=((Meta>>8)&255)*.1;if(Kind<=7&&Width>=.5&&!(Flags&8))Width=Width*1.4+FMath::Min(Width*.14,1.1)+1.;
   // Footways and paths are not drawn: they made grey bands across fields and roads.
   if(Kind>7||Width<.5)continue;
   const FVector A(AX,AY,0),B(BX,BY,0),Delta=B-A;const double Len=Delta.Size();if(Len<.01)continue;
@@ -226,11 +228,11 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
   };
   const FVector2D Off(Rng.FRandRange(0,1000),Rng.FRandRange(0,1000));
   auto Wood=[&](double X,double Y){return FMath::PerlinNoise2D(FVector2D(X,Y)/650.+Off)+.35*FMath::PerlinNoise2D(FVector2D(X,Y)/160.+Off*2.);};
-  int32 Trees=0,Bushes=0;
+  int32 Trees=0,Bushes=0,Grass=0;
   auto Put=[&](double X,double Y,uint8 Kind){
    FRuptureFlora F;F.P=Co.Point(FVector(X,Y,Height(H,X,Y)-.15));F.Yaw=Rng.FRandRange(0,360);
-   F.Scale=Kind?Rng.FRandRange(.7f,1.3f):Rng.FRandRange(.8f,1.25f);F.Kind=Kind;F.Variant=uint16(Rng.RandHelper(1024));
-   Data->Flora.Add(F);(Kind?Bushes:Trees)++;
+   F.Scale=Kind==2?Rng.FRandRange(.8f,1.4f):Kind?Rng.FRandRange(.7f,1.3f):Rng.FRandRange(.8f,1.25f);F.Kind=Kind;F.Variant=uint16(Rng.RandHelper(1024));
+   Data->Flora.Add(F);(Kind==2?Grass:Kind?Bushes:Trees)++;
   };
   for(int32 K=0;K<26000&&Trees<9000;++K){
    const double X=Rng.FRandRange(2,3998),Y=Rng.FRandRange(2,3998);const double N=Wood(X,Y);
@@ -238,15 +240,24 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
    if(!Free(X,Y,5.))continue;
    Put(X,Y,0);if(InWood&&Bushes<9000&&Rng.FRand()<.35){const double BX=X+Rng.FRandRange(-4,4),BY=Y+Rng.FRandRange(-4,4);if(Free(BX,BY,3.))Put(BX,BY,1);}
   }
+  // Tufts of tall grass along the roads, denser near the verge: only drawn close to the camera.
+  for(const FSeg& S:RoadSegs){
+   const FVector2D AB=S.B-S.A;const double Len=AB.Size();if(Len<2||S.Half>8)continue;
+   const FVector2D Dir=AB/Len,Perp(Dir.Y,-Dir.X);
+   for(double D=Rng.FRandRange(0,3);D<Len&&Grass<40000;D+=Rng.FRandRange(2.5,4.5))for(int32 Sgn=-1;Sgn<=1;Sgn+=2){
+    const double Out=S.Half+.8+FMath::Square(Rng.FRand())*28.;const FVector2D Q=S.A+Dir*D+Perp*Sgn*Out;
+    if(Free(Q.X,Q.Y,.6))Put(Q.X,Q.Y,2);
+   }
+  }
   for(const FSeg& S:RoadSegs){
    const FVector2D AB=S.B-S.A;const double Len=AB.Size();if(Len<2||S.Half>6)continue;
-   const FVector2D Dir=AB/Len,Side(Dir.Y,-Dir.X);
+   const FVector2D Dir=AB/Len,Perp(Dir.Y,-Dir.X);
    for(double D=Rng.FRandRange(0,8);D<Len&&Bushes<9000;D+=Rng.FRandRange(6,11)){
     for(int32 Sgn=-1;Sgn<=1;Sgn+=2){
      const FVector2D Base=S.A+Dir*D;const double Hedge=FMath::PerlinNoise2D(Base/220.+Off*3.);
      if(Hedge<.05||Rng.FRand()>.55)continue;
-     const FVector2D Q=Base+Side*Sgn*(S.Half+Rng.FRandRange(2.5,4.));if(Free(Q.X,Q.Y,2.))Put(Q.X,Q.Y,1);
-     if(Trees<9000&&Rng.FRand()<.07){const FVector2D T=Base+Side*Sgn*(S.Half+Rng.FRandRange(6,9));if(Free(T.X,T.Y,5.))Put(T.X,T.Y,0);}
+     const FVector2D Q=Base+Perp*Sgn*(S.Half+Rng.FRandRange(2.5,4.));if(Free(Q.X,Q.Y,2.))Put(Q.X,Q.Y,1);
+     if(Trees<9000&&Rng.FRand()<.07){const FVector2D T=Base+Perp*Sgn*(S.Half+Rng.FRandRange(6,9));if(Free(T.X,T.Y,5.))Put(T.X,T.Y,0);}
     }
    }
   }
@@ -468,6 +479,12 @@ void ARuptureRegion::ApplyVisualPack(){
  if(UMaterialInterface* Basic=Mat(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"))){
   UMaterialInstanceDynamic* Paint=UMaterialInstanceDynamic::Create(Basic,this);Paint->SetVectorParameterValue(TEXT("Color"),FLinearColor(.82f,.82f,.78f));MarkMaterial=Paint;
  }
+ // Detailed area: the imported roads (BD TOPO) and the widened regional roads (OSM) did not line up
+ // and showed double roads. Keep only the widened roads with markings; the old ones keep their collision.
+ for(TActorIterator<AActor> It(GetWorld());It;++It){
+  TArray<UStaticMeshComponent*> Comps;It->GetComponents(Comps);
+  for(UStaticMeshComponent* C:Comps)if(C->GetStaticMesh()&&C->GetStaticMesh()->GetName().StartsWith(TEXT("roads_")))C->SetHiddenInGame(true);
+ }
  int32 Swapped=0;
  if(!Replace.IsEmpty())for(TActorIterator<AActor> It(GetWorld());It;++It){
   TArray<UStaticMeshComponent*> Comps;It->GetComponents(Comps);
@@ -480,15 +497,24 @@ void ARuptureRegion::ApplyVisualPack(){
  for(const TCHAR* N:{TEXT("Bush1_01"),TEXT("Bush1_02"),TEXT("Bush2_01"),TEXT("Bush2_02"),TEXT("Bush3_01"),TEXT("Bush4_01"),TEXT("Bush4_02"),TEXT("Bush5_01")}){
   if(UStaticMesh* M=Mesh(FString::Printf(TEXT("/Game/CityPark/Meshes/Flora/Bushs/SM_%s.SM_%s"),N,N)))BushMeshes.Add(M);
  }
+ for(const TCHAR* N:{TEXT("grass01_1"),TEXT("grass01_3"),TEXT("grass02"),TEXT("grass03"),TEXT("grass06_1"),TEXT("grass09_1"),TEXT("Grass12_1"),TEXT("Grass13_1")}){
+  if(UStaticMesh* M=Mesh(FString::Printf(TEXT("/Game/CityPark/Meshes/Flora/Grass/SM_%s.SM_%s"),N,N)))GrassMeshes.Add(M);
+ }
+ // Light distance haze, unless the level already has its own fog.
+ bool bFog=false;for(TActorIterator<AExponentialHeightFog> It(GetWorld());It;++It)bFog=true;
+ if(!bFog)if(AExponentialHeightFog* Fog=GetWorld()->SpawnActor<AExponentialHeightFog>()){
+  UExponentialHeightFogComponent* C=Fog->GetComponent();C->SetFogDensity(.006f);C->SetFogHeightFalloff(.12f);C->SetStartDistance(25000.f);
+  C->SetFogInscatteringColor(FLinearColor(.45f,.55f,.7f));C->SetDirectionalInscatteringColor(FLinearColor(.8f,.7f,.55f));
+ }
  UE_LOG(LogTemp,Display,TEXT("Rupture: visual pack %s, %d materials swapped, %d trees, %d bushes"),Replace.IsEmpty()?TEXT("unchanged"):TEXT("loaded"),Swapped,TreeMeshes.Num(),BushMeshes.Num());
 }
 void ARuptureRegion::SpawnFlora(AActor* Chunk,FIntPoint Key,const FRuptureRegionData& Data){
- if(Data.Flora.IsEmpty()||(TreeMeshes.IsEmpty()&&BushMeshes.IsEmpty()))return;
+ if(Data.Flora.IsEmpty()||(TreeMeshes.IsEmpty()&&BushMeshes.IsEmpty()&&GrassMeshes.IsEmpty()))return;
  const bool bDetailed=IsDetailed(Key);const FVector Origin=Chunk->GetActorLocation();
  TMap<UStaticMesh*,TArray<FTransform>> Groups;
  FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureFlora),false);
  for(const FRuptureFlora& F:Data.Flora){
-  const auto& Set=F.Kind?BushMeshes:TreeMeshes;if(Set.IsEmpty())continue;
+  const auto& Set=F.Kind==2?GrassMeshes:F.Kind?BushMeshes:TreeMeshes;if(Set.IsEmpty())continue;
   FVector P=F.P;
   if(bDetailed){
    // Imported pilot meshes differ slightly from regional heights: rest on what is really there.
@@ -501,10 +527,10 @@ void ARuptureRegion::SpawnFlora(AActor* Chunk,FIntPoint Key,const FRuptureRegion
   Groups.FindOrAdd(Set[F.Variant%Set.Num()]).Add(FTransform(FRotator(0,F.Yaw,0),P,FVector(F.Scale)));
  }
  for(auto& G:Groups){
-  const bool bTree=TreeMeshes.Contains(G.Key);
+  const bool bTree=TreeMeshes.Contains(G.Key),bGrass=GrassMeshes.Contains(G.Key);
   auto* H=NewObject<UHierarchicalInstancedStaticMeshComponent>(Chunk);
   H->SetStaticMesh(G.Key);H->SetupAttachment(Chunk->GetRootComponent());H->SetMobility(EComponentMobility::Movable);
-  H->SetCullDistances(bTree?18000:9000,bTree?30000:14000);H->SetCastShadow(bTree);
+  H->SetCullDistances(bTree?18000:bGrass?2500:9000,bTree?30000:bGrass?4500:14000);H->SetCastShadow(bTree);
   H->SetCollisionEnabled(bTree?ECollisionEnabled::QueryAndPhysics:ECollisionEnabled::NoCollision);
   if(bTree)H->SetCollisionProfileName(TEXT("BlockAll"));
   Chunk->AddInstanceComponent(H);H->RegisterComponent();
