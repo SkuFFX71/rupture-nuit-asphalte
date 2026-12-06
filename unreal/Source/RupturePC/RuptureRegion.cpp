@@ -14,10 +14,15 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "EngineUtils.h"
 #include "Math/RandomStream.h"
 #include "Algo/Reverse.h"
+#include "RuptureDrive.h"
+#include "GameFramework/PlayerStart.h"
+#include "GameFramework/Info.h"
+#include "GameFramework/Controller.h"
 
 namespace {
 constexpr int32 Grid=64,Side=65;
@@ -82,21 +87,21 @@ template<typename Fn>void Clip(TArray<FVector>& Poly,Fn Distance){
  }
  Poly=MoveTemp(Out);
 }
-void EmitRoad(FSection& S,TArray<FVector> P,const FCoordinates& Co,const FVector& Along,const FVector& Across,const FVector& A,double Len,double Half,double Overlap){
+void EmitRoad(FSection& S,TArray<FVector> P,const FCoordinates& Co,const FVector& Along,const FVector& Across,const FVector& A,double Len,double Half,double Overlap,double Lift=.10){
  Clip(P,[&](const FVector& V){return FVector::DotProduct(V-A,Along)+Overlap;});
  Clip(P,[&](const FVector& V){return Len+Overlap-FVector::DotProduct(V-A,Along);});
  Clip(P,[&](const FVector& V){return FVector::DotProduct(V-A,Across)+Half;});
  Clip(P,[&](const FVector& V){return Half-FVector::DotProduct(V-A,Across);});
  if(P.Num()<3)return;
  FVector Normal=FVector::CrossProduct(P[1]-P[0],P.Last()-P[0]).GetSafeNormal();if(Normal.Z<0)Normal=-Normal;if(Normal.Z<.1)Normal=FVector::UpVector;
- TArray<FVector2D> UV;for(FVector& V:P){UV.Add(FVector2D(V.X*.5,-V.Y*.5));V.Z+=.10;V=Co.Point(V);}
+ TArray<FVector2D> UV;for(FVector& V:P){UV.Add(FVector2D(V.X*.5,-V.Y*.5));V.Z+=Lift;V=Co.Point(V);}
  S.Polygon(P,Co.Normal(Normal),UV);
 }
 }
 // Vegetation placed on the worker thread: chunk-local Unreal position, yaw, scale.
 struct FRuptureFlora{FVector P;float Yaw=0,Scale=1;uint8 Kind=0;uint16 Variant=0;};
 struct FRuptureRegionData{
- FSection Ground,Road,Gravel,Walls,Roof;
+ FSection Ground,Road,Gravel,Walls,Roof,Marks;
  TArray<FRuptureFlora> Flora;
 };
 namespace {
@@ -127,7 +132,8 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
   const double AX=R.Read(2)*.25,AY=R.Read(2)*.25,BX=R.Read(2)*.25,BY=R.Read(2)*.25;
   const uint32 Meta=R.Read(4),Kind=Meta&255,Flags=Meta>>24;
   double Width=((Meta>>8)&255)*.1;if(Kind<=7&&Width>=.5&&!(Flags&8))Width=Width*1.25+FMath::Min(Width*.14,1.1)+.6;
-  if(Kind>9||Width<.5)continue;
+  // Footways and paths are not drawn: they made grey bands across fields and roads.
+  if(Kind>7||Width<.5)continue;
   const FVector A(AX,AY,0),B(BX,BY,0),Delta=B-A;const double Len=Delta.Size();if(Len<.01)continue;
   const FVector Along=Delta/Len,Across(Along.Y,-Along.X,0);const double Half=Width*.5,Overlap=FMath::Min(.28*Width,FMath::Max(.1,Len*.13));
   const int32 MinX=FMath::Clamp(FMath::FloorToInt((FMath::Min(AX,BX)-Half-Overlap)/Cell),0,63),MaxX=FMath::Clamp(FMath::FloorToInt((FMath::Max(AX,BX)+Half+Overlap)/Cell),0,63);
@@ -138,6 +144,20 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
    const FVector SW=P(X,Y),SE=P(X+1,Y),NW=P(X,Y+1),NE=P(X+1,Y+1);
    EmitRoad(S,{SW,SE,NW},Co,Along,Across,A,Len,Half,Overlap);
    EmitRoad(S,{SE,NE,NW},Co,Along,Across,A,Len,Half,Overlap);
+  }
+  // Road markings on paved roads wide enough for two lanes: edge lines and a dashed centre line.
+  if(&S==&Data->Road&&Width>=6.5){
+   auto Strip=[&](const FVector& From,double L,double Offset,double HalfW){
+    const FVector O=From+Across*Offset;
+    const int32 X0=FMath::Clamp(FMath::FloorToInt((FMath::Min(O.X,O.X+Along.X*L)-1)/Cell),0,63),X1=FMath::Clamp(FMath::FloorToInt((FMath::Max(O.X,O.X+Along.X*L)+1)/Cell),0,63);
+    const int32 Y0=FMath::Clamp(FMath::FloorToInt((FMath::Min(O.Y,O.Y+Along.Y*L)-1)/Cell),0,63),Y1=FMath::Clamp(FMath::FloorToInt((FMath::Max(O.Y,O.Y+Along.Y*L)+1)/Cell),0,63);
+    for(int32 Y=Y0;Y<=Y1;++Y)for(int32 X=X0;X<=X1;++X){
+     const FVector SW=P(X,Y),SE=P(X+1,Y),NW=P(X,Y+1),NE=P(X+1,Y+1);
+     EmitRoad(Data->Marks,{SW,SE,NW},Co,Along,Across,O,L,HalfW,0.,.13);EmitRoad(Data->Marks,{SE,NE,NW},Co,Along,Across,O,L,HalfW,0.,.13);
+    }
+   };
+   Strip(A,Len,Half-.45,.075);Strip(A,Len,-(Half-.45),.075);
+   for(double D=1.;D+3.<=Len;D+=13.)Strip(A+Along*D,3.,0.,.07);
   }
  }
  for(uint32 J=0;J<Buildings&&R.Ok;++J){
@@ -241,8 +261,7 @@ void ARuptureRegion::BeginPlay(){
  // Seen from above in Unreal (left-handed), east must be 90 degrees clockwise from north.
  // Levels imported before the fix stored mirrored axes: correct them so streamed sectors are not mirrored.
  if(FVector::CrossProduct(NorthDirection,EastDirection).Z<=0){
-  UE_LOG(LogTemp,Warning,TEXT("Rupture: mirrored east/north axes in this level, corrected. Re-run the import to rebuild the pilot area."));
-  NorthDirection=-NorthDirection;
+  UnmirrorLevel();
  }
  FString Json;if(!FFileHelper::LoadFileToString(Json,*(DataDirectory/TEXT("index.json")))){UE_LOG(LogTemp,Error,TEXT("Rupture: regional data not found: %s"),*DataDirectory);bIndexFailed=true;return;}
  TSharedPtr<FJsonObject> Root;auto Reader=TJsonReaderFactory<>::Create(Json);
@@ -397,19 +416,21 @@ void ARuptureRegion::Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,E
  // Detailed tiles already have imported meshes: add the widened roads, draped on the imported ground, and vegetation.
  if(IsDetailed(Key)){
   FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureDrape),false);const FVector Origin=A->GetActorLocation();
-  auto Drape=[&](FSection& S){
+  auto Drape=[&](FSection& S,double Lift){
    for(FVector& V:S.V){
     FHitResult Hit;const FVector W=Origin+V;
     if(!GetWorld()->LineTraceSingleByChannel(Hit,W+FVector(0,0,3000),W-FVector(0,0,3000),ECC_WorldStatic,Q))continue;
     const auto* SM=Cast<UStaticMeshComponent>(Hit.GetComponent());const UStaticMesh* HM=SM?SM->GetStaticMesh():nullptr;
-    if(HM&&(HM->GetName().StartsWith(TEXT("terrain_"))||HM->GetName().StartsWith(TEXT("roads_"))))V.Z=Hit.ImpactPoint.Z-Origin.Z+7.;
+    if(HM&&(HM->GetName().StartsWith(TEXT("terrain_"))||HM->GetName().StartsWith(TEXT("roads_"))))V.Z=Hit.ImpactPoint.Z-Origin.Z+Lift;
    }
   };
-  FSection Road=Data->Road,Gravel=Data->Gravel;Drape(Road);Drape(Gravel);
-  Add(Road,RoadMaterial,false);Add(Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
+  // Only paved roads and their markings: the imported meshes already show tracks and paths.
+  FSection Road=Data->Road,Marks=Data->Marks;Drape(Road,7.);Drape(Marks,10.);
+  Add(Road,RoadMaterial,false);if(MarkMaterial)Add(Marks,MarkMaterial,false);
  }else{
   Add(Data->Ground,GroundMaterial,true,true);Add(Data->Road,RoadMaterial,false);Add(Data->Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
   Add(Data->Walls,WallMaterial,true);Add(Data->Roof,RoofMaterial,true);
+  if(MarkMaterial)Add(Data->Marks,MarkMaterial,false);
  }
  SpawnFlora(A,Key,*Data);
  Loaded.Add(Key,A);
@@ -434,7 +455,7 @@ void ARuptureRegion::ApplyVisualPack(){
  // Choices can be changed without recompiling in Content/RuptureRegion/visuals.json
  // ({"road":"/Game/...","ground":"","wall":"none",...}); "none" keeps the level's material.
  TMap<FString,FString> Pick={{TEXT("road"),TEXT("/Game/CityPark/Materials/Road/MI_Asphalt03.MI_Asphalt03")},
-  {TEXT("gravel"),TEXT("/Game/CityPark/Materials/Road/MI_ParkPath.MI_ParkPath")},
+  {TEXT("gravel"),TEXT("/Game/CityPark/Materials/Ground/MI_Ground01.MI_Ground01")},
   {TEXT("ground"),TEXT("/Game/CityPark/Materials/Ground/MI_Ground02.MI_Ground02")},
   {TEXT("wall"),TEXT("none")},{TEXT("roof"),TEXT("none")}};
  {FString Json;TSharedPtr<FJsonObject> Root;
@@ -443,6 +464,10 @@ void ARuptureRegion::ApplyVisualPack(){
  auto UseKey=[&](TObjectPtr<UMaterialInterface>& Slot,const TCHAR* Key){const FString& V=Pick.FindChecked(Key);if(!V.IsEmpty()&&V!=TEXT("none"))Use(Slot,*V);};
  UseKey(RoadMaterial,TEXT("road"));UseKey(GravelMaterial,TEXT("gravel"));UseKey(GroundMaterial,TEXT("ground"));
  UseKey(WallMaterial,TEXT("wall"));UseKey(RoofMaterial,TEXT("roof"));
+ // Road paint: engine basic material tinted off-white (always cooked with /Engine/BasicShapes).
+ if(UMaterialInterface* Basic=Mat(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"))){
+  UMaterialInstanceDynamic* Paint=UMaterialInstanceDynamic::Create(Basic,this);Paint->SetVectorParameterValue(TEXT("Color"),FLinearColor(.82f,.82f,.78f));MarkMaterial=Paint;
+ }
  int32 Swapped=0;
  if(!Replace.IsEmpty())for(TActorIterator<AActor> It(GetWorld());It;++It){
   TArray<UStaticMeshComponent*> Comps;It->GetComponents(Comps);
@@ -497,4 +522,30 @@ void ARuptureRegion::AdjustTrafficPath(FRupturePath& Path)const{
   Out[J]+=FVector::CrossProduct(FVector::UpVector,D)*70.;
  }
  Path.Points=MoveTemp(Out);
+}
+void ARuptureRegion::UnmirrorLevel(){
+ // Levels imported before the axis fix put north on the wrong side: the pilot meshes, props and
+ // imported routes are a mirror image of reality. Reflect them across the plane holding east and
+ // up, then use the true north for streaming, so the whole map is the right way round.
+ const FVector N=NorthDirection.GetSafeNormal();
+ auto Reflect=[&](const FVector& P){return P-2.*FVector::DotProduct(P,N)*N;};
+ const FVector X=Reflect(FVector::ForwardVector),Y=Reflect(FVector::RightVector),Z=Reflect(FVector::UpVector);
+ const FMatrix M(FPlane(X.X,X.Y,X.Z,0),FPlane(Y.X,Y.Y,Y.Z,0),FPlane(Z.X,Z.Y,Z.Z,0),FPlane(0,0,0,1));
+ int32 Count=0;
+ for(TActorIterator<AActor> It(GetWorld());It;++It){
+  AActor* A=*It;
+  if(A==this||A->IsA<APawn>()||A->IsA<AController>()||A->IsA<AInfo>()||A->IsA<ARuptureTraffic>())continue;
+  if(!A->FindComponentByClass<UStaticMeshComponent>()&&!A->IsA<APlayerStart>())continue;
+  if(!A->GetRootComponent())continue;
+  TArray<USceneComponent*> Scene;A->GetComponents(Scene);for(USceneComponent* C:Scene)C->SetMobility(EComponentMobility::Movable);
+  A->SetActorTransform(FTransform(A->GetActorTransform().ToMatrixWithScale()*M),false,nullptr,ETeleportType::TeleportPhysics);
+  ++Count;
+ }
+ for(TActorIterator<ARuptureDrivePawn> It(GetWorld());It;++It)It->ReflectPlacement(M);
+ for(TActorIterator<ARuptureTraffic> It(GetWorld());It;++It){
+  for(FRupturePath& P:It->CarPaths)for(FVector& V:P.Points)V=Reflect(V);
+  for(FRupturePath& P:It->FootPaths)for(FVector& V:P.Points)V=Reflect(V);
+ }
+ NorthDirection=-NorthDirection;
+ UE_LOG(LogTemp,Warning,TEXT("Rupture: level imported mirrored, %d actors and the routes put back the right way round"),Count);
 }

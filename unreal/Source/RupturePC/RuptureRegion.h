@@ -46,9 +46,11 @@ public:
  virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
  UPROPERTY() TMap<FIntPoint,TObjectPtr<AActor>> Loaded;
+ UPROPERTY() TObjectPtr<UMaterialInterface> MarkMaterial;
  UPROPERTY() TArray<TObjectPtr<UStaticMesh>> TreeMeshes;
  UPROPERTY() TArray<TObjectPtr<UStaticMesh>> BushMeshes;
  void ApplyVisualPack();
+ void UnmirrorLevel();
  void SpawnFlora(AActor* Chunk,FIntPoint Key,const FRuptureRegionData& Data);
  TSet<FIntPoint> Available,Failed,Desired;
  TFuture<TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>> Pending;
