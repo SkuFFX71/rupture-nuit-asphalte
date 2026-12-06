@@ -117,6 +117,7 @@ public:
  float GetEngineRpm() const { return EngineRpm; }
  FString VehicleName() const;
  bool IsDrifting() const {return bHand;}
+ bool IsDrowning() const {return bDrowning;}
  bool IsLoading() const {return !bDriveReady;}
  bool HasLoadingError() const {return bLoadingError;}
  bool IsStreamGuardActive() const {return bStreamGuard;}
@@ -225,6 +226,8 @@ private:
  void FinishSmoke(bool bPassed,const FString& Reason);
  FTransform LastSafeTransform;
  float SafeClock=0,MissingGroundSeconds=0;
+ // Driven into a pond: the car sinks, then comes back at the last safe spot.
+ bool bDrowning=false,bOverWater=false;float DrownTime=0;FVector VisualRest=FVector::ZeroVector;
  bool bHasSafeTransform=false;
  float LoadingSeconds=0,GroundStableSeconds=0;
  FVector SpawnAnchor=FVector::ZeroVector;
