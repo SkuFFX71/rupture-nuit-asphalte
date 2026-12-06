@@ -8,6 +8,8 @@ set "LOG=%CD%\Saved\Logs\PolyHaven.log"
 if not exist "%CD%\Saved\Logs" mkdir "%CD%\Saved\Logs"
 if not exist "%SRC%" mkdir "%SRC%"
 taskkill /F /FI "IMAGENAME eq UnrealEditor.exe" /FI "WINDOWTITLE eq RupturePC*" >nul 2>&1
+rem Jeu encore en chargement (pas encore de fenetre) : reconnu a son option -game, jamais l'editeur.
+powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'UnrealEditor.exe' -and $_.CommandLine -match ' -game' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" >nul 2>&1
 timeout /t 3 /nobreak >nul
 tasklist /FI "IMAGENAME eq UnrealEditor.exe" 2>nul | find /I "UnrealEditor.exe" >nul && (echo L editeur Unreal est ouvert : ferme-le puis relance. & echo EDITEUR_OUVERT> "%LOG%" & pause & exit /b 1)
 echo Telechargement des textures Poly Haven (CC0)...
