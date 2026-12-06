@@ -16,6 +16,7 @@
 #include "EngineUtils.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "HAL/FileManager.h"
 #include "Dom/JsonObject.h"
 #include "Engine/PointLight.h"
 #include "RuptureAudio.h"
@@ -208,6 +209,13 @@ void ARuptureCareer::LoadSave(){
  if(!Save||Save->Version!=1)Save=Cast<URuptureCareerSave>(UGameplayStatics::CreateSaveGameObject(URuptureCareerSave::StaticClass()));
  if(Save->OwnedCars.IsEmpty())Save->OwnedCars.Add(StarterCar.IsEmpty()?TEXT("bmw-116i-e87"):StarterCar);
  if(Save->Money==0&&Save->WonEvents.IsEmpty())Save->Money=1500;
+ // Test credit: Saved/Rupture-Credit.txt holding an amount is added once to the account, then removed.
+ const FString CreditFile=FPaths::ProjectSavedDir()/TEXT("Rupture-Credit.txt");FString Credit;
+ if(FFileHelper::LoadFileToString(Credit,*CreditFile)){
+  const int64 Add=FCString::Atoi64(*Credit.TrimStartAndEnd());
+  if(Add>0){Save->Money=int32(FMath::Min<int64>(int64(Save->Money)+Add,MAX_int32));UE_LOG(LogTemp,Display,TEXT("Rupture: %lld credited, account %d"),Add,Save->Money);}
+  IFileManager::Get().Delete(*CreditFile);WriteSave();
+ }
 }
 void ARuptureCareer::WriteSave(){if(Save)UGameplayStatics::SaveGameToSlot(Save,CareerSlot,0);}
 

@@ -35,6 +35,7 @@ public:
  static bool IsRoadSurface(const UPrimitiveComponent* Component);
  void RetryFailedSectors();
  const TArray<FRuptureDestination>& GetDestinations()const{return Destinations;}
+ void GetMapSegments(const FVector& Center,double Radius,TArray<FRuptureMapSegment>& Out)const;
  bool IsTravelPositionAvailable(const FVector& Position)const;
  FVector RegionToWorld(double East,double North,double Height)const{return (EastDirection*(East-OriginMetres.X)+NorthDirection*(North-OriginMetres.Y)+FVector::UpVector*(Height-OriginMetres.Z))*100.;}
  void GetNearbyTrafficPaths(const FVector& Position,bool bFoot,TArray<FRupturePath>& Out);
@@ -59,6 +60,8 @@ public:
  void FixLegacyPlacement(FVector& Position,float& Yaw)const{if(!bUnmirrored)return;Position=UnmirrorMatrix.TransformPosition(Position);const FVector F=UnmirrorMatrix.TransformVector(FRotator(0,Yaw,0).Vector());Yaw=F.Rotation().Yaw;}
 private:
  void SpawnFlora(AActor* Chunk,FIntPoint Key,const FRuptureRegionData& Data);
+ void SpawnFacades(AActor* Chunk,FIntPoint Key,const FRuptureRegionData& Data);
+ TMap<FIntPoint,TArray<FRuptureMapSegment>> MapRoads;
  TSet<FIntPoint> Available,Failed,Desired;
  TFuture<TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>> Pending;
  FIntPoint PendingKey=FIntPoint::ZeroValue;
