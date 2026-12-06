@@ -431,11 +431,18 @@ void ARuptureRegion::ApplyVisualPack(){
   if(Slot&&Slot.Get()!=New)Replace.Add(Slot.Get(),New);
   Slot=New;
  };
- Use(RoadMaterial,TEXT("/Game/CityPark/Materials/Road/MI_Asphalt01.MI_Asphalt01"));
- Use(GravelMaterial,TEXT("/Game/CityPark/Materials/Road/MI_ParkPath.MI_ParkPath"));
- Use(GroundMaterial,TEXT("/Game/CityPark/Materials/Ground/MI_Ground01.MI_Ground01"));
- Use(WallMaterial,TEXT("/Game/CityPark/Materials/Buildings/MI_Wall01_1.MI_Wall01_1"));
- Use(RoofMaterial,TEXT("/Game/CityPark/Materials/Buildings/MI_RoofTile01_1.MI_RoofTile01_1"));
+ // Choices can be changed without recompiling in Content/RuptureRegion/visuals.json
+ // ({"road":"/Game/...","ground":"","wall":"none",...}); "none" keeps the level's material.
+ TMap<FString,FString> Pick={{TEXT("road"),TEXT("/Game/CityPark/Materials/Road/MI_Asphalt03.MI_Asphalt03")},
+  {TEXT("gravel"),TEXT("/Game/CityPark/Materials/Road/MI_ParkPath.MI_ParkPath")},
+  {TEXT("ground"),TEXT("/Game/CityPark/Materials/Ground/MI_Ground02.MI_Ground02")},
+  {TEXT("wall"),TEXT("none")},{TEXT("roof"),TEXT("none")}};
+ {FString Json;TSharedPtr<FJsonObject> Root;
+  if(FFileHelper::LoadFileToString(Json,*(DataDirectory/TEXT("visuals.json")))){auto Reader=TJsonReaderFactory<>::Create(Json);
+   if(FJsonSerializer::Deserialize(Reader,Root)&&Root.IsValid())for(auto& Pair:Pick){FString V;if(Root->TryGetStringField(Pair.Key,V))Pair.Value=V;}}}
+ auto UseKey=[&](TObjectPtr<UMaterialInterface>& Slot,const TCHAR* Key){const FString& V=Pick.FindChecked(Key);if(!V.IsEmpty()&&V!=TEXT("none"))Use(Slot,*V);};
+ UseKey(RoadMaterial,TEXT("road"));UseKey(GravelMaterial,TEXT("gravel"));UseKey(GroundMaterial,TEXT("ground"));
+ UseKey(WallMaterial,TEXT("wall"));UseKey(RoofMaterial,TEXT("roof"));
  int32 Swapped=0;
  if(!Replace.IsEmpty())for(TActorIterator<AActor> It(GetWorld());It;++It){
   TArray<UStaticMeshComponent*> Comps;It->GetComponents(Comps);
