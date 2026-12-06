@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('720p','1080p')][string]$Profil = '720p',
+    [ValidateSet('720p','1080p')][string]$Profil = '1080p',
     [string]$UnrealRoot = 'D:\Program Files\UE_5.8',
     [switch]$QualiteComplete,
     [switch]$Chaos
@@ -29,7 +29,9 @@ if (!$QualiteComplete) {
     $logical = [Environment]::ProcessorCount
     $unused = [Math]::Max(0,$logical-2)
     $arguments += "-ini:Engine:[/Script/Engine.RendererSettings]:r.GenerateMeshDistanceFields=0,[/Script/Engine.RendererSettings]:r.DynamicGlobalIlluminationMethod=0,[/Script/Engine.RendererSettings]:r.ReflectionMethod=2,[SystemSettings]:r.MeshCardRepresentation=0,[DevOptions.Shaders]:ShaderCompilerCoreCountThreshold=$($logical+1),[DevOptions.Shaders]:NumUnusedShaderCompilingThreadsDuringGame=$unused,[DevOptions.Shaders]:NumUnusedShaderCompilingThreads=$unused,[DevOptions.Shaders]:MaxShaderJobBatchSize=2"
-    $arguments += '-ExecCmds=sg.ViewDistanceQuality 1,sg.ShadowQuality 1,sg.PostProcessQuality 0,sg.TextureQuality 1,sg.EffectsQuality 0,sg.FoliageQuality 0,r.MaxAnisotropy 8,r.DynamicGlobalIlluminationMethod 0,r.ReflectionMethod 2,r.Shadow.Virtual.Enable 0,r.VolumetricCloud 0'
+    # 1080p: rendered at 67 % and upscaled (TSR) so a GTX 1050 keeps a playable frame rate; sharper textures.
+    $scale = if ($Profil -eq '1080p') {',r.ScreenPercentage 67,sg.AntiAliasingQuality 2'} else {''}
+    $arguments += '-ExecCmds=sg.ViewDistanceQuality 1,sg.ShadowQuality 1,sg.PostProcessQuality 0,sg.TextureQuality 2,sg.EffectsQuality 0,sg.FoliageQuality 0,r.MaxAnisotropy 8,r.DynamicGlobalIlluminationMethod 0,r.ReflectionMethod 2,r.Shadow.Virtual.Enable 0,r.VolumetricCloud 0' + $scale
 }
 $cache = Join-Path $PSScriptRoot 'Saved\RuptureCache'
 foreach ($directory in @("$cache\Temp","$cache\DDC","$cache\Zen")) {
