@@ -6,6 +6,7 @@
 #include "RuptureRegion.generated.h"
 
 class UMaterialInterface;
+class UStaticMesh;
 struct FRuptureDestination { FString Name; FVector Position=FVector::ZeroVector; float Yaw=0; };
 struct FRuptureRegionData;
 
@@ -43,6 +44,10 @@ public:
  virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
  UPROPERTY() TMap<FIntPoint,TObjectPtr<AActor>> Loaded;
+ UPROPERTY() TArray<TObjectPtr<UStaticMesh>> TreeMeshes;
+ UPROPERTY() TArray<TObjectPtr<UStaticMesh>> BushMeshes;
+ void ApplyVisualPack();
+ void SpawnFlora(AActor* Chunk,FIntPoint Key,const FRuptureRegionData& Data);
  TSet<FIntPoint> Available,Failed,Desired;
  TFuture<TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>> Pending;
  FIntPoint PendingKey=FIntPoint::ZeroValue;

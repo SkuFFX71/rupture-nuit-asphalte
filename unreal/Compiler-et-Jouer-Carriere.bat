@@ -4,7 +4,15 @@ cd /d "%~dp0"
 set "UE_ROOT=D:\Program Files\UE_5.8"
 set "LOG=%CD%\Saved\Logs\Build-Carriere.log"
 if not exist "%CD%\Saved\Logs" mkdir "%CD%\Saved\Logs"
-tasklist /FI "IMAGENAME eq UnrealEditor.exe" 2>nul | find /I "UnrealEditor.exe" >nul && (echo Rupture est encore ouvert : ferme le jeu, puis relance RUPTURE-CARRIERE. & echo JEU_OUVERT> "%LOG%" & pause & exit /b 1)
+rem Attend jusqu a 90 s qu un editeur en cours de fermeture se termine.
+set /a ATTENTE=0
+:attente_editeur
+tasklist /FI "IMAGENAME eq UnrealEditor.exe" 2>nul | find /I "UnrealEditor.exe" >nul || goto editeur_ferme
+if %ATTENTE% GEQ 90 (echo Rupture est encore ouvert : ferme le jeu, puis relance RUPTURE-CARRIERE. & echo JEU_OUVERT> "%LOG%" & tasklist /V /FI "IMAGENAME eq UnrealEditor.exe" >> "%LOG%" 2>&1 & pause & exit /b 1)
+timeout /t 5 /nobreak >nul
+set /a ATTENTE+=5
+goto attente_editeur
+:editeur_ferme
 rem Arrete une compilation precedente restee bloquee (UnrealBuildTool / UBA).
 taskkill /F /IM UbaHost.exe >nul 2>&1
 taskkill /F /IM UbaStorageProxy.exe >nul 2>&1
