@@ -37,6 +37,8 @@ public:
  bool IsTravelPositionAvailable(const FVector& Position)const;
  FVector RegionToWorld(double East,double North,double Height)const{return (EastDirection*(East-OriginMetres.X)+NorthDirection*(North-OriginMetres.Y)+FVector::UpVector*(Height-OriginMetres.Z))*100.;}
  void GetNearbyTrafficPaths(const FVector& Position,bool bFoot,TArray<FRupturePath>& Out);
+ bool IsMirroredAxes()const{return FVector::CrossProduct(NorthDirection,EastDirection).Z<=0;}
+ void AdjustTrafficPath(FRupturePath& Path)const;
  float LoadingProgress() const;
  FString LoadingStatus() const;
  virtual void BeginPlay() override;

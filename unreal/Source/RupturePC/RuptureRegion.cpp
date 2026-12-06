@@ -17,6 +17,7 @@
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "EngineUtils.h"
 #include "Math/RandomStream.h"
+#include "Algo/Reverse.h"
 
 namespace {
 constexpr int32 Grid=64,Side=65;
@@ -125,7 +126,7 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
  for(uint32 J=0;J<Roads&&R.Ok;++J){
   const double AX=R.Read(2)*.25,AY=R.Read(2)*.25,BX=R.Read(2)*.25,BY=R.Read(2)*.25;
   const uint32 Meta=R.Read(4),Kind=Meta&255,Flags=Meta>>24;
-  double Width=((Meta>>8)&255)*.1;if(Kind<=7&&Width>=.5&&!(Flags&8))Width+=FMath::Min(Width*.14,1.1);
+  double Width=((Meta>>8)&255)*.1;if(Kind<=7&&Width>=.5&&!(Flags&8))Width=Width*1.25+FMath::Min(Width*.14,1.1)+.6;
   if(Kind>9||Width<.5)continue;
   const FVector A(AX,AY,0),B(BX,BY,0),Delta=B-A;const double Len=Delta.Size();if(Len<.01)continue;
   const FVector Along=Delta/Len,Across(Along.Y,-Along.X,0);const double Half=Width*.5,Overlap=FMath::Min(.28*Width,FMath::Max(.1,Len*.13));
@@ -337,7 +338,7 @@ void ARuptureRegion::GetNearbyTrafficPaths(const FVector& Position,bool bFoot,TA
         const auto& P=Value->AsArray();if(P.Num()!=2)continue;
         Path.Points.Add(ChunkPosition(K)+(EastDirection*P[0]->AsNumber()+NorthDirection*P[1]->AsNumber())*100.);
        }
-       if(Path.Points.Num()>=2)Paths.Add(MoveTemp(Path));
+       if(Path.Points.Num()>=2){if(Name[0]==TEXT('c'))AdjustTrafficPath(Path);Paths.Add(MoveTemp(Path));}
       }
      };
      Read(TEXT("cars"),Local.Cars);Read(TEXT("feet"),Local.Feet);
@@ -393,8 +394,20 @@ void ARuptureRegion::Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,E
   M->CreateMeshSection_LinearColor(0,S.V,S.I,S.N,S.UV,S.Color,S.T,Collision);
   if(Material)M->SetMaterial(0,Material);
  };
- // Detailed tiles already have imported meshes: only vegetation is added there.
- if(!IsDetailed(Key)){
+ // Detailed tiles already have imported meshes: add the widened roads, draped on the imported ground, and vegetation.
+ if(IsDetailed(Key)){
+  FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureDrape),false);const FVector Origin=A->GetActorLocation();
+  auto Drape=[&](FSection& S){
+   for(FVector& V:S.V){
+    FHitResult Hit;const FVector W=Origin+V;
+    if(!GetWorld()->LineTraceSingleByChannel(Hit,W+FVector(0,0,3000),W-FVector(0,0,3000),ECC_WorldStatic,Q))continue;
+    const auto* SM=Cast<UStaticMeshComponent>(Hit.GetComponent());const UStaticMesh* HM=SM?SM->GetStaticMesh():nullptr;
+    if(HM&&(HM->GetName().StartsWith(TEXT("terrain_"))||HM->GetName().StartsWith(TEXT("roads_"))))V.Z=Hit.ImpactPoint.Z-Origin.Z+7.;
+   }
+  };
+  FSection Road=Data->Road,Gravel=Data->Gravel;Drape(Road);Drape(Gravel);
+  Add(Road,RoadMaterial,false);Add(Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
+ }else{
   Add(Data->Ground,GroundMaterial,true,true);Add(Data->Road,RoadMaterial,false);Add(Data->Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
   Add(Data->Walls,WallMaterial,true);Add(Data->Roof,RoofMaterial,true);
  }
@@ -465,4 +478,16 @@ void ARuptureRegion::SpawnFlora(AActor* Chunk,FIntPoint Key,const FRuptureRegion
   Chunk->AddInstanceComponent(H);H->RegisterComponent();
   H->AddInstances(G.Value,false,false);
  }
+}
+void ARuptureRegion::AdjustTrafficPath(FRupturePath& Path)const{
+ // Routes are offset to the right of travel in east/north space. A level imported with mirrored
+ // axes turns that into the left: run the route the other way so cars keep right.
+ if(IsMirroredAxes())Algo::Reverse(Path.Points);
+ // Roads are drawn wider than the source data: move the lane out by 70 cm, to the right in world space.
+ TArray<FVector> Out=Path.Points;
+ for(int32 J=0;J<Out.Num();++J){
+  const FVector D=(Path.Points[FMath::Min(J+1,Out.Num()-1)]-Path.Points[FMath::Max(J-1,0)]).GetSafeNormal2D();
+  Out[J]+=FVector::CrossProduct(FVector::UpVector,D)*70.;
+ }
+ Path.Points=MoveTemp(Out);
 }

@@ -669,7 +669,11 @@ void ARuptureTraffic::SpawnAgents(bool bFoot){
  const FVector Position=Player->GetActorLocation();
  TArray<FRupturePath> Paths=bFoot?FootPaths:CarPaths;
  for(int32 I=0;I<Paths.Num();++I)if(Paths[I].RouteId.IsEmpty())Paths[I].RouteId=FString::Printf(TEXT("pilot_%d_%d"),bFoot?1:0,I);
- for(TActorIterator<ARuptureRegion> It(GetWorld());It;++It){It->GetNearbyTrafficPaths(Position,bFoot,Paths);break;}
+ for(TActorIterator<ARuptureRegion> It(GetWorld());It;++It){
+  // Imported pilot routes get the same keep-right correction as the regional ones.
+  if(!bFoot)for(FRupturePath& P:Paths)It->AdjustTrafficPath(P);
+  It->GetNearbyTrafficPaths(Position,bFoot,Paths);break;
+ }
  Paths.RemoveAll([](const FRupturePath& P){return P.Points.Num()<2;});
  Paths.Sort([&](const FRupturePath& A,const FRupturePath& B){return FVector::DistSquared2D(A.Points[0],Position)<FVector::DistSquared2D(B.Points[0],Position);});
  const int32 Limit=bFoot?PedestrianLimit:TrafficLimit;
