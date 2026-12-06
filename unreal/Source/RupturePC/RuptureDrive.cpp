@@ -727,11 +727,18 @@ double ARuptureDrivePawn::DriveForce(float Dt,double ForwardSpeed,bool bAllowDri
  const double Rpm=FMath::Clamp(WheelCoupledRpm,FMath::Lerp(850.,1750.,Pedal),Red+300.);
  EngineRpm=FMath::FInterpTo(EngineRpm,float(Rpm),Dt,12.f);
  if(!bAllowDrive||bBraking)return 0.;
+ const double Coupling=1.-.88*ShiftTime/FMath::Max(.01,Shift);
+ if(!bReverseGear&&Pedal<.02&&ForwardSpeed>30.){
+  // Engine braking off the throttle: engine friction through the engaged gear (stronger in low gears
+  // and at high revs), gone once the clutch opens near idle.
+  const double Friction=Spec.TorquePeak*(.15+.25*FMath::Clamp((WheelCoupledRpm-850.)/FMath::Max(1000.,Red-850.),0.,1.));
+  const double Clutch=FMath::Clamp((WheelCoupledRpm-900.)/400.,0.,1.);
+  return -Friction*ActiveRatio*Spec.Final*100./(2.*Spec.TyreRadiusM)*Clutch*Coupling;
+ }
  const double Torque=Spec.TorqueAt(Rpm);
  double Limiter=bReverseGear?FMath::Clamp(1.-(FMath::Abs(ForwardSpeed)*.036-20.)/7.,0.,1.):FMath::Clamp((Red+200.-Rpm)/400.,0.,1.);
  // Electronically limited cars (250 km/h and similar).
  if(Spec.bLimited&&!bReverseGear)Limiter*=FMath::Clamp((Spec.TopKmh+3.-FMath::Abs(ForwardSpeed)*.036)/3.,0.,1.);
- const double Coupling=1.-.88*ShiftTime/FMath::Max(.01,Shift);
  return (bReverseGear?-.50:1.)*Pedal*Torque*ActiveRatio*Spec.Final*DrivetrainEfficiency*100./(2.*Spec.TyreRadiusM)*Limiter*Coupling;
 }
 int32 ARuptureDrivePawn::ApplySuspension(float Dt,bool bAllowDrive){
