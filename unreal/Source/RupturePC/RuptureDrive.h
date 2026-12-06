@@ -106,6 +106,12 @@ public:
  virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
  float SpeedKmh() const;
  FString GearLabel() const;
+ // Map put back the right way round at startup: move the car and its respawn points with it.
+ void ReflectPlacement(const FMatrix& M){
+  // Position and heading only: a reflected transform would give the car a negative scale.
+  auto Place=[&M](const FTransform& T){return FTransform(FRotationMatrix::MakeFromXZ(M.TransformVector(T.GetRotation().GetForwardVector()),FVector::UpVector).Rotator(),M.TransformPosition(T.GetLocation()),T.GetScale3D());};
+  SetActorTransform(Place(GetActorTransform()),false,nullptr,ETeleportType::TeleportPhysics);SpawnAnchor=M.TransformPosition(SpawnAnchor);Respawn=Place(Respawn);
+ }
  float GetEngineRpm() const { return EngineRpm; }
  FString VehicleName() const;
  bool IsDrifting() const {return bHand;}

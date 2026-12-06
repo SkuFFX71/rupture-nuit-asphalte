@@ -932,7 +932,45 @@ void ARuptureHUD::DrawHUD(){
  }
  ARuptureCareer* Career=Car->GetCareer();
  if(Career&&(Career->IsCinematic()||Career->IsInGarage())){Career->DrawCareerHUD(this,Canvas);return;}
- DrawText(FString::Printf(TEXT("%s   %d km/h   %s   %d tr/min%s"),*Car->VehicleName(),FMath::RoundToInt(Car->SpeedKmh()),*Car->GearLabel(),FMath::RoundToInt(Car->GetEngineRpm()),Car->IsDrifting()?TEXT("   DRIFT"):TEXT("")),FLinearColor::White,30,30,GEngine->GetLargeFont(),1);
+ DrawText(FString::Printf(TEXT("%s%s"),*Car->VehicleName(),Car->IsDrifting()?TEXT("   DRIFT"):TEXT("")),FLinearColor::White,30,30,GEngine->GetLargeFont(),1);
+ {
+  // Round speedometer, bottom right: graduated ring, speed arc, needle, digital speed in the middle.
+  const double Top=FMath::Max(140.,FMath::CeilToDouble(Car->GetSpec().TopKmh/20.)*20.);
+  const float R=FMath::Clamp(Canvas->ClipY*.15f,85.f,135.f),CX=Canvas->ClipX-R-40.f,CY=Canvas->ClipY-R-115.f;
+  const float Kmh=FMath::Max(0.f,Car->SpeedKmh()),Fill=FMath::Clamp(float(Kmh/Top),0.f,1.f);
+  const float A0=135.f,Sweep=270.f;
+  auto At=[&](float Deg,float Rad){const float T=FMath::DegreesToRadians(Deg);return FVector2D(CX+FMath::Cos(T)*Rad,CY+FMath::Sin(T)*Rad);};
+  auto Arc=[&](float From,float To,float Rad,FLinearColor C,float Thick){
+   const int32 N=FMath::Max(2,FMath::CeilToInt((To-From)/4.f));
+   for(int32 I=0;I<N;++I){const FVector2D P0=At(From+(To-From)*I/N,Rad),P1=At(From+(To-From)*(I+1)/N,Rad);DrawLine(P0.X,P0.Y,P1.X,P1.Y,C,Thick);}
+  };
+  Canvas->K2_DrawPolygon(nullptr,FVector2D(CX,CY),FVector2D(R+10,R+10),48,FLinearColor(.01f,.015f,.025f,.72f));
+  Arc(A0,A0+Sweep,R,FLinearColor(.75f,.8f,.88f,1),3.f);
+  Arc(A0+Sweep*.85f,A0+Sweep,R-7,FLinearColor(.9f,.18f,.15f,1),5.f);
+  if(Fill>0)Arc(A0,A0+Sweep*Fill,R-7,Fill>.85f?FLinearColor(1,.25f,.2f,1):FLinearColor(.25f,.75f,1,1),5.f);
+  for(int32 V=0;V<=int32(Top);V+=10){
+   const float D=A0+Sweep*V/float(Top);const bool Major=V%20==0;
+   const FVector2D P0=At(D,R-(Major?18:12)),P1=At(D,R-2);DrawLine(P0.X,P0.Y,P1.X,P1.Y,FLinearColor(.85f,.88f,.95f,1),Major?2.f:1.f);
+   if(V%(Top>260?40:20)==0){
+    const FString L=FString::FromInt(V);float TW=0,TH=0;GetTextSize(L,TW,TH,GEngine->GetSmallFont(),.9f);
+    const FVector2D T=At(D,R-32);DrawText(L,FLinearColor(.8f,.84f,.9f,1),T.X-TW*.5f,T.Y-TH*.5f,GEngine->GetSmallFont(),.9f);
+   }
+  }
+  const FVector2D Tip=At(A0+Sweep*Fill,R-14),Tail=At(A0+Sweep*Fill+180.f,14);
+  DrawLine(Tail.X,Tail.Y,Tip.X,Tip.Y,FLinearColor(1,.3f,.15f,1),3.f);
+  Canvas->K2_DrawPolygon(nullptr,FVector2D(CX,CY),FVector2D(7,7),16,FLinearColor(.9f,.9f,.95f,1));
+  const FString Speed=FString::FromInt(FMath::RoundToInt(Kmh));float TW=0,TH=0;
+  GetTextSize(Speed,TW,TH,GEngine->GetLargeFont(),2.4f);DrawText(Speed,FLinearColor::White,CX-TW*.5f,CY+R*.18f,GEngine->GetLargeFont(),2.4f);
+  GetTextSize(TEXT("km/h"),TW,TH,GEngine->GetSmallFont(),1.f);DrawText(TEXT("km/h"),FLinearColor(.7f,.75f,.82f,1),CX-TW*.5f,CY+R*.18f+46,GEngine->GetSmallFont(),1.f);
+  const FString Gear=Car->GearLabel();GetTextSize(Gear,TW,TH,GEngine->GetLargeFont(),1.3f);
+  DrawText(Gear,FLinearColor(1,.75f,.25f,1),CX-TW*.5f,CY-R*.48f,GEngine->GetLargeFont(),1.3f);
+  // Rev bar under the dial.
+  const float Rpm=Car->GetEngineRpm(),Red=float(Car->GetSpec().Redline),BW=R*1.4f,BX=CX-BW*.5f,BY=CY+R+14.f;
+  DrawRect(FLinearColor(.08f,.1f,.14f,.85f),BX,BY,BW,7);
+  const float RF=FMath::Clamp(Rpm/FMath::Max(1000.f,Red),0.f,1.f);
+  DrawRect(RF>.9f?FLinearColor(1,.25f,.2f,1):FLinearColor(1,.7f,.25f,1),BX,BY,BW*RF,7);
+  DrawText(FString::Printf(TEXT("%d tr/min"),FMath::RoundToInt(Rpm)),FLinearColor(.7f,.75f,.82f,1),BX,BY+10,GEngine->GetSmallFont(),.9f);
+ }
  const FString Destination=Car->DestinationLabel();
  if(!Destination.IsEmpty()&&!(Career&&(Career->IsBusy()||Career->IsBoardOpen()))){
   const float X=FMath::Max(30.f,Canvas->ClipX-365.f),Y=28.f;
