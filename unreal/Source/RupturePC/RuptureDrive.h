@@ -129,6 +129,7 @@ public:
  // On foot (RuptureStreet.cpp): walker position and speed when out of the car.
  bool IsOnFoot() const;
  bool IsInsideObstacle() const;
+ bool NearestRoad(FTransform& Out) const;
  FVector PlayerLocation() const;
  float PlayerKmh() const;
  ARuptureStreet* GetStreet() const {return Street;}

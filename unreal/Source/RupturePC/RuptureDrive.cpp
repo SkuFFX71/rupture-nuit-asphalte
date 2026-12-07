@@ -87,12 +87,34 @@ FVector RupturePlayerFocus(const UWorld* World){
  if(const ARuptureDrivePawn* Car=Cast<ARuptureDrivePawn>(P))return Car->PlayerLocation();
  return P?P->GetActorLocation():FVector::ZeroVector;
 }
-// A wall or building through the car body (ground excluded: the box is raised above the wheels).
+// Inside a building: a wall through the car body, or a roof overhead with walls all around
+// (a bridge has a deck above but open sides).
 bool ARuptureDrivePawn::IsInsideObstacle()const{
  FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureInside),true,this);
  FCollisionObjectQueryParams O;O.AddObjectTypesToQuery(ECC_WorldStatic);
- const FVector Centre=GetActorLocation()+GetActorUpVector()*60.;
- return GetWorld()->OverlapAnyTestByObjectType(Centre,GetActorQuat(),O,FCollisionShape::MakeBox(FVector(170,65,20)),Q);
+ const FVector P=GetActorLocation(),Centre=P+GetActorUpVector()*60.;
+ if(GetWorld()->OverlapAnyTestByObjectType(Centre,GetActorQuat(),O,FCollisionShape::MakeBox(FVector(170,65,20)),Q))return true;
+ FHitResult Hit;
+ if(!GetWorld()->LineTraceSingleByObjectType(Hit,P+FVector(0,0,120),P+FVector(0,0,3000),O,Q))return false;
+ int32 Walls=0;
+ for(int32 I=0;I<8;++I){
+  const FVector Dir=FRotator(0,I*45.f,0).Vector();
+  if(GetWorld()->LineTraceSingleByObjectType(Hit,P+FVector(0,0,120),P+FVector(0,0,120)+Dir*4000.,O,Q))++Walls;
+ }
+ return Walls>=7;
+}
+// Nearest point of a road with traffic, used to get out of a building.
+bool ARuptureDrivePawn::NearestRoad(FTransform& Out)const{
+ if(!Region)return false;
+ TArray<FRupturePath> Paths;Region->GetNearbyTrafficPaths(GetActorLocation(),false,Paths);
+ double Best=TNumericLimits<double>::Max();bool bFound=false;
+ const FVector P=GetActorLocation();
+ for(const FRupturePath& Path:Paths)for(int32 I=0;I+1<Path.Points.Num();++I){
+  const FVector A=Path.Points[I],B=Path.Points[I+1];
+  const FVector C=FMath::ClosestPointOnSegment(P,A,B);const double D=FVector::DistSquared2D(C,P);
+  if(D<Best){Best=D;Out=FTransform(FRotator(0,(B-A).Rotation().Yaw,0),C+FVector(0,0,80));bFound=true;}
+ }
+ return bFound;
 }
 bool ARuptureDrivePawn::IsOnFoot()const{return Street&&Street->IsOnFoot();}
 FVector ARuptureDrivePawn::PlayerLocation()const{return IsOnFoot()?Street->GetWalker()->GetActorLocation():GetActorLocation();}
@@ -250,7 +272,8 @@ void ARuptureDrivePawn::Reset(){
  // Cancel a pending trip first; otherwise recover at the latest validated ground position.
  // Back on the last road driven (within 500 m), otherwise the last safe spot: never inside a building.
  const bool bRoad=bHasRoadTransform&&FVector::Dist2D(LastRoadTransform.GetLocation(),GetActorLocation())<50000.;
- const FTransform Target=bTravelPending?BeforeTravel:bRoad?LastRoadTransform:(bHasSafeTransform?LastSafeTransform:Respawn);
+ FTransform Target=bTravelPending?BeforeTravel:bRoad?LastRoadTransform:(bHasSafeTransform?LastSafeTransform:Respawn);
+ {FTransform Road;if(!bTravelPending&&!bRoad&&IsInsideObstacle()&&NearestRoad(Road))Target=Road;}
  bTravelPending=false;
  Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);
  SetActorLocationAndRotation(Target.GetLocation(),FRotator(0,Target.Rotator().Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
@@ -712,7 +735,9 @@ void ARuptureDrivePawn::Tick(float Dt){
   StuckSeconds=bInside&&SpeedKmh()<35.f?StuckSeconds+.25f:0.f;
   if(StuckSeconds>=1.f&&!bRaceLock){
    StuckSeconds=0.f;
+   FTransform Road;
    if(bHasRoadTransform){LastSafeTransform=LastRoadTransform;bHasSafeTransform=true;}
+   else if(NearestRoad(Road)){LastSafeTransform=Road;bHasSafeTransform=true;LastRoadTransform=Road;bHasRoadTransform=true;}
    FlashMessage=TEXT("Voiture coincée - retour sur la route");FlashSeconds=3.f;
    UE_LOG(LogTemp,Warning,TEXT("Rupture: car stuck in a building at %s, back to the road"),*Position.ToCompactString());
    Reset();return;
