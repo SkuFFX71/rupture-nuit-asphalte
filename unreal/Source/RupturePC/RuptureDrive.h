@@ -85,7 +85,12 @@ public:
  bool ShootPedestrian(const FVector& Start,const FVector& End,FVector& OutHit);
  void Panic(const FVector& Where,float Radius);
  int32 CountPedestriansNear(const FVector& Where,float Radius)const;
+ // Pedestrians: Unreal mannequins (Manny / Quinn, varied build) when available, old rig otherwise.
+ USceneComponent* AddHuman(AActor* Actor,USceneComponent* Root);
 private:
+ UPROPERTY() TArray<TObjectPtr<USkeletalMesh>> PedMeshes;
+ bool bPedLoaded=false;
+ void LoadPedestrians();
  struct FAgent {
   TWeakObjectPtr<AActor> Actor;
   FRupturePath Path;

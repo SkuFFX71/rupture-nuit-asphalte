@@ -6,6 +6,8 @@
 #include "RuptureCareer.h"
 #include "RuptureAudio.h"
 #include "RuptureStreet.h"
+#include "RuptureWalkerAnim.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/AudioComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture.h"
@@ -931,7 +933,8 @@ USkeletalMesh* ARuptureTraffic::GetAnimatedModel(int32 I)const{
 bool ARuptureTraffic::Ground(FVector& P,AActor* Ignore)const{return RoadGround(GetWorld(),P,Ignore);}
 void ARuptureTraffic::BeginPlay(){Super::BeginPlay();SpawnAgents(false);SpawnAgents(true);}
 void ARuptureTraffic::SpawnAgents(bool bFoot){
- if((bFoot&&!HumanModel)||(!bFoot&&CarModels.IsEmpty()))return;
+ if(bFoot)LoadPedestrians();
+ if((bFoot&&!HumanModel&&PedMeshes.IsEmpty())||(!bFoot&&CarModels.IsEmpty()))return;
  APlayerController* PC=GetWorld()->GetFirstPlayerController();
  const APawn* Player=PC?PC->GetPawn():nullptr;
  if(!Player)return;
@@ -963,7 +966,7 @@ void ARuptureTraffic::SpawnAgents(bool bFoot){
   UBoxComponent* Root=NewObject<UBoxComponent>(A);A->SetRootComponent(Root);Root->InitBoxExtent(bFoot?FVector(20,20,80):FVector(202,85,28));Root->SetMobility(EComponentMobility::Movable);Root->SetCollisionProfileName(bFoot?TEXT("NoCollision"):TEXT("BlockAllDynamic"));A->AddInstanceComponent(Root);Root->RegisterComponent();
   A->SetActorLocationAndRotation(P,FRotator(0,Rot.Yaw,0));
   if(bFoot){
-   UPoseableMeshComponent* Human=NewObject<UPoseableMeshComponent>(A);Human->SetupAttachment(Root);Human->SetSkeletalMesh(HumanModel);Human->SetRelativeRotation(FRotator(0,ModelYawOffset,0));Human->SetCollisionEnabled(ECollisionEnabled::NoCollision);A->AddInstanceComponent(Human);Human->RegisterComponent();
+   AddHuman(A,Root);
   }else{
    UStaticMeshComponent* Car=NewObject<UStaticMeshComponent>(A);Car->SetupAttachment(Root);A->AddInstanceComponent(Car);Car->RegisterComponent();
    FitCar(Car,GetModel(I%CarModels.Num()),-70,ModelYawOffset);
@@ -1036,6 +1039,7 @@ void ARuptureTraffic::Tick(float Dt){
   Actor->SetActorLocationAndRotation(P,FMath::RInterpTo(Actor->GetActorRotation(),Want,Dt,7),!A.bPedestrian,&Hit);
   if(Hit.bBlockingHit){A.Speed=0;continue;}
   A.Along=Next;
+  if(A.bPedestrian)if(USkeletalMeshComponent* Body=Actor->FindComponentByClass<USkeletalMeshComponent>())if(URuptureWalkerAnim* Anim=Cast<URuptureWalkerAnim>(Body->GetAnimInstance())){Anim->Speed=A.Speed;Anim->MoveDir=FVector2D(1,0);}
   if(A.bPedestrian&&HumanModel){
    if(UPoseableMeshComponent* Human=Actor->FindComponentByClass<UPoseableMeshComponent>()){
     const FReferenceSkeleton& Ref=HumanModel->GetRefSkeleton();const auto& Base=Ref.GetRefBonePose();

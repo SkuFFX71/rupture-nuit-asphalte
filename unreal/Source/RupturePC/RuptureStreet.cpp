@@ -213,6 +213,13 @@ void ARuptureWalker::Animate(float Dt){
    Anim->MoveDir=FVector2D(FVector::DotProduct(MoveWorld.GetSafeNormal2D(),GetActorForwardVector()),FVector::DotProduct(MoveWorld.GetSafeNormal2D(),GetActorRightVector()));
    if(Anim->Speed<1.f)Anim->MoveDir=FVector2D(1,0);
    Anim->Weapon=GunKind;Anim->bAim=bAimInput;Anim->ShotAge=ShotAge;
+   // Spine follows the aim: pitch from the chest to what the camera looks at.
+   const FTransform& MC=Manny->GetComponentTransform();
+   Anim->BodyForward=MC.InverseTransformVectorNoScale(GetActorForwardVector());Anim->BodyUp=MC.InverseTransformVectorNoScale(FVector::UpVector);
+   FHitResult Hit;FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureAimPitch),true,this);
+   const FVector Eye=Camera->GetComponentLocation();FVector Target=Eye+AimDirection()*8000.f;
+   if(GetWorld()->LineTraceSingleByChannel(Hit,Eye+AimDirection()*200.f,Target,ECC_Visibility,Q))Target=Hit.ImpactPoint;
+   Anim->AimPitch=(Target-(GetActorLocation()+FVector(0,0,140))).Rotation().Pitch;
   }
   if(GunParts.Num()>0){
    const FVector Hand=Manny->GetSocketLocation(TEXT("hand_r"));
@@ -297,13 +304,13 @@ void ARuptureTraffic::TakeCar(AActor* Car,bool bEjectDriver){
  }
 }
 AActor* ARuptureTraffic::SpawnRunner(const FVector& From,const FVector& To){
- if(!HumanModel)return nullptr;
+ LoadPedestrians();if(!HumanModel&&PedMeshes.IsEmpty())return nullptr;
  FVector P=From;if(!Ground(P,nullptr))return nullptr;
  FActorSpawnParameters Params;Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
  AActor* A=GetWorld()->SpawnActor<AActor>(AActor::StaticClass(),P,FRotator(0,(To-From).Rotation().Yaw,0),Params);if(!A)return nullptr;
  UBoxComponent* Root=NewObject<UBoxComponent>(A);A->SetRootComponent(Root);Root->InitBoxExtent(FVector(20,20,80));Root->SetMobility(EComponentMobility::Movable);Root->SetCollisionProfileName(TEXT("NoCollision"));A->AddInstanceComponent(Root);Root->RegisterComponent();
  A->SetActorLocationAndRotation(P,FRotator(0,(To-From).Rotation().Yaw,0));
- UPoseableMeshComponent* Human=NewObject<UPoseableMeshComponent>(A);Human->SetupAttachment(Root);Human->SetSkeletalMesh(HumanModel);Human->SetRelativeRotation(FRotator(0,ModelYawOffset,0));Human->SetCollisionEnabled(ECollisionEnabled::NoCollision);A->AddInstanceComponent(Human);Human->RegisterComponent();
+ AddHuman(A,Root);
  FAgent Agent;Agent.Actor=A;Agent.bPedestrian=true;Agent.bFlee=true;Agent.Speed=420.f;
  Agent.Path.Points={P,To};Agent.Path.RouteId=FString::Printf(TEXT("runner_%d"),FMath::Rand());
  Agents.Add(MoveTemp(Agent));
@@ -322,7 +329,9 @@ bool ARuptureTraffic::ShootPedestrian(const FVector& Start,const FVector& End,FV
  }
  if(Best==INDEX_NONE)return false;
  FAgent& A=Agents[Best];A.bDead=true;A.Speed=0;A.Wait=0;
- if(AActor* Actor=A.Actor.Get())if(UPoseableMeshComponent* Human=Actor->FindComponentByClass<UPoseableMeshComponent>()){
+ if(AActor* Actor=A.Actor.Get())if(USkeletalMeshComponent* Body=Actor->FindComponentByClass<USkeletalMeshComponent>()){
+  if(URuptureWalkerAnim* Anim=Cast<URuptureWalkerAnim>(Body->GetAnimInstance())){Anim->bDead=true;Anim->Speed=0.f;}
+ }else if(AActor* Old=A.Actor.Get())if(UPoseableMeshComponent* Human=Old->FindComponentByClass<UPoseableMeshComponent>()){
   Human->SetRelativeRotation(FRotator(0,ModelYawOffset,90));Human->SetRelativeLocation(FVector(0,0,18));
  }
  Panic(OutHit,4500.f);
@@ -338,6 +347,28 @@ void ARuptureTraffic::Panic(const FVector& Where,float Radius){
 }
 int32 ARuptureTraffic::CountPedestriansNear(const FVector& Where,float Radius)const{
  int32 N=0;for(const FAgent& A:Agents)if(A.Actor.IsValid()&&A.bPedestrian&&!A.bDead&&FVector::Dist2D(A.Actor->GetActorLocation(),Where)<Radius)++N;return N;
+}
+
+void ARuptureTraffic::LoadPedestrians(){
+ if(bPedLoaded)return;bPedLoaded=true;
+ const TCHAR* Paths[]={TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"),TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple")};
+ for(const TCHAR* P:Paths)if(USkeletalMesh* M=LoadObject<USkeletalMesh>(nullptr,P))PedMeshes.Add(M);
+ UE_LOG(LogTemp,Display,TEXT("Rupture: %d mannequin bodies for pedestrians"),PedMeshes.Num());
+}
+USceneComponent* ARuptureTraffic::AddHuman(AActor* A,USceneComponent* Root){
+ LoadPedestrians();
+ if(PedMeshes.Num()>0){
+  USkeletalMeshComponent* H=NewObject<USkeletalMeshComponent>(A);H->SetupAttachment(Root);
+  H->SetSkeletalMeshAsset(PedMeshes[FMath::RandRange(0,PedMeshes.Num()-1)]);H->SetAnimInstanceClass(URuptureWalkerAnim::StaticClass());
+  // Varied build: height 1.60 to 1.95 m, thinner or wider.
+  const float Height=FMath::FRandRange(.9f,1.08f),Width=FMath::FRandRange(.92f,1.12f);
+  H->SetRelativeRotation(FRotator(0,-90.f,0));H->SetRelativeScale3D(FVector(Width,Width,1.f)*Height);
+  H->SetCollisionEnabled(ECollisionEnabled::NoCollision);H->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+  A->AddInstanceComponent(H);H->RegisterComponent();
+  return H;
+ }
+ UPoseableMeshComponent* Human=NewObject<UPoseableMeshComponent>(A);Human->SetupAttachment(Root);Human->SetSkeletalMesh(HumanModel);Human->SetRelativeRotation(FRotator(0,ModelYawOffset,0));Human->SetCollisionEnabled(ECollisionEnabled::NoCollision);A->AddInstanceComponent(Human);Human->RegisterComponent();
+ return Human;
 }
 
 // ------------------------------------------------------------------ street

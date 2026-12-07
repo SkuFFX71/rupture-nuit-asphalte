@@ -5,6 +5,7 @@
 #include "AnimationRuntime.h"
 #include "BonePose.h"
 #include "Misc/Paths.h"
+#include "Animation/AnimTypes.h"
 
 namespace {
 const TCHAR* RuptureAnimRoot=TEXT("/Game/Characters/Mannequins/Anims/");
@@ -35,6 +36,8 @@ void URuptureWalkerAnim::NativeInitializeAnimation(){
  AimF[1]=Find(TEXT("Rifle/Walk/MF_Rifle_Walk_Fwd"));AimB[1]=Find(TEXT("Rifle/Walk/MF_Rifle_Walk_Bwd"));
  AimL[1]=Find(TEXT("Rifle/Walk/MF_Rifle_Walk_Left"));AimR[1]=Find(TEXT("Rifle/Walk/MF_Rifle_Walk_Right"));
  Fire[1]=Find(TEXT("Rifle/MM_Rifle_Fire"));
+ Death[0]=Find(TEXT("Death/MM_Death_Front_01"));Death[1]=Find(TEXT("Death/MM_Death_Back_01"));Death[2]=Find(TEXT("Death/MM_Death_Left_01"));
+ DeathClip=FMath::RandRange(0,2);
  bLoaded=Idle&&WalkF&&JogF;
  UE_LOG(LogTemp,Display,TEXT("Rupture: mannequin animations %s (%d loaded)"),bLoaded?TEXT("ready"):TEXT("incomplete"),Loaded.Num());
 }
@@ -45,6 +48,11 @@ void URuptureWalkerAnim::NativeUpdateAnimation(float Dt){
  if(!bLoaded)return;
  Dt=FMath::Min(Dt,.1f);
  IdleTime+=Dt;
+ if(bDead&&Death[DeathClip]){
+  DeathTime+=Dt;BendNow=0.f;
+  FRuptureAnimLayer L;L.Seq=Death[DeathClip];L.Weight=1.f;L.bLoop=false;L.Time=FMath::Min(DeathTime,RuptureLength(L.Seq)-.01f);Layers.Add(L);
+  return;
+ }
  const int32 Set=Weapon<=0?0:1;
  const bool bArmed=Weapon>=0&&(bAim||ShotAge<1.2f);
  AimAlpha=FMath::FInterpTo(AimAlpha,bArmed?1.f:0.f,Dt,9.f);
@@ -88,11 +96,13 @@ void URuptureWalkerAnim::NativeUpdateAnimation(float Dt){
   Add(AimR[Set],Aimed*Move*R,Cyc(AimR[Set]));Add(AimL[Set],Aimed*Move*L,Cyc(AimL[Set]));
  }
  if(FireW>0.f)Add(Fire[Set],FireW,ShotAge,false);
+ // Aim up or down: the spine bends towards the target while aiming.
+ BendNow=FMath::Clamp(AimPitch,-60.f,60.f)*AimAlpha;
 }
 
 void FRuptureWalkerAnimProxy::PreUpdate(UAnimInstance* InAnimInstance,float DeltaSeconds){
  FAnimInstanceProxy::PreUpdate(InAnimInstance,DeltaSeconds);
- if(const URuptureWalkerAnim* A=Cast<URuptureWalkerAnim>(InAnimInstance))Layers=A->Layers;
+ if(const URuptureWalkerAnim* A=Cast<URuptureWalkerAnim>(InAnimInstance)){Layers=A->Layers;Bend=A->BendNow;Forward=A->BodyForward;Up=A->BodyUp;}
 }
 
 bool FRuptureWalkerAnimProxy::Evaluate(FPoseContext& Output){
@@ -121,6 +131,26 @@ bool FRuptureWalkerAnimProxy::Evaluate(FPoseContext& Output){
   L.Seq->GetAnimationPose(DeltaData,FAnimExtractContext(double(L.Time),false,FDeltaTimeRecord(),L.bLoop));
   FAnimationRuntime::AccumulateAdditivePose(OutputData,DeltaData,L.Weight,L.Seq->GetAdditiveAnimType());
   Output.Pose.NormalizeRotations();
+ }
+ // Aim pitch shared over the spine (component-space rotation turned into local deltas).
+ if(FMath::Abs(Bend)>.5f){
+  const FBoneContainer& Bones=Output.Pose.GetBoneContainer();
+  FCSPose<FCompactPose> CS;CS.InitPose(Output.Pose);
+  const FVector F=Forward.GetSafeNormal(),U=Up.GetSafeNormal();
+  const float Rad=FMath::DegreesToRadians(Bend);
+  const FQuat Full=FQuat::FindBetweenNormals(F,(F*FMath::Cos(Rad)+U*FMath::Sin(Rad)).GetSafeNormal());
+  const TCHAR* Spine[3]={TEXT("spine_01"),TEXT("spine_03"),TEXT("spine_05")};const float Share[3]={.25f,.35f,.4f};
+  FQuat Parts[3];FCompactPoseBoneIndex Index[3]={FCompactPoseBoneIndex(INDEX_NONE),FCompactPoseBoneIndex(INDEX_NONE),FCompactPoseBoneIndex(INDEX_NONE)};
+  for(int32 I=0;I<3;++I)Parts[I]=FQuat::Identity;
+  for(int32 I=0;I<3;++I){
+   const int32 Mesh=Bones.GetPoseBoneIndexForBoneName(FName(Spine[I]));
+   if(Mesh==INDEX_NONE)continue;
+   Index[I]=Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Mesh));
+   if(!Index[I].IsValid())continue;
+   const FQuat C=CS.GetComponentSpaceTransform(Index[I]).GetRotation();
+   Parts[I]=C.Inverse()*FQuat::Slerp(FQuat::Identity,Full,Share[I])*C;
+  }
+  for(int32 I=0;I<3;++I)if(Index[I].IsValid())Output.Pose[Index[I]].SetRotation((Output.Pose[Index[I]].GetRotation()*Parts[I]).GetNormalized());
  }
  // In place: the walker actor does the moving, not the root bone.
  const FCompactPoseBoneIndex Root(0);
