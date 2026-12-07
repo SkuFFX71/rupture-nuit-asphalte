@@ -248,7 +248,9 @@ void ARuptureDrivePawn::Reset(){
  if(bShowroom||IsOnFoot())return;
  if(bMenuOpen)return;
  // Cancel a pending trip first; otherwise recover at the latest validated ground position.
- const FTransform Target=bTravelPending?BeforeTravel:(bHasSafeTransform?LastSafeTransform:Respawn);
+ // Back on the last road driven (within 500 m), otherwise the last safe spot: never inside a building.
+ const bool bRoad=bHasRoadTransform&&FVector::Dist2D(LastRoadTransform.GetLocation(),GetActorLocation())<50000.;
+ const FTransform Target=bTravelPending?BeforeTravel:bRoad?LastRoadTransform:(bHasSafeTransform?LastSafeTransform:Respawn);
  bTravelPending=false;
  Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);
  SetActorLocationAndRotation(Target.GetLocation(),FRotator(0,Target.Rotator().Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
