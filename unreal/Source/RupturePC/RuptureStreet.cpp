@@ -1,0 +1,591 @@
+// Street gameplay: on foot, cars, weapons, gun shops, bank robberies.
+#include "RuptureStreet.h"
+#include "RuptureDrive.h"
+#include "RuptureCareer.h"
+#include "RuptureRegion.h"
+#include "RuptureAudio.h"
+#include "Components/SceneComponent.h"
+#include "Components/BoxComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/AudioComponent.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/HUD.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Engine/Engine.h"
+#include "Engine/Canvas.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ReferenceSkeleton.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "EngineUtils.h"
+#include "CoreGlobals.h"
+
+namespace {
+FString StreetEuros(int32 V){return FString::Printf(TEXT("%d €"),V);}
+constexpr float StreetEnterRadius=450.f;   // cm, distance to a car door
+constexpr float StreetSiteRadius=700.f;    // cm, distance to a shop or bank entrance
+constexpr int32 StreetMaxParked=6;
+bool StreetGround(UWorld* World,FVector& P,const AActor* Ignore,float MaxStepUp){
+ FHitResult Hit;FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureFoot),true,Ignore);
+ FCollisionObjectQueryParams O;O.AddObjectTypesToQuery(ECC_WorldStatic);
+ if(World->LineTraceSingleByObjectType(Hit,P+FVector(0,0,MaxStepUp),P-FVector(0,0,800),O,Q)&&Hit.ImpactNormal.Z>.5f){P.Z=Hit.ImpactPoint.Z;return true;}
+ return false;
+}
+}
+
+// ------------------------------------------------------------------ walker
+ARuptureWalker::ARuptureWalker(){
+ PrimaryActorTick.bCanEverTick=false;
+ Root=CreateDefaultSubobject<USceneComponent>(TEXT("Root"));SetRootComponent(Root);Root->SetMobility(EComponentMobility::Movable);
+ Body=CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("Body"));Body->SetupAttachment(Root);Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ Arm=CreateDefaultSubobject<USpringArmComponent>(TEXT("Arm"));Arm->SetupAttachment(Root);Arm->SetUsingAbsoluteRotation(true);
+ Arm->TargetArmLength=330;Arm->TargetOffset=FVector(0,0,150);Arm->bDoCollisionTest=true;Arm->ProbeSize=14;
+ Arm->bEnableCameraLag=true;Arm->CameraLagSpeed=14;
+ Camera=CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));Camera->SetupAttachment(Arm,USpringArmComponent::SocketName);Camera->FieldOfView=78;
+ MuzzleFlash=CreateDefaultSubobject<UPointLightComponent>(TEXT("Muzzle"));MuzzleFlash->SetupAttachment(Root);
+ MuzzleFlash->SetRelativeLocation(FVector(60,25,140));MuzzleFlash->SetIntensityUnits(ELightUnits::Lumens);MuzzleFlash->SetIntensity(0.f);
+ MuzzleFlash->SetAttenuationRadius(900.f);MuzzleFlash->SetLightColor(FLinearColor(1,.75f,.35f));MuzzleFlash->SetCastShadows(false);
+}
+void ARuptureWalker::Setup(USkeletalMesh* Mesh,float ModelYawOffset){
+ Model=Mesh;YawOffset=ModelYawOffset;
+ if(Mesh){Body->SetSkeletalMesh(Mesh);Body->SetRelativeRotation(FRotator(0,YawOffset,0));}
+ Yaw=GetActorRotation().Yaw;Arm->SetWorldRotation(FRotator(Pitch,Yaw,0));
+}
+void ARuptureWalker::Look(float X,float Y,float Dt){
+ if(bLying)return;
+ LookIdle=FMath::Abs(X)>.01f||FMath::Abs(Y)>.01f?0.f:LookIdle+Dt;
+ Yaw=FMath::UnwindDegrees(Yaw+X*110.f*Dt);Pitch=FMath::Clamp(Pitch+Y*70.f*Dt,-65.f,35.f);
+ Arm->SetWorldRotation(FRotator(Pitch,Yaw,0));
+}
+FVector ARuptureWalker::AimDirection()const{return Camera->GetForwardVector();}
+FVector ARuptureWalker::MuzzleLocation()const{return GetActorLocation()+GetActorForwardVector()*55.f+GetActorRightVector()*22.f+FVector(0,0,140);}
+void ARuptureWalker::SetDead(bool bDead){
+ bLying=bDead;Speed=0;
+ Body->SetRelativeRotation(bDead?FRotator(0,YawOffset,90):FRotator(0,YawOffset,0));
+ Body->SetRelativeLocation(bDead?FVector(0,0,18):FVector::ZeroVector);
+}
+float ARuptureWalker::Walk(float Forward,float Right,bool bSprint,bool bAim,float Dt){
+ UWorld* World=GetWorld();if(!World||bLying)return 0.f;
+ const FVector Fwd=FRotator(0,Yaw,0).Vector(),Side=FRotator(0,Yaw+90.f,0).Vector();
+ FVector Wish=Fwd*Forward+Side*Right;const float Input=FMath::Min(1.f,float(Wish.Size2D()));
+ Wish=Wish.GetSafeNormal2D();
+ const float Max=bAim?190.f:bSprint?680.f:310.f;
+ Speed=FMath::FInterpConstantTo(Speed,Max*Input,Dt,Input>0?1400.f:2200.f);
+ // Face the movement, or the camera while aiming.
+ const float WantYaw=bAim?Yaw:(Input>.05f?Wish.Rotation().Yaw:GetActorRotation().Yaw);
+ SetActorRotation(FMath::RInterpTo(GetActorRotation(),FRotator(0,WantYaw,0),Dt,bAim?20.f:9.f));
+ // GTA-style camera: once the mouse is left alone, it swings back behind the walker
+ // (not when walking back towards the camera, which would spin the walker round).
+ if(!bAim&&Input>.05f&&Forward>-.3f&&LookIdle>.4f){
+  const float Behind=GetActorRotation().Yaw;
+  Yaw=FMath::UnwindDegrees(Yaw+FMath::FindDeltaAngleDegrees(Yaw,Behind)*FMath::Min(1.f,Dt*(bSprint?3.2f:2.4f)));
+  Arm->SetWorldRotation(FRotator(Pitch,Yaw,0));
+ }
+ Arm->TargetArmLength=FMath::FInterpTo(Arm->TargetArmLength,bAim?170.f:ArmLength,Dt,10.f);
+ Arm->SocketOffset=FMath::VInterpTo(Arm->SocketOffset,bAim?FVector(0,60,10):FVector::ZeroVector,Dt,10.f);
+ if(Speed>1.f&&Input>.05f){
+  const FVector From=GetActorLocation();
+  FVector Delta=Wish*Speed*Dt;
+  // Walls, cars and buildings stop the walker; slide along them.
+  FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureWalk),false,this);
+  FCollisionObjectQueryParams O;O.AddObjectTypesToQuery(ECC_WorldStatic);O.AddObjectTypesToQuery(ECC_WorldDynamic);O.AddObjectTypesToQuery(ECC_PhysicsBody);O.AddObjectTypesToQuery(ECC_Vehicle);
+  const FVector Chest(0,0,95);
+  for(int32 Try=0;Try<2;++Try){
+   FHitResult Hit;
+   if(!World->SweepSingleByObjectType(Hit,From+Chest,From+Chest+Delta,FQuat::Identity,O,FCollisionShape::MakeSphere(32.f),Q))break;
+   if(Try==1){Delta=FVector::ZeroVector;break;}
+   const FVector N=FVector(Hit.ImpactNormal.X,Hit.ImpactNormal.Y,0).GetSafeNormal();
+   Delta=FVector::VectorPlaneProject(Delta,N)*.9f;
+  }
+  FVector To=From+Delta;
+  if(!Delta.IsNearlyZero()){
+   if(StreetGround(World,To,this,70.f))SetActorLocation(To);
+   else{FVector Far=To;if(RuptureRoadGround(World,Far,this)&&Far.Z<From.Z+70.f)SetActorLocation(Far);}
+  }
+ }else{
+  FVector P=GetActorLocation();if(StreetGround(World,P,this,70.f))SetActorLocation(P);
+ }
+ Animate(Dt);
+ return SpeedKmh();
+}
+void ARuptureWalker::Animate(float Dt){
+ if(!Model||bLying)return;
+ const FReferenceSkeleton& Ref=Model->GetRefSkeleton();const TArray<FTransform>& Base=Ref.GetRefBonePose();
+ if(Body->BoneSpaceTransforms.Num()!=Base.Num())return;
+ WalkPhase+=Dt*Speed*.047f;
+ const float Amp=FMath::Clamp(Speed/310.f,0.f,1.6f);
+ Body->BoneSpaceTransforms=Base;
+ if(Amp>.02f){
+  TArray<FTransform> Pose;Pose.SetNum(Base.Num());
+  for(int32 J=0;J<Base.Num();++J){const int32 Parent=Ref.GetParentIndex(J);Pose[J]=Parent>=0?Base[J]*Pose[Parent]:Base[J];}
+  const FVector Side=FRotator(0,-YawOffset,0).RotateVector(FVector::RightVector);
+  for(int32 J=0;J<Base.Num();++J){
+   const FString Name=Ref.GetBoneName(J).ToString();const bool Negative=Name.EndsWith(TEXT(".N"))||Name.EndsWith(TEXT("_N"));
+   const double Wave=FMath::Sin(WalkPhase+(Negative?0:PI));double Angle=0;
+   if(Name.StartsWith(TEXT("Thigh")))Angle=Wave*20*Amp;else if(Name.StartsWith(TEXT("Shin")))Angle=FMath::Max(0.,-Wave)*28*Amp;else if(Name.StartsWith(TEXT("UpperArm")))Angle=-Wave*15*Amp;else continue;
+   const FVector Axis=Pose[J].GetRotation().UnrotateVector(Side).GetSafeNormal();
+   Body->BoneSpaceTransforms[J].SetRotation((Base[J].GetRotation()*FQuat(Axis,FMath::DegreesToRadians(Angle))).GetNormalized());
+  }
+ }
+ Body->MarkRefreshTransformDirty();
+}
+
+// ------------------------------------------------------------------ traffic hooks
+AActor* ARuptureTraffic::NearestCar(const FVector& P,float MaxDist,int32& OutModel,bool& bHasDriver)const{
+ AActor* Best=nullptr;float BestD=MaxDist;
+ for(const FAgent& A:Agents){
+  AActor* Actor=A.Actor.Get();if(!Actor||A.bPedestrian)continue;
+  const float D=FVector::Dist(Actor->GetActorLocation(),P);
+  if(D<BestD){BestD=D;Best=Actor;OutModel=A.Model;bHasDriver=!A.bCrashed;}
+ }
+ return Best;
+}
+void ARuptureTraffic::TakeCar(AActor* Car,bool bEjectDriver){
+ for(FAgent& A:Agents)if(A.Actor.Get()==Car){
+  const FVector Door=Car->GetActorLocation()-Car->GetActorRightVector()*150.f;
+  if(bEjectDriver){
+   // The driver gets out and runs away from the player.
+   const FVector Away=(-Car->GetActorRightVector()+Car->GetActorForwardVector()*.4f).GetSafeNormal2D();
+   SpawnRunner(Door,Door+Away*5500.f);
+  }
+  Car->Destroy();A.Actor=nullptr;break;
+ }
+}
+AActor* ARuptureTraffic::SpawnRunner(const FVector& From,const FVector& To){
+ if(!HumanModel)return nullptr;
+ FVector P=From;if(!Ground(P,nullptr))return nullptr;
+ FActorSpawnParameters Params;Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+ AActor* A=GetWorld()->SpawnActor<AActor>(AActor::StaticClass(),P,FRotator(0,(To-From).Rotation().Yaw,0),Params);if(!A)return nullptr;
+ UBoxComponent* Root=NewObject<UBoxComponent>(A);A->SetRootComponent(Root);Root->InitBoxExtent(FVector(20,20,80));Root->SetMobility(EComponentMobility::Movable);Root->SetCollisionProfileName(TEXT("NoCollision"));A->AddInstanceComponent(Root);Root->RegisterComponent();
+ A->SetActorLocationAndRotation(P,FRotator(0,(To-From).Rotation().Yaw,0));
+ UPoseableMeshComponent* Human=NewObject<UPoseableMeshComponent>(A);Human->SetupAttachment(Root);Human->SetSkeletalMesh(HumanModel);Human->SetRelativeRotation(FRotator(0,ModelYawOffset,0));Human->SetCollisionEnabled(ECollisionEnabled::NoCollision);A->AddInstanceComponent(Human);Human->RegisterComponent();
+ FAgent Agent;Agent.Actor=A;Agent.bPedestrian=true;Agent.bFlee=true;Agent.Speed=420.f;
+ Agent.Path.Points={P,To};Agent.Path.RouteId=FString::Printf(TEXT("runner_%d"),FMath::Rand());
+ Agents.Add(MoveTemp(Agent));
+ return A;
+}
+bool ARuptureTraffic::ShootPedestrian(const FVector& Start,const FVector& End,FVector& OutHit){
+ int32 Best=INDEX_NONE;float BestT=2.f;
+ const FVector Ray=End-Start;const float Len=FMath::Max(1.f,float(Ray.Size()));
+ for(int32 I=0;I<Agents.Num();++I){
+  const FAgent& A=Agents[I];AActor* Actor=A.Actor.Get();if(!Actor||!A.bPedestrian||A.bDead)continue;
+  const FVector Feet=Actor->GetActorLocation(),Head=Feet+FVector(0,0,175);
+  FVector OnRay,OnBody;FMath::SegmentDistToSegment(Start,End,Feet,Head,OnRay,OnBody);
+  if(FVector::Dist(OnRay,OnBody)>38.f)continue;
+  const float T=FVector::Dist(Start,OnRay)/Len;
+  if(T<BestT){BestT=T;Best=I;OutHit=OnRay;}
+ }
+ if(Best==INDEX_NONE)return false;
+ FAgent& A=Agents[Best];A.bDead=true;A.Speed=0;A.Wait=0;
+ if(AActor* Actor=A.Actor.Get())if(UPoseableMeshComponent* Human=Actor->FindComponentByClass<UPoseableMeshComponent>()){
+  Human->SetRelativeRotation(FRotator(0,ModelYawOffset,90));Human->SetRelativeLocation(FVector(0,0,18));
+ }
+ Panic(OutHit,4500.f);
+ return true;
+}
+void ARuptureTraffic::Panic(const FVector& Where,float Radius){
+ for(FAgent& A:Agents){
+  AActor* Actor=A.Actor.Get();if(!Actor||!A.bPedestrian||A.bDead||A.bFlee)continue;
+  const FVector P=Actor->GetActorLocation();if(FVector::Dist2D(P,Where)>Radius)continue;
+  const FVector Away=(P-Where).GetSafeNormal2D();
+  A.bFlee=true;A.Path.Points={P,P+(Away.IsNearlyZero()?Actor->GetActorForwardVector():Away)*6000.f};A.Segment=0;A.Along=0;
+ }
+}
+int32 ARuptureTraffic::CountPedestriansNear(const FVector& Where,float Radius)const{
+ int32 N=0;for(const FAgent& A:Agents)if(A.Actor.IsValid()&&A.bPedestrian&&!A.bDead&&FVector::Dist2D(A.Actor->GetActorLocation(),Where)<Radius)++N;return N;
+}
+
+// ------------------------------------------------------------------ street
+ARuptureStreet::ARuptureStreet(){
+ PrimaryActorTick.bCanEverTick=true;PrimaryActorTick.TickGroup=TG_PostPhysics;
+ SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
+ Tracer=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Tracer"));Tracer->SetupAttachment(GetRootComponent());
+ Tracer->SetCollisionEnabled(ECollisionEnabled::NoCollision);Tracer->SetCastShadow(false);Tracer->SetHiddenInGame(true);Tracer->SetUsingAbsoluteLocation(true);Tracer->SetUsingAbsoluteRotation(true);Tracer->SetUsingAbsoluteScale(true);
+ // Weapons sold in the gun shops. Damage against 100 health; ammo packs are bought separately.
+ auto Add=[this](const TCHAR* Name,int32 Price,int32 Damage,int32 Pellets,int32 Clip,int32 AmmoPrice,int32 Calibre,float Range,float Spread,float Interval,bool bAuto){
+  FWeapon W;W.Name=Name;W.Price=Price;W.Damage=Damage;W.Pellets=Pellets;W.Clip=Clip;W.AmmoPrice=AmmoPrice;W.Calibre=Calibre;W.Range=Range;W.Spread=Spread;W.Interval=Interval;W.bAuto=bAuto;Weapons.Add(W);
+ };
+ Add(TEXT("Pistolet 9 mm"),1500,40,1,15,150,0,6000.f,.8f,.28f,false);
+ Add(TEXT("Fusil à pompe"),4500,22,8,8,300,1,2600.f,5.f,.9f,false);
+ Add(TEXT("Fusil d'assaut"),12000,30,1,30,500,2,9000.f,1.6f,.11f,true);
+}
+void ARuptureStreet::BeginPlay(){
+ Super::BeginPlay();
+ URuptureSynth* Synth=nullptr;ShotAudio=RuptureMakeSynthSound(this,URuptureSynth::Gunshot,false,Synth);ShotSynth=Synth;
+ if(ShotSynth)ShotSynth->Volume=.85f;
+ LoadWeapons();
+}
+void ARuptureStreet::Init(ARuptureDrivePawn* InPawn){
+ Pawn=InPawn;
+ if(Pawn&&Pawn->GetCubeMesh())Tracer->SetStaticMesh(Pawn->GetCubeMesh());
+ if(Pawn&&Pawn->GetBeaconMaterial()){
+  UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Pawn->GetBeaconMaterial(),this);
+  M->SetVectorParameterValue(TEXT("Color"),FLinearColor(1.f,.85f,.4f));Tracer->SetMaterial(0,M);
+ }
+}
+int32 ARuptureStreet::Money()const{const ARuptureCareer* C=Pawn?Pawn->GetCareer():nullptr;return C?C->GetMoney():0;}
+bool ARuptureStreet::Spend(int32 Price){
+ ARuptureCareer* C=Pawn?Pawn->GetCareer():nullptr;if(!C||C->GetMoney()<Price)return false;
+ C->AddMoney(-Price);return true;
+}
+void ARuptureStreet::Earn(int32 Amount,const FString& Why){
+ if(ARuptureCareer* C=Pawn?Pawn->GetCareer():nullptr){C->AddMoney(Amount);Say(FString::Printf(TEXT("%s  +%s"),*Why,*StreetEuros(Amount)),2.5f);}
+}
+void ARuptureStreet::Crime(int32 Stars,const FString& Why){if(ARuptureCareer* C=Pawn?Pawn->GetCareer():nullptr)C->ReportCrime(Stars,Why);}
+
+// Owned weapons and ammunition: Saved/Rupture/street.txt, "w=0,2" and "a=0:45,2:120".
+void ARuptureStreet::LoadWeapons(){
+ FString Text;if(!FFileHelper::LoadFileToString(Text,*(FPaths::ProjectSavedDir()/TEXT("Rupture/street.txt"))))return;
+ TArray<FString> Lines;Text.ParseIntoArrayLines(Lines);
+ for(const FString& L:Lines){
+  FString Key,Value;if(!L.Split(TEXT("="),&Key,&Value))continue;
+  TArray<FString> Items;Value.ParseIntoArray(Items,TEXT(","));
+  for(const FString& It:Items){
+   if(Key==TEXT("w")){const int32 W=FCString::Atoi(*It);if(Weapons.IsValidIndex(W))Owned.AddUnique(W);}
+   else if(Key==TEXT("a")){FString A,B;if(It.Split(TEXT(":"),&A,&B))Ammo.Add(FCString::Atoi(*A),FCString::Atoi(*B));}
+  }
+ }
+ if(Owned.Num()>0)Current=Owned[0];
+}
+void ARuptureStreet::SaveWeapons()const{
+ FString W,A;
+ for(int32 I:Owned)W+=FString::Printf(TEXT("%s%d"),W.IsEmpty()?TEXT(""):TEXT(","),I);
+ for(const auto& P:Ammo)A+=FString::Printf(TEXT("%s%d:%d"),A.IsEmpty()?TEXT(""):TEXT(","),P.Key,P.Value);
+ FFileHelper::SaveStringToFile(FString::Printf(TEXT("w=%s\na=%s\n"),*W,*A),*(FPaths::ProjectSavedDir()/TEXT("Rupture/street.txt")));
+}
+
+// One bank per town of the region, a gun shop in every third town.
+void ARuptureStreet::PlaceSites(){
+ ARuptureRegion* Region=Pawn?Pawn->GetRegion():nullptr;
+ if(bSitesPlaced||!Region||Region->GetDestinations().Num()==0)return;
+ const TArray<FRuptureDestination>& Towns=Region->GetDestinations();
+ for(int32 I=0;I<Towns.Num();++I){
+  const FRuptureDestination& T=Towns[I];
+  const FVector Right=FRotator(0,T.Yaw+90.f,0).Vector();
+  FSite Bank;Bank.bBank=true;Bank.Town=T.Name;Bank.Name=FString::Printf(TEXT("Banque - %s"),*T.Name);Bank.Where=T.Position+Right*1600.f;Sites.Add(Bank);
+  if(I%3==0){FSite Gun;Gun.Town=T.Name;Gun.Name=FString::Printf(TEXT("Armurerie - %s"),*T.Name);Gun.Where=T.Position-Right*1600.f+FRotator(0,T.Yaw,0).Vector()*2500.f;Sites.Add(Gun);}
+ }
+ bSitesPlaced=true;
+ UE_LOG(LogTemp,Display,TEXT("Rupture: street placed %d banks and gun shops"),Sites.Num());
+}
+int32 ARuptureStreet::NearestSite(float MaxCm)const{
+ if(!Walker)return INDEX_NONE;
+ int32 Best=INDEX_NONE;float BestD=MaxCm;
+ for(int32 I=0;I<Sites.Num();++I){const float D=FVector::Dist2D(Sites[I].Where,Walker->GetActorLocation());if(D<BestD){BestD=D;Best=I;}}
+ return Best;
+}
+
+void ARuptureStreet::SpawnParked(const FTransform& Where,int32 Model){
+ ARuptureTraffic* Traffic=Pawn?Pawn->GetTraffic():nullptr;if(!Traffic||!Traffic->GetModel(Model))return;
+ FVector P=Where.GetLocation();if(!RuptureRoadGround(GetWorld(),P,Pawn))return;P.Z+=70.f;
+ FActorSpawnParameters Params;Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+ AActor* A=GetWorld()->SpawnActor<AActor>(AActor::StaticClass(),P,FRotator(0,Where.Rotator().Yaw,0),Params);if(!A)return;
+ UBoxComponent* Box=NewObject<UBoxComponent>(A);A->SetRootComponent(Box);Box->InitBoxExtent(FVector(202,85,28));Box->SetMobility(EComponentMobility::Movable);Box->SetCollisionProfileName(TEXT("BlockAllDynamic"));A->AddInstanceComponent(Box);Box->RegisterComponent();
+ A->SetActorLocationAndRotation(P,FRotator(0,Where.Rotator().Yaw,0));
+ UStaticMeshComponent* Car=NewObject<UStaticMeshComponent>(A);Car->SetupAttachment(Box);A->AddInstanceComponent(Car);Car->RegisterComponent();
+ RuptureFitCar(Car,Traffic->GetModel(Model),-70,Traffic->ModelYawOffset);
+ FParked Entry;Entry.Actor=A;Entry.Model=Model;Parked.Add(Entry);
+ Parked.RemoveAll([](const FParked& E){return !E.Actor.IsValid();});
+ while(Parked.Num()>StreetMaxParked){if(AActor* Old=Parked[0].Actor.Get())Old->Destroy();Parked.RemoveAt(0);}
+}
+AActor* ARuptureStreet::NearestParked(const FVector& P,float MaxCm,int32& OutModel,int32& OutIndex)const{
+ AActor* Best=nullptr;float BestD=MaxCm;
+ for(int32 I=0;I<Parked.Num();++I){AActor* A=Parked[I].Actor.Get();if(!A)continue;const float D=FVector::Dist(A->GetActorLocation(),P);if(D<BestD){BestD=D;Best=A;OutModel=Parked[I].Model;OutIndex=I;}}
+ return Best;
+}
+
+bool ARuptureStreet::TryExitCar(){
+ if(!Pawn||Walker)return false;
+ ARuptureCareer* Career=Pawn->GetCareer();ARuptureTraffic* Traffic=Pawn->GetTraffic();
+ if(Pawn->IsLoading()||Pawn->IsInShowroom()||Pawn->IsDrowning()||Pawn->IsMenuOpen())return false;
+ if(Career&&(Career->LocksPlayer()||Career->IsCinematic()||Career->IsRacing()||Career->IsInGarage())){Say(TEXT("Impossible de descendre pendant une course"));return false;}
+ if(Pawn->SpeedKmh()>10.f){Say(TEXT("Arrête-toi pour descendre"),1.5f);return false;}
+ if(!Traffic||!Traffic->HumanModel){Say(TEXT("Modèle de personnage introuvable"));return false;}
+ // Driver's door: left side of the car.
+ FVector Door=Pawn->GetActorLocation()-Pawn->GetActorRightVector()*190.f;
+ if(!StreetGround(GetWorld(),Door,Pawn,250.f)&&!RuptureRoadGround(GetWorld(),Door,Pawn)){Say(TEXT("Pas de place pour descendre ici"));return false;}
+ FActorSpawnParameters Params;Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+ Walker=GetWorld()->SpawnActor<ARuptureWalker>(ARuptureWalker::StaticClass(),Door,FRotator(0,Pawn->GetActorRotation().Yaw,0),Params);
+ if(!Walker)return false;
+ Walker->Setup(Traffic->HumanModel,Traffic->ModelYawOffset);
+ if(APlayerController* PC=GetWorld()->GetFirstPlayerController())PC->SetViewTargetWithBlend(Walker,.45f,VTBlend_Cubic);
+ UE_LOG(LogTemp,Display,TEXT("Rupture: player on foot at %s"),*Door.ToCompactString());
+ return true;
+}
+void ARuptureStreet::ReturnToCar(){
+ if(!Walker)return;
+ bShopOpen=false;RobSite=-1;bTrigger=false;
+ Walker->Destroy();Walker=nullptr;
+ if(APlayerController* PC=GetWorld()->GetFirstPlayerController())if(Pawn&&PC->GetViewTarget()!=Pawn)PC->SetViewTargetWithBlend(Pawn,.4f,VTBlend_Cubic);
+}
+bool ARuptureStreet::TryEnterCar(){
+ if(!Pawn||!Walker||bShopOpen)return false;
+ const FVector P=Walker->GetActorLocation();
+ // Own car first.
+ if(FVector::Dist(P,Pawn->GetActorLocation())<StreetEnterRadius){ReturnToCar();return true;}
+ ARuptureTraffic* Traffic=Pawn->GetTraffic();
+ int32 Model=0,ParkedIndex=INDEX_NONE;bool bDriver=false;
+ AActor* Car=Traffic?Traffic->NearestCar(P,StreetEnterRadius,Model,bDriver):nullptr;
+ bool bParkedCar=false;
+ if(!Car){Car=NearestParked(P,StreetEnterRadius,Model,ParkedIndex);bParkedCar=Car!=nullptr;}
+ if(!Car){Say(TEXT("Aucune voiture à portée"),1.5f);return false;}
+ const FTransform Target(FRotator(0,Car->GetActorRotation().Yaw,0),Car->GetActorLocation());
+ // The car the player leaves stays parked where it is.
+ SpawnParked(Pawn->GetActorTransform(),Pawn->GetCarIndex());
+ const FString Name=Traffic&&Traffic->CarNames.IsValidIndex(Model)?Traffic->CarNames[Model]:FString();
+ if(bParkedCar){Car->Destroy();if(Parked.IsValidIndex(ParkedIndex))Parked.RemoveAt(ParkedIndex);}
+ else Traffic->TakeCar(Car,bDriver);
+ Pawn->SwapIntoCar(Target,Model);
+ ReturnToCar();
+ // Witnesses: a driver thrown out calls the police more often than a broken window.
+ ARuptureCareer* Career=Pawn->GetCareer();
+ const bool bCopsNear=Career&&Career->NearestCopCm(P)<15000.f;
+ const int32 Witnesses=Traffic?Traffic->CountPedestriansNear(P,3000.f):0;
+ if(!bParkedCar&&bDriver){
+  Say(TEXT("Voiture volée - le conducteur s'enfuit"));
+  if(bCopsNear||FMath::FRand()<.35f+.1f*Witnesses)Crime(1,TEXT("Vol de voiture signalé"));
+ }else if(bParkedCar){
+  Say(TEXT("Tu reprends la voiture garée"),2.f);
+ }else{
+  Say(TEXT("Voiture accidentée récupérée"),2.f);
+  if(bCopsNear)Crime(1,TEXT("Vol de voiture"));
+ }
+ UE_LOG(LogTemp,Display,TEXT("Rupture: player took car %d (%s)"),Model,*Name);
+ return true;
+}
+
+void ARuptureStreet::NextWeapon(){
+ if(!Walker||Owned.Num()==0)return;
+ const int32 I=Owned.Find(Current);Current=Owned[(I+1)%Owned.Num()];
+ Say(Weapons[Current].Name,1.2f);
+}
+void ARuptureStreet::Fire(bool bPressed){
+ bTrigger=bPressed&&Walker!=nullptr;
+ if(!bPressed||!Walker||bShopOpen)return;
+ if(Current<0){Say(TEXT("Pas d'arme - achète-en une à l'armurerie"),2.f);return;}
+ if(FireCooldown<=0)Shoot();
+}
+void ARuptureStreet::Shoot(){
+ if(!Walker||!Weapons.IsValidIndex(Current))return;
+ const FWeapon& W=Weapons[Current];
+ int32& Left=Ammo.FindOrAdd(Current);
+ if(Left<=0){Say(TEXT("Plus de munitions - passe à l'armurerie"),1.5f);bTrigger=false;return;}
+ --Left;FireCooldown=W.Interval;
+ if(ShotSynth){ShotSynth->Calibre=W.Calibre;ShotSynth->Shots.fetch_add(1);}
+ Walker->MuzzleFlash->SetIntensity(60000.f);TracerClock=.05f;
+ const FVector Eye=Walker->Camera->GetComponentLocation(),Dir=Walker->AimDirection(),Muzzle=Walker->MuzzleLocation();
+ ARuptureTraffic* Traffic=Pawn->GetTraffic();ARuptureCareer* Career=Pawn->GetCareer();
+ FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureShot),true,Walker);Q.AddIgnoredActor(Pawn);
+ int32 Kills=0;bool bCop=false;FVector Impact=Eye+Dir*W.Range;
+ for(int32 Pellet=0;Pellet<W.Pellets;++Pellet){
+  const FVector Ray=FMath::VRandCone(Dir,FMath::DegreesToRadians(W.Spread));
+  FVector End=Eye+Ray*W.Range;FHitResult Hit;
+  if(GetWorld()->LineTraceSingleByChannel(Hit,Eye,End,ECC_Visibility,Q))End=Hit.ImpactPoint;
+  FVector Body;
+  if(Traffic&&Traffic->ShootPedestrian(Eye,End,Body)){++Kills;End=Body;}
+  else if(Career&&Career->ShootCop(Eye,End,W.Damage,Body)){bCop=true;End=Body;}
+  if(Pellet==0)Impact=End;
+ }
+ // Tracer from the muzzle to the first impact.
+ const FVector Span=Impact-Muzzle;const float Len=Span.Size();
+ if(Len>10.f){Tracer->SetWorldLocationAndRotation(Muzzle+Span*.5f,Span.Rotation());Tracer->SetWorldScale3D(FVector(Len/100.f,.015f,.015f));Tracer->SetHiddenInGame(false);}
+ // Gunfire in town brings the police.
+ const FVector P=Walker->GetActorLocation();
+ if(Traffic)Traffic->Panic(P,5000.f);
+ if(Kills>0){
+  for(int32 K=0;K<Kills;++K)Earn(FMath::RandRange(20,180),TEXT("Portefeuille"));
+  Crime(2,TEXT("Agression d'un passant"));
+ }else if(bCop){
+  Crime(3,TEXT("Tir sur la police"));
+ }else if((Traffic&&Traffic->CountPedestriansNear(P,5000.f)>0)||(Career&&Career->NearestCopCm(P)<10000.f)){
+  Crime(1,TEXT("Coups de feu signalés"));
+ }
+}
+
+bool ARuptureStreet::Interact(){
+ if(!Walker)return false;
+ if(bShopOpen)return true;
+ PlaceSites();
+ const int32 S=NearestSite(StreetSiteRadius);if(S==INDEX_NONE)return false;
+ FSite& Site=Sites[S];
+ if(!Site.bBank){bShopOpen=true;ShopRow=0;ShopSite=S;ShopOpenedFrame=GFrameCounter;return true;}
+ if(RobSite!=INDEX_NONE)return true;
+ if(Current<0){Say(TEXT("Il te faut une arme pour braquer la banque"));return true;}
+ if(Site.Cooldown>0){Say(TEXT("Cette banque vient d'être braquée, reviens plus tard"));return true;}
+ RobSite=S;RobClock=0;
+ Say(TEXT("BRAQUAGE ! Reste au comptoir pendant que le coffre s'ouvre"),4.f);
+ Crime(2,TEXT("Braquage de banque en cours"));
+ return true;
+}
+bool ARuptureStreet::HandleUI(int32 Key){
+ if(!bShopOpen)return false;
+ const int32 Rows=Weapons.Num()+1;
+ if(Key==0)ShopRow=(ShopRow+Rows-1)%Rows;
+ else if(Key==1)ShopRow=(ShopRow+1)%Rows;
+ else if(Key==5)bShopOpen=false;
+ else if(Key==4){
+  if(GFrameCounter==ShopOpenedFrame)return true;
+  if(ShopRow>=Weapons.Num()){bShopOpen=false;return true;}
+  const FWeapon& W=Weapons[ShopRow];
+  if(!Owned.Contains(ShopRow)){
+   if(!Spend(W.Price)){Say(TEXT("Pas assez d'argent"),1.5f);return true;}
+   Owned.Add(ShopRow);Ammo.FindOrAdd(ShopRow)+=W.Clip*3;Current=ShopRow;
+   Say(FString::Printf(TEXT("%s acheté"),*W.Name));
+  }else{
+   if(!Spend(W.AmmoPrice)){Say(TEXT("Pas assez d'argent"),1.5f);return true;}
+   Ammo.FindOrAdd(ShopRow)+=W.Clip*4;Say(TEXT("Munitions achetées"),1.5f);
+  }
+  SaveWeapons();
+ }
+ return true;
+}
+void ARuptureStreet::TickRobbery(float Dt){
+ if(RobSite==INDEX_NONE||!Walker)return;
+ FSite& Site=Sites[RobSite];
+ if(FVector::Dist2D(Site.Where,Walker->GetActorLocation())>1400.f){RobSite=-1;Say(TEXT("Braquage raté - tu as quitté la banque"));return;}
+ RobClock+=Dt;
+ if(RobClock>=12.f){
+  const int32 Loot=FMath::RandRange(6000,15000);
+  Earn(Loot,TEXT("BRAQUAGE RÉUSSI"));
+  Crime(4,TEXT("Braquage de banque"));
+  Site.Cooldown=600.f;RobSite=-1;
+  if(Pawn&&Pawn->GetTraffic())Pawn->GetTraffic()->Panic(Site.Where,6000.f);
+ }
+}
+void ARuptureStreet::TickDanger(float Dt){
+ ARuptureCareer* Career=Pawn?Pawn->GetCareer():nullptr;
+ if(!Walker||!Career)return;
+ HurtClock=FMath::Max(0.f,HurtClock-Dt);
+ // From three stars, officers shoot at a player on foot within 25 m.
+ if(Career->GetHeat()>=3&&Career->NearestCopCm(Walker->GetActorLocation())<2500.f){
+  RegenClock=0;
+  if(FMath::FRand()<Dt*1.4f){Health-=FMath::RandRange(6,12);HurtClock=.35f;if(ShotSynth){ShotSynth->Calibre=0;ShotSynth->Shots.fetch_add(1);}}
+ }else{
+  RegenClock+=Dt;if(RegenClock>6.f)Health=FMath::Min(100.f,Health+Dt*5.f);
+ }
+ if(Health<=0)Wasted();
+}
+void ARuptureStreet::Wasted(){
+ ARuptureCareer* Career=Pawn?Pawn->GetCareer():nullptr;
+ const int32 Bill=FMath::Min(Money(),1000);
+ if(Career){Career->AddMoney(-Bill);Career->Surrender();}
+ Health=100;
+ Say(FString::Printf(TEXT("HOSPITALISÉ - frais médicaux %s"),*StreetEuros(Bill)),5.f);
+ ReturnToCar();
+}
+
+void ARuptureStreet::Tick(float Dt){
+ Super::Tick(Dt);Dt=FMath::Min(Dt,.1f);
+ if(!Pawn)return;
+ MessageClock=FMath::Max(0.f,MessageClock-Dt);
+ FireCooldown=FMath::Max(0.f,FireCooldown-Dt);
+ for(FSite& S:Sites)S.Cooldown=FMath::Max(0.f,S.Cooldown-Dt);
+ if(TracerClock>0){TracerClock-=Dt;if(TracerClock<=0){Tracer->SetHiddenInGame(true);if(Walker)Walker->MuzzleFlash->SetIntensity(0.f);}}
+ if(!Pawn->IsLoading())PlaceSites();
+ // Markers around the player (shops and banks), within 2.5 km.
+ const FVector Focus=Pawn->PlayerLocation();
+ ARuptureRegion* Region=Pawn->GetRegion();
+ for(FSite& S:Sites){
+  const float D=FVector::Dist2D(S.Where,Focus);
+  if(D<250000.f&&!S.Beacon.IsValid()&&Region&&Region->IsPositionStreamed(S.Where)){
+   FVector P=S.Where;
+   if(RuptureRoadGround(GetWorld(),P,Pawn)){
+    S.Where=P;
+    FActorSpawnParameters Params;Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    if(ARuptureBeacon* B=GetWorld()->SpawnActor<ARuptureBeacon>(ARuptureBeacon::StaticClass(),P,FRotator::ZeroRotator,Params)){
+     B->Setup(Pawn->GetBeaconMesh(),Pawn->GetBeaconMaterial(),S.bBank?FLinearColor(1,.78f,.1f):FLinearColor(1,.25f,.1f),3.f,1.2f);
+     S.Beacon=B;
+    }
+   }
+  }else if(D>300000.f&&S.Beacon.IsValid()){S.Beacon->Destroy();S.Beacon=nullptr;}
+ }
+ Prompt.Reset();
+ if(!Walker){
+  if(!Pawn->IsLoading()&&!Pawn->IsInShowroom()&&Pawn->SpeedKmh()<10.f)Prompt=TEXT("F : descendre de la voiture");
+  return;
+ }
+ // Back behind the wheel for races, cinematics and the garage.
+ if(ARuptureCareer* Career=Pawn->GetCareer())if(Career->LocksPlayer()||Career->IsCinematic()||Career->IsInGarage()){ReturnToCar();return;}
+ float Fwd=0,Right=0,LX=0,LY=0;bool bSprint=false,bAim=false;
+ Pawn->GetFootInput(Fwd,Right,LX,LY,bSprint,bAim);
+ if(bShopOpen){Fwd=Right=0;}
+ Walker->Look(LX,LY,Dt);
+ Walker->Walk(Fwd,Right,bSprint,bAim,Dt);
+ if(bTrigger&&Weapons.IsValidIndex(Current)&&Weapons[Current].bAuto&&FireCooldown<=0)Shoot();
+ TickRobbery(Dt);
+ TickDanger(Dt);
+ if(!Walker)return;
+ // Contextual prompt.
+ const FVector P=Walker->GetActorLocation();
+ const int32 S=NearestSite(StreetSiteRadius);
+ if(S!=INDEX_NONE)Prompt=Sites[S].bBank?FString::Printf(TEXT("E : braquer la %s"),*Sites[S].Name.ToLower()):FString::Printf(TEXT("E : entrer - %s"),*Sites[S].Name);
+ else if(FVector::Dist(P,Pawn->GetActorLocation())<StreetEnterRadius)Prompt=TEXT("F : monter dans ta voiture");
+ else{
+  int32 Model=0,Index=0;bool bDriver=false;
+  if(Pawn->GetTraffic()&&Pawn->GetTraffic()->NearestCar(P,StreetEnterRadius,Model,bDriver))Prompt=bDriver?TEXT("F : voler la voiture (éjecter le conducteur)"):TEXT("F : prendre la voiture");
+  else if(NearestParked(P,StreetEnterRadius,Model,Index))Prompt=TEXT("F : prendre la voiture garée");
+ }
+}
+
+void ARuptureStreet::DrawHUD(AHUD* HUD,UCanvas* Canvas){
+ if(!HUD||!Canvas||!GEngine)return;
+ UFont* Big=GEngine->GetLargeFont();UFont* Small=GEngine->GetSmallFont();
+ const float W=Canvas->ClipX,H=Canvas->ClipY;
+ float TW=0,TH=0;
+ if(!Prompt.IsEmpty()&&!bShopOpen){
+  HUD->GetTextSize(Prompt,TW,TH,Big,1.15f);
+  HUD->DrawRect(FLinearColor(0,0,0,.55f),(W-TW)*.5f-14,H*.62f-8,TW+28,TH+16);
+  HUD->DrawText(Prompt,FLinearColor(.4f,1,.6f,1),(W-TW)*.5f,H*.62f,Big,1.15f);
+ }
+ if(MessageClock>0&&!Message.IsEmpty()){
+  HUD->GetTextSize(Message,TW,TH,Big,1.3f);
+  HUD->DrawText(Message,FLinearColor(1,.85f,.3f,1),(W-TW)*.5f,H*.22f,Big,1.3f);
+ }
+ if(!Walker)return;
+ // Health, money, weapon: top right.
+ const float X=W-330.f,Y=140.f;
+ HUD->DrawRect(FLinearColor(0,0,0,.6f),X,Y,300,96);
+ HUD->DrawText(TEXT("SANTÉ"),FLinearColor::White,X+12,Y+10,Small,1.f);
+ HUD->DrawRect(FLinearColor(.25f,.05f,.05f,1),X+80,Y+14,205,10);
+ HUD->DrawRect(Health>35?FLinearColor(.3f,.95f,.4f,1):FLinearColor(1,.25f,.2f,1),X+80,Y+14,205*FMath::Clamp(Health/100.f,0.f,1.f),10);
+ HUD->DrawText(StreetEuros(Money()),FLinearColor(.45f,1,.55f,1),X+12,Y+34,Big,1.f);
+ const FString Gun=Weapons.IsValidIndex(Current)?FString::Printf(TEXT("%s   %d"),*Weapons[Current].Name,Ammo.FindRef(Current)):TEXT("Mains nues");
+ HUD->DrawText(Gun,FLinearColor::White,X+12,Y+68,Small,1.1f);
+ if(HurtClock>0)HUD->DrawRect(FLinearColor(.8f,0,0,.25f*HurtClock/.35f),0,0,W,H);
+ // Crosshair.
+ if(Weapons.IsValidIndex(Current)){
+  const float CX=W*.5f,CY=H*.5f;const FLinearColor C(1,1,1,.9f);
+  HUD->DrawLine(CX-14,CY,CX-5,CY,C,2);HUD->DrawLine(CX+5,CY,CX+14,CY,C,2);HUD->DrawLine(CX,CY-14,CX,CY-5,C,2);HUD->DrawLine(CX,CY+5,CX,CY+14,C,2);
+ }
+ // Robbery progress.
+ if(RobSite!=INDEX_NONE){
+  const float BW=420,BX=(W-BW)*.5f,BY=H*.3f;
+  HUD->DrawRect(FLinearColor(0,0,0,.7f),BX-12,BY-36,BW+24,64);
+  HUD->DrawText(TEXT("OUVERTURE DU COFFRE"),FLinearColor(1,.8f,.2f,1),BX,BY-30,Small,1.2f);
+  HUD->DrawRect(FLinearColor(.2f,.15f,.05f,1),BX,BY,BW,12);HUD->DrawRect(FLinearColor(1,.8f,.2f,1),BX,BY,BW*FMath::Min(1.f,RobClock/12.f),12);
+ }
+ // Gun shop.
+ if(bShopOpen){
+  const float PW=560,PX=(W-PW)*.5f,PY=H*.22f;
+  HUD->DrawRect(FLinearColor(.02f,.025f,.035f,.94f),PX,PY,PW,120+Weapons.Num()*44.f);
+  HUD->DrawText(Sites.IsValidIndex(ShopSite)?Sites[ShopSite].Name.ToUpper():FString(TEXT("ARMURERIE")),FLinearColor::White,PX+20,PY+16,Big,1.2f);
+  HUD->DrawText(FString::Printf(TEXT("Ton argent : %s"),*StreetEuros(Money())),FLinearColor(.45f,1,.55f,1),PX+20,PY+50,Small,1.1f);
+  for(int32 I=0;I<=Weapons.Num();++I){
+   const float RY=PY+84+I*44.f;const bool bSel=I==ShopRow;
+   if(bSel)HUD->DrawRect(FLinearColor(.9f,.3f,.1f,.35f),PX+10,RY-6,PW-20,36);
+   if(I==Weapons.Num()){HUD->DrawText(TEXT("Quitter"),FLinearColor::White,PX+24,RY,Small,1.2f);continue;}
+   const FWeapon& Wp=Weapons[I];const bool bOwned=Owned.Contains(I);
+   HUD->DrawText(Wp.Name,FLinearColor::White,PX+24,RY,Small,1.2f);
+   HUD->DrawText(bOwned?FString::Printf(TEXT("Munitions +%d : %s   (possédé, %d)"),Wp.Clip*4,*StreetEuros(Wp.AmmoPrice),Ammo.FindRef(I)):FString::Printf(TEXT("Acheter : %s"),*StreetEuros(Wp.Price)),
+    bOwned?FLinearColor(.7f,.85f,1,1):FLinearColor(1,.8f,.35f,1),PX+250,RY,Small,1.1f);
+  }
+  HUD->DrawText(TEXT("Z/S : choisir    Entrée / E : acheter    Retour arrière : sortir"),FLinearColor(.7f,.75f,.8f,1),PX+20,PY+92+Weapons.Num()*44.f+30,Small,1.f);
+ }
+ HUD->DrawText(TEXT("Z/S/Q/D : marcher | Maj : courir | souris : regarder | clic droit : viser | clic gauche : tirer | molette : arme | F : voiture | E : interagir"),FLinearColor::White,30,H-50,Small,1);
+}

@@ -18,6 +18,21 @@ int32 URuptureSynth::OnGeneratePCMAudio(TArray<uint8>& OutAudio,int32 NumSamples
  for(int32 I=0;I<NumSamples;++I){
   SmoothVolume+=(TargetVolume-SmoothVolume)*.0015f;
   double Sample=0;
+  if(Mode==Gunshot){
+   // Crack (white noise, fast decay) and a low thump, restarted on every new shot.
+   if(I==0){const int32 Want=Shots.load();if(Want!=ShotsPlayed){ShotsPlayed=Want;ShotEnvelope=1.;ShotPhase=0;}}
+   const int32 Cal=Calibre.load();
+   Noise=Noise*1664525u+1013904223u;
+   const double White=((Noise>>9)&0xFFFF)/32768.-1.;
+   ShotLow+=(White-ShotLow)*(Cal==1?.06:.12);
+   ShotPhase+=Dt;
+   const double Thump=FMath::Sin(2*PI*(Cal==1?55.:75.)*ShotPhase)*FMath::Exp(-ShotPhase*(Cal==1?14.:22.));
+   Sample=(White*.55+ShotLow*1.6)*ShotEnvelope+Thump*.8*(ShotEnvelope>0.?1.:0.);
+   ShotEnvelope*=Cal==1?.99955:Cal==2?.9993:.9991;
+   if(ShotEnvelope<.002)ShotEnvelope=0;
+   Out[I]=int16(FMath::Clamp(Sample*TargetVolume,-1.,1.)*30000.);
+   continue;
+  }
   if(Mode==Siren){
    // French two-tone: 435 Hz / 580 Hz, half a second each, square-ish with soft edges.
    SirenClock+=Dt;

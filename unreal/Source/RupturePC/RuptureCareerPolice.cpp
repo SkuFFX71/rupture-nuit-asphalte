@@ -60,7 +60,7 @@ ARuptureRivalCar* ARuptureCareer::SpawnCop(const FVector& Where,float Yaw){
 void ARuptureCareer::StartPursuit(){
  if(Heat>0)return;
  Heat=1;PursuitTime=Bounty=BustClock=EvadeClock=0;RoadblockClock=20.f;
- Trail.Reset();Trail.Add(Pawn->GetActorLocation()-FVector(0,0,13));
+ Trail.Reset();Trail.Add(Pawn->PlayerLocation()-FVector(0,0,13));
  for(FCop& C:Cops)C.bPatrol=false;
  bBoardOpen=false;
  SetNotice(TEXT("POURSUITE ! Sème la police"),3.f);
@@ -122,8 +122,9 @@ void ARuptureCareer::SpawnRoadblock(){
 
 void ARuptureCareer::TickPolice(float Dt){
  if(!Pawn||!Region||Pawn->IsLoading()||Pawn->IsInShowroom())return;
- const FVector PP=Pawn->GetActorLocation();
- const float PlayerKmh=Pawn->SpeedKmh();
+ // On foot, the police goes after the walker, not the parked car.
+ const FVector PP=Pawn->PlayerLocation();
+ const float PlayerKmh=Pawn->PlayerKmh();
  ImpactCooldown-=Dt;if(PursuitResultClock>0)PursuitResultClock-=Dt;
 
  // ---- Patrols (no pursuit): two cruisers on the nearby roads.
@@ -287,4 +288,43 @@ void ARuptureCareer::DrawPolice(AHUD* HUD,UCanvas* Canvas){
   HUD->DrawText(TEXT("FUITE"),FLinearColor(.35f,1,.5f,1),X+16,Y+74,Small,1.f);
   HUD->DrawRect(FLinearColor(.05f,.2f,.08f,1),X+130,Y+80,PW-150,10);HUD->DrawRect(FLinearColor(.35f,1,.5f,1),X+130,Y+80,(PW-150)*FMath::Min(1.f,EvadeClock/EvadeTarget()),10);
  }
+}
+
+// ---------------------------------------------------------------- street gameplay
+int32 ARuptureCareer::GetMoney()const{return Save?Save->Money:0;}
+void ARuptureCareer::AddMoney(int32 Amount){
+ if(!Save)return;
+ Save->Money=FMath::Max(0,Save->Money+Amount);WriteSave();
+}
+void ARuptureCareer::ReportCrime(int32 Stars,const FString& Why){
+ if(!Pawn||!Save||Phase==EPhase::Loading||Pawn->IsLoading())return;
+ Stars=FMath::Clamp(Stars,1,5);
+ const bool bNew=Heat==0;
+ if(bNew)StartPursuit();
+ if(Stars>Heat){Heat=Stars;PursuitTime=FMath::Max(PursuitTime,(Heat-1)*60.f);}
+ // A new crime resets the escape and adds to the bounty.
+ EvadeClock=0.f;Bounty+=250.f*Stars;
+ SetNotice(FString::Printf(TEXT("%s  -  recherché niveau %d"),*Why,Heat),3.f);
+ UE_LOG(LogTemp,Display,TEXT("Rupture: crime '%s', wanted level %d"),*Why,Heat);
+}
+float ARuptureCareer::NearestCopCm(const FVector& Where)const{
+ float Best=TNumericLimits<float>::Max();
+ for(const FCop& C:Cops)if(C.Actor.IsValid())Best=FMath::Min(Best,float(FVector::Dist2D(C.Actor->GetActorLocation(),Where)));
+ for(const AActor* A:PoliceProps)if(A&&A->IsA<ARuptureRivalCar>())Best=FMath::Min(Best,float(FVector::Dist2D(A->GetActorLocation(),Where)));
+ return Best;
+}
+bool ARuptureCareer::ShootCop(const FVector& Start,const FVector& End,int32 Damage,FVector& OutHit){
+ FCop* Best=nullptr;float BestT=TNumericLimits<float>::Max();
+ for(FCop& C:Cops){
+  const ARuptureRivalCar* Car=C.Actor.Get();if(!Car)continue;
+  const FVector Centre=Car->GetActorLocation();
+  const FVector OnRay=FMath::ClosestPointOnSegment(Centre,Start,End);
+  if(FVector::Dist(OnRay,Centre)>240.f)continue;
+  const float T=FVector::Dist(Start,OnRay);if(T<BestT){BestT=T;Best=&C;OutHit=OnRay;}
+ }
+ if(!Best)return false;
+ // Enough hits put the car out of action for a while.
+ Best->Stunned=FMath::Max(Best->Stunned,float(Damage)*.3f);Bounty+=150.f;
+ if(Best->bPatrol){Best->bPatrol=false;}
+ return true;
 }

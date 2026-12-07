@@ -560,7 +560,7 @@ void ARuptureRegion::Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,E
 }
 void ARuptureRegion::Tick(float Dt){
  Super::Tick(Dt);if(!bIndexReady)return;
- APlayerController* PC=GetWorld()->GetFirstPlayerController();if(PC&&PC->GetPawn())Refresh(PC->GetPawn()->GetActorLocation());
+ APlayerController* PC=GetWorld()->GetFirstPlayerController();if(PC&&PC->GetPawn())Refresh(RupturePlayerFocus(GetWorld()));
 }
 void ARuptureRegion::EndPlay(const EEndPlayReason::Type Reason){
  for(auto& K:Loaded)if(IsValid(K.Value.Get()))K.Value->Destroy();Loaded.Empty();Super::EndPlay(Reason);
