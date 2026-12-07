@@ -298,8 +298,10 @@ void ARuptureDrivePawn::BuildCockpit(){
  CockpitParts.Reset();
  if(!CubeMesh)return;
  // Cabin size from the visible car (chassis space: +X forward, +Y right, +Z up).
- const UPrimitiveComponent* Body=bHasWheelRig?static_cast<const UPrimitiveComponent*>(AnimatedVisual.Get()):static_cast<const UPrimitiveComponent*>(Visual.Get());
- FBox B=Body->CalcBounds(Body->GetRelativeTransform()).GetBox();
+ // Measured on the static model (tight bounds); the skinned car's bounds are padded and put
+ // the headliner above the real roof. The static mesh stays hidden when the wheel rig is shown.
+ if(Traffic&&Traffic->GetModel(CarIndex))FitCar(Visual,Traffic->GetModel(CarIndex),-73,Traffic->ModelYawOffset);
+ FBox B=Visual->GetStaticMesh()&&Visual->GetStaticMesh()!=CubeMesh?Visual->CalcBounds(Visual->GetRelativeTransform()).GetBox():FBox(ForceInit);
  if(!B.IsValid||B.GetSize().X<200.)B=FBox(FVector(-222,-92,-73),FVector(222,92,60));
  const FVector S=B.GetSize(),C=B.GetCenter();
  const double Half=S.Y*.5,Floor=B.Min.Z+S.Z*.22,Belt=B.Min.Z+S.Z*.62,Roof=B.Max.Z-6.;
