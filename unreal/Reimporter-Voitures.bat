@@ -9,7 +9,7 @@ taskkill /F /FI "IMAGENAME eq UnrealEditor.exe" /FI "WINDOWTITLE eq RupturePC*" 
 powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'UnrealEditor.exe' -and $_.CommandLine -like '*-game*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" >nul 2>&1
 timeout /t 5 /nobreak >nul
 if exist "%CD%\Saved\reimport-ok.txt" del "%CD%\Saved\reimport-ok.txt"
-set "RUPTURE_CARS=ford-mustang-dark-horse,porsche-911-gt3,alpine-a110-s"
+set "RUPTURE_CARS=bmw-m3-e46,bmw-m2-f87,bmw-m4-g82,audi-rs3-8y,mercedes-amg-c63-s,porsche-911-gt3,alpine-a110-s,toyota-gr-supra-a90,ford-mustang-dark-horse,chevrolet-corvette-c8,mazda-mx5-nd,lotus-emira-v6,ferrari-458-italia"
 echo Reimport des voitures (quelques minutes)...
 echo Reimport> "%LOG%"
 "%UE_ROOT%\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "%CD%\RupturePC.uproject" /Engine/Maps/Templates/Template_Default -ExecutePythonScript="%CD%\Tools\reimport-cars.py" -nullrhi -unattended -nosplash -nosound -noerrordialogs -abslog="%CD%\Saved\Logs\Reimport-Voitures-Editor.log" >> "%LOG%" 2>&1
