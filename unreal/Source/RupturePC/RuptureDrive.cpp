@@ -159,7 +159,7 @@ ARuptureDrivePawn::ARuptureDrivePawn(){
  PrimaryActorTick.bCanEverTick=true;PrimaryActorTick.TickGroup=TG_PrePhysics;
  Chassis=CreateDefaultSubobject<UBoxComponent>(TEXT("Chassis"));SetRootComponent(Chassis);
  Chassis->InitBoxExtent(FVector(205,85,29));Chassis->SetCollisionProfileName(TEXT("PhysicsActor"));
- Chassis->SetLinearDamping(0.f);Chassis->SetAngularDamping(1.8f);Chassis->SetEnableGravity(false);
+ Chassis->SetLinearDamping(0.f);Chassis->SetAngularDamping(.35f);Chassis->SetEnableGravity(false);
  // Continuous collision: at 200 km/h the car moves 1 m per frame and went through thin building walls.
  Chassis->SetUseCCD(true);
  Visual=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CarVisual"));Visual->SetupAttachment(Chassis);Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -178,6 +178,10 @@ ARuptureDrivePawn::ARuptureDrivePawn(){
  Arm=CreateDefaultSubobject<USpringArmComponent>(TEXT("Orbit"));Arm->SetupAttachment(Chassis);Arm->SetUsingAbsoluteRotation(true);
  Arm->TargetArmLength=620;Arm->TargetOffset=FVector(0,0,90);Arm->bDoCollisionTest=true;Arm->bEnableCameraLag=true;Arm->CameraLagSpeed=12;Arm->bEnableCameraRotationLag=true;Arm->CameraRotationLagSpeed=10;
  Camera=CreateDefaultSubobject<UCameraComponent>(TEXT("ChaseCamera"));Camera->SetupAttachment(Arm,USpringArmComponent::SocketName);Camera->FieldOfView=80;
+ Cockpit=CreateDefaultSubobject<USceneComponent>(TEXT("Cockpit"));Cockpit->SetupAttachment(Chassis);
+ WheelPivot=CreateDefaultSubobject<USceneComponent>(TEXT("SteeringWheel"));WheelPivot->SetupAttachment(Cockpit);
+ CockpitCamera=CreateDefaultSubobject<UCameraComponent>(TEXT("CockpitCamera"));CockpitCamera->SetupAttachment(Chassis);
+ CockpitCamera->FieldOfView=78;CockpitCamera->SetAutoActivate(false);
 }
 void ARuptureDrivePawn::BeginPlay(){
  Super::BeginPlay();
@@ -212,7 +216,7 @@ void ARuptureDrivePawn::SetupPlayerInputComponent(UInputComponent* I){
  I->BindAxis("RuptureGas",this,&ARuptureDrivePawn::Gas);I->BindAxis("RuptureBrake",this,&ARuptureDrivePawn::Brake);I->BindAxis("RuptureSteer",this,&ARuptureDrivePawn::Steer);
  I->BindAxis("RuptureLookX",this,&ARuptureDrivePawn::OrbitX);I->BindAxis("RuptureLookY",this,&ARuptureDrivePawn::OrbitY);
  I->BindAction("RuptureHandbrake",IE_Pressed,this,&ARuptureDrivePawn::HandOn);I->BindAction("RuptureHandbrake",IE_Released,this,&ARuptureDrivePawn::HandOff);
- I->BindAction("RuptureReset",IE_Pressed,this,&ARuptureDrivePawn::Reset);I->BindAction("RuptureNextCar",IE_Pressed,this,&ARuptureDrivePawn::NextCar);I->BindAction("RuptureRecenter",IE_Pressed,this,&ARuptureDrivePawn::Recenter);
+ I->BindAction("RuptureReset",IE_Pressed,this,&ARuptureDrivePawn::Reset);I->BindAction("RuptureNextCar",IE_Pressed,this,&ARuptureDrivePawn::NextCar);I->BindAction("RuptureRecenter",IE_Pressed,this,&ARuptureDrivePawn::Recenter);I->BindAction("RuptureCameraView",IE_Pressed,this,&ARuptureDrivePawn::ToggleView);
  I->BindAction("RuptureDestination",IE_Pressed,this,&ARuptureDrivePawn::CycleDestination);
  I->BindAction("RuptureTravel",IE_Pressed,this,&ARuptureDrivePawn::TravelToDestination);
  I->BindAction("RuptureEvent",IE_Pressed,this,&ARuptureDrivePawn::CareerEvent);
@@ -280,6 +284,66 @@ void ARuptureDrivePawn::ApplyModel(){
  Visual->SetHiddenInGame(bHasWheelRig);
  if(!bHasWheelRig)FitCar(Visual,Traffic->GetModel(CarIndex),-73,Traffic->ModelYawOffset);
  if(!bSmokeTest){RefreshSpec();ApplyPaint();}
+ BuildCockpit();
+}
+UStaticMeshComponent* ARuptureDrivePawn::CockpitPart(USceneComponent* Parent,UStaticMesh* Shape,const FVector& Where,const FVector& SizeCm,const FRotator& Rot,const FLinearColor& Color){
+ UStaticMeshComponent* P=NewObject<UStaticMeshComponent>(this);P->SetupAttachment(Parent);P->SetStaticMesh(Shape);
+ P->SetCollisionEnabled(ECollisionEnabled::NoCollision);P->SetCastShadow(false);
+ P->SetRelativeLocation(Where);P->SetRelativeRotation(Rot);P->SetRelativeScale3D(SizeCm/100.);
+ if(BeaconMaterial){UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(BeaconMaterial,P);M->SetVectorParameterValue(TEXT("Color"),Color);P->SetMaterial(0,M);}
+ AddInstanceComponent(P);P->RegisterComponent();CockpitParts.Add(P);return P;
+}
+void ARuptureDrivePawn::BuildCockpit(){
+ for(UStaticMeshComponent* P:CockpitParts)if(P)P->DestroyComponent();
+ CockpitParts.Reset();
+ if(!CubeMesh)return;
+ // Cabin size from the visible car (chassis space: +X forward, +Y right, +Z up).
+ const UPrimitiveComponent* Body=bHasWheelRig?static_cast<const UPrimitiveComponent*>(AnimatedVisual.Get()):static_cast<const UPrimitiveComponent*>(Visual.Get());
+ FBox B=Body->CalcBounds(Body->GetRelativeTransform()).GetBox();
+ if(!B.IsValid||B.GetSize().X<200.)B=FBox(FVector(-222,-92,-73),FVector(222,92,60));
+ const FVector S=B.GetSize(),C=B.GetCenter();
+ const double Half=S.Y*.5,Floor=B.Min.Z+S.Z*.22,Belt=B.Min.Z+S.Z*.62,Roof=B.Max.Z-6.;
+ const double Dash=C.X+S.X*.1,SeatX=Dash-26.-52.,DriverY=-Half*.4,Door=Half*.84;
+ UStaticMesh* Cube=CubeMesh;UStaticMesh* Cyl=BeaconMesh?BeaconMesh.Get():CubeMesh.Get();
+ const FLinearColor Dark(.025f,.025f,.028f),Trim(.06f,.06f,.065f),Leather(.045f,.03f,.025f),Metal(.35f,.35f,.37f);
+ Cockpit->SetRelativeLocation(FVector::ZeroVector);
+ // Dashboard, instrument binnacle and centre console.
+ CockpitPart(Cockpit,Cube,FVector(Dash+12,0,Belt-6),FVector(42,S.Y*.9,22),FRotator(-8,0,0),Dark);
+ CockpitPart(Cockpit,Cube,FVector(Dash+2,DriverY,Belt+6),FVector(18,40,10),FRotator(-15,0,0),Trim);
+ CockpitPart(Cockpit,Cube,FVector((Dash+SeatX)*.5,0,Floor+18),FVector(Dash-SeatX,22,26),FRotator::ZeroRotator,Trim);
+ // Two front seats: cushion, backrest, headrest.
+ for(const double Y:{DriverY,-DriverY}){
+  CockpitPart(Cockpit,Cube,FVector(SeatX,Y,Floor+16),FVector(52,48,14),FRotator(4,0,0),Leather);
+  CockpitPart(Cockpit,Cube,FVector(SeatX-30,Y,Floor+50),FVector(12,48,62),FRotator(-14,0,0),Leather);
+  CockpitPart(Cockpit,Cube,FVector(SeatX-40,Y,Floor+92),FVector(10,26,18),FRotator(-10,0,0),Leather);
+ }
+ // Inner door panels, floor, headliner and firewall: the car shell is seen from inside.
+ for(const double Y:{-Door,Door})CockpitPart(Cockpit,Cube,FVector(SeatX+10,Y,(Floor+Belt)*.5),FVector(S.X*.45,6,Belt-Floor),FRotator::ZeroRotator,Trim);
+ CockpitPart(Cockpit,Cube,FVector(SeatX+10,0,Floor),FVector(S.X*.5,S.Y*.9,4),FRotator::ZeroRotator,Dark);
+ CockpitPart(Cockpit,Cube,FVector(SeatX-5,0,Roof),FVector(S.X*.28,S.Y*.72,3),FRotator::ZeroRotator,FLinearColor(.12f,.12f,.12f));
+ CockpitPart(Cockpit,Cube,FVector(Dash+32,0,(Floor+Belt)*.5),FVector(4,S.Y*.85,Belt-Floor),FRotator::ZeroRotator,Dark);
+ // Steering wheel: rim made of segments around a hub, tilted towards the driver.
+ const FVector WheelAt(Dash-26,DriverY,Belt-4);
+ WheelPivot->SetRelativeLocation(WheelAt);WheelPivot->SetRelativeRotation(FRotator(-22,0,0));
+ const double R=18.;
+ for(int32 K=0;K<16;++K){
+  const double A=K*2.*PI/16.;
+  CockpitPart(WheelPivot,Cube,FVector(0,R*FMath::Cos(A),R*FMath::Sin(A)),FVector(3.2,7.6,3.2),FRotator(0,0,FMath::RadiansToDegrees(A)+90.),Leather);
+ }
+ CockpitPart(WheelPivot,Cyl,FVector(0,0,0),FVector(11,11,4),FRotator(90,0,0),Dark);
+ for(const double A:{0.,180.,270.})CockpitPart(WheelPivot,Cube,FVector(0,R*.5*FMath::Cos(FMath::DegreesToRadians(A)),R*.5*FMath::Sin(FMath::DegreesToRadians(A))),FVector(2,R,2.5),FRotator(0,0,A),Metal);
+ CockpitPart(Cockpit,Cyl,WheelAt+FVector(12,0,-4),FVector(5,5,26),FRotator(-70,0,0),Dark);
+ // Gear lever.
+ CockpitPart(Cockpit,Cyl,FVector(SeatX+30,0,Floor+38),FVector(3,3,18),FRotator::ZeroRotator,Metal);
+ // Driver's eyes: behind the wheel, under the roof.
+ EyeRest=FVector(SeatX-12,DriverY,FMath::Min(Roof-14.,Belt+34.));
+ CockpitCamera->SetRelativeLocation(EyeRest);
+}
+void ARuptureDrivePawn::ToggleView(){
+ if(IsOnFoot()||bMenuOpen||bShowroom)return;
+ bCockpitView=!bCockpitView;CockpitYaw=CockpitPitch=0;
+ CockpitCamera->SetActive(bCockpitView);Camera->SetActive(!bCockpitView);
+ if(APlayerController* PC=Cast<APlayerController>(GetController()))PC->SetViewTarget(this);
 }
 void ARuptureDrivePawn::NextCar(){if(IsOnFoot()||(Career&&Career->IsBusy()))return;if(!bMenuOpen&&bDriveReady&&Traffic&&Traffic->CarModels.Num()>0&&SpeedKmh()<5){CarIndex=(CarIndex+1)%Traffic->CarModels.Num();ApplyModel();}}
 void ARuptureDrivePawn::Reset(){
@@ -518,7 +582,7 @@ void ARuptureDrivePawn::CheckStartup(float Dt){
    Chassis->SetSimulatePhysics(true);Chassis->SetMassOverrideInKg(NAME_None,Spec.MassKg,true);
    Chassis->SetUseCCD(true);Chassis->SetEnableGravity(true);
    // Real weight distribution: wheelbase 274 cm, centre of mass moved towards the heavier axle.
-   Chassis->SetCenterOfMass(FVector(bSmokeTest?0.:(Spec.FrontWeight-.51)*274.,0,-12));
+   Chassis->SetCenterOfMass(FVector(bSmokeTest?0.:(Spec.FrontWeight-.51)*274.,0,-4));
    Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
    ForwardGear=1;EngineRpm=850.f;ShiftTime=0.f;bReverseGear=false;
    Respawn=GetActorTransform();LastSafeTransform=Respawn;bHasSafeTransform=true;bDriveReady=true;bLoadingError=false;bTravelPending=false;
@@ -740,6 +804,8 @@ void ARuptureDrivePawn::Tick(float Dt){
  }
  const int32 Supports=ApplySuspension(FMath::Min(Dt,.05f),!bStreamGuard);
  UpdateWheelVisuals(Dt);
+ // About 14:1 steering ratio, like a road car.
+ WheelPivot->SetRelativeRotation(FRotator(-22,0,0));WheelPivot->AddLocalRotation(FRotator(0,0,-SteerAngle*14.f));
  SaveClock+=Dt;if(SaveClock>60.f){SaveClock=0;SaveProgress();}
  FlashSeconds=FMath::Max(0.f,FlashSeconds-Dt);
  SafeClock+=Dt;
@@ -764,7 +830,16 @@ void ARuptureDrivePawn::Tick(float Dt){
   }
  }
  if(!IsOnFoot()){
-  Orbit=FMath::UnwindDegrees(Orbit+LookX*100*Dt);Pitch=FMath::Clamp(Pitch+LookY*65*Dt,-55.f,5.f);
+  if(bCockpitView){
+   // Head turns with the stick/mouse and comes back to the road ahead; leans into corners a little.
+   CockpitYaw=FMath::Abs(LookX)>.05f?FMath::Clamp(CockpitYaw+LookX*140*Dt,-120.f,120.f):FMath::FInterpTo(CockpitYaw,SteerAngle*.6f,Dt,3.f);
+   CockpitPitch=FMath::Abs(LookY)>.05f?FMath::Clamp(CockpitPitch+LookY*80*Dt,-40.f,25.f):FMath::FInterpTo(CockpitPitch,0.f,Dt,3.f);
+   const FVector Local=GetActorTransform().InverseTransformVectorNoScale(Chassis->GetPhysicsLinearVelocity());
+   CockpitCamera->SetRelativeLocation(EyeRest+FVector(0,FMath::Clamp(-Local.Y*.004,-4.,4.),0));
+   CockpitCamera->SetRelativeRotation(FRotator(CockpitPitch-2.f,CockpitYaw,0));
+  }else{
+   Orbit=FMath::UnwindDegrees(Orbit+LookX*100*Dt);Pitch=FMath::Clamp(Pitch+LookY*65*Dt,-55.f,5.f);
+  }
  }
  const float Yaw=GetActorRotation().Yaw;Arm->SetWorldRotation(FRotator(Pitch,Yaw+Orbit,0));
 }
@@ -871,7 +946,8 @@ int32 ARuptureDrivePawn::ApplySuspension(float Dt,bool bAllowDrive){
  const FVector Up=GetActorUpVector(),Fwd=GetActorForwardVector(),Right=GetActorRightVector();
  const FVector Velocity=Chassis->GetPhysicsLinearVelocity();const double ForwardSpeed=FVector::DotProduct(Velocity,Fwd);
  const float Speed=FMath::Abs(ForwardSpeed)*.036f;
- const float MaxSteer=FMath::Lerp(33.f,7.f,FMath::Clamp(Speed/125.f,0.f,1.f));
+ // Lock reduces progressively with speed (keyboard and pad), the tyres do the rest.
+ const float MaxSteer=FMath::Max(4.5f,34.f/(1.f+Speed/55.f));
  SteerAngle=FMath::FInterpTo(SteerAngle,Steering*MaxSteer,Dt,7.f);
  const bool Braking=Reverse>.02f&&ForwardSpeed>70;
  const double RearDrive=DriveForce(Dt,ForwardSpeed,bAllowDrive,Braking);
@@ -904,11 +980,20 @@ int32 ARuptureDrivePawn::ApplySuspension(float Dt,bool bAllowDrive){
   Fx-=Spring*.015*FMath::Clamp(Long/90.,-1.,1.);
   if(Braking||(!Front&&bHand)){const double BrakeLimit=Braking?Reverse*Spring*.98*Spec.Brake:Spring*.9;Fx-=FMath::Clamp(Long*750.*Spec.Brake,-BrakeLimit,BrakeLimit);}
   const double Aero=1.+Spec.Downforce*FMath::Min(1.,FMath::Square(Speed/250.));
-  const double Grip=Spring*((!Front&&bHand)?.32:.98)*Spec.Grip*Aero*(bFlatTyres?.55:1.);const bool bSlide=bHand&&!Front;
-  // Stiffer at low speed, and the side pull of a slope is cancelled: no more crabbing on banked roads.
-  const double LatGain=bSlide?210.:1000.+2000.*FMath::Clamp(1.-FMath::Abs(Long)/500.,0.,1.);
-  const double Fy=FMath::Clamp(-Lat*LatGain+(bSlide?0.:Spring*WheelR.Z),-Grip,Grip);
-  FVector Force=WheelF*Fx+WheelR*Fy;Force=Force.GetClampedToMaxSize(Grip);
+  const double Grip=Spring*((!Front&&bHand)?.62:1.)*Spec.Grip*Aero*(bFlatTyres?.55:1.);const bool bSlide=bHand&&!Front;
+  // Friction circle: what the tyre spends on driving or braking is lost for cornering
+  // (wheelspin out of a corner pushes the rear out on a rear-wheel-drive car).
+  Fx=FMath::Clamp(Fx,-Grip,Grip);
+  const double LatLimit=Grip*FMath::Sqrt(FMath::Max(.08,1.-FMath::Square(Fx/FMath::Max(Grip,1.))));
+  // Slip-angle curve (Pacejka magic formula): grip builds up to about 9 degrees of slip, then fades a little.
+  const double SlipAngle=FMath::Atan2(Lat,FMath::Max(FMath::Abs(Long),150.));
+  const double Bx=(bSlide?5.:10.)*SlipAngle;
+  const double FyTyre=-LatLimit*FMath::Sin(1.9*FMath::Atan(Bx-.97*(Bx-FMath::Atan(Bx))));
+  // Walking pace: plain damping stops the car creeping sideways; the side pull of a slope is cancelled.
+  const double FyLow=FMath::Clamp(-Lat*(bSlide?210.:3000.),-LatLimit,LatLimit);
+  const double Blend=FMath::Clamp((FMath::Sqrt(Long*Long+Lat*Lat)-150.)/350.,0.,1.);
+  const double Fy=FMath::Lerp(FyLow,FyTyre,Blend)+(bSlide?0.:FMath::Clamp(Spring*WheelR.Z,-LatLimit,LatLimit));
+  FVector Force=WheelF*Fx+WheelR*Fy;Force=Force.GetClampedToMaxSize(Grip*1.02);
   Chassis->AddForceAtLocation(Force,Hit.ImpactPoint);
  }
  const FVector Horizontal(Velocity.X,Velocity.Y,0.);
@@ -1142,6 +1227,7 @@ void ARuptureDrivePawn::RefreshSpec(){
 void ARuptureDrivePawn::SetTuning(const FString& Car,const FRuptureTuning& T){Tunings.Add(Car,T);if(Car==VehicleName())RefreshSpec();}
 UStaticMesh* ARuptureDrivePawn::GetCubeMesh()const{return CubeMesh;}
 void ARuptureDrivePawn::EnterShowroom(const FTransform& Where){
+ if(bCockpitView){bCockpitView=false;CockpitCamera->SetActive(false);Camera->SetActive(true);}
  bShowroom=true;Throttle=Reverse=Steering=0;bHand=false;
  Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);
  SetActorTransform(Where,false,nullptr,ETeleportType::TeleportPhysics);
@@ -1361,7 +1447,7 @@ void ARuptureHUD::DrawHUD(){
   DrawText(T,FLinearColor(.45f,.75f,1,1),(Canvas->ClipX-TW)*.5f,Canvas->ClipY*.32f,GEngine->GetLargeFont(),2.5f);
  }
  if(Car->IsStreamGuardActive())DrawText(TEXT("Chargement du secteur suivant - ralentissement de securite"),FLinearColor(1,.75f,.2f,1),30,160,GEngine->GetSmallFont(),1);
- DrawText(TEXT("Z/W: gaz | S: frein/recul | Q/A,D: volant | Espace: frein a main | F: descendre | R: reset | C: camera | E: course | Tab: Blacklist"),FLinearColor::White,30,Canvas->ClipY-50,GEngine->GetSmallFont(),1);
+ DrawText(TEXT("Z/W: gaz | S: frein/recul | Q/A,D: volant | Espace: frein a main | F: descendre | R: reset | C: camera | V/LB: vue volant | E: course | Tab: Blacklist"),FLinearColor::White,30,Canvas->ClipY-50,GEngine->GetSmallFont(),1);
  DrawMinimap(Car);
  if(Career)Career->DrawCareerHUD(this,Canvas);
  if(Street)Street->DrawHUD(this,Canvas);

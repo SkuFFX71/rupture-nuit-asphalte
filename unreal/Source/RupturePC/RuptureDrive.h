@@ -238,6 +238,15 @@ private:
  UPROPERTY(VisibleAnywhere) TObjectPtr<UPoseableMeshComponent> AnimatedVisual;
  UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> Arm;
  UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
+ // Driver's view: a simple cabin (dashboard, wheel, seats, panels) built around the car's size.
+ UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> CockpitCamera;
+ UPROPERTY() TObjectPtr<USceneComponent> Cockpit;
+ UPROPERTY() TObjectPtr<USceneComponent> WheelPivot;
+ UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> CockpitParts;
+ bool bCockpitView=false;float CockpitYaw=0,CockpitPitch=0;FVector EyeRest=FVector::ZeroVector;
+ void ToggleView();
+ void BuildCockpit();
+ UStaticMeshComponent* CockpitPart(USceneComponent* Parent,UStaticMesh* Shape,const FVector& Where,const FVector& SizeCm,const FRotator& Rot,const FLinearColor& Color);
  UPROPERTY() TObjectPtr<ARuptureTraffic> Traffic;
  UPROPERTY() TObjectPtr<ARuptureRegion> Region;
  bool bDriveReady=false,bLoadingError=false,bStreamGuard=false;
@@ -311,7 +320,7 @@ private:
  void HandOff(){bHand=false;}
  void Reset();
  void NextCar();
- void Recenter(){Orbit=0;Pitch=-13;}
+ void Recenter(){Orbit=0;Pitch=-13;CockpitYaw=0;CockpitPitch=0;}
  void ApplyModel();
  int32 ApplySuspension(float Dt,bool bAllowDrive);
  double DriveForce(float Dt,double ForwardSpeed,bool bAllowDrive,bool bBraking);

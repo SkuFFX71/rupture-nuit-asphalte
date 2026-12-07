@@ -84,11 +84,12 @@ def glass(j,binary,tex,paint):
     cols=np.concatenate([d[1] for d in data]);area=np.concatenate([d[2] for d in data]);cen=C;nrm=np.concatenate([d[4] for d in data])
     height=(cen[:,1]-lo[1])/(hi[1]-lo[1]);along=abs(cen[:,length]-(lo[length]+hi[length])/2)/((hi[length]-lo[length])/2)
     value=cols.max(1);chroma=value-cols.min(1);dist=np.linalg.norm(cols-paint,axis=1)
-    cand=(height>.45)&(along<.82)&(nrm[:,1]<.95)&(chroma<45)&((value<dark_limit)|((dist>60)&(value<200)))
+    cand=(height>.45)&(along<.82)&(nrm[:,1]<.95)&~((nrm[:,1]>.82)&(height>.86))&(chroma<45)&((value<dark_limit)|((dist>60)&(value<200)))
     seed=cand&(value<dark_limit)&(height>.68)
     if paint.max()<70:
         # Dark paint: the panes show up as lighter greys (reflections) instead.
         light=(chroma<45)&(value>paint.max()+45)&(value<215)&(height>.45)&(along<.82)&(nrm[:,1]<.95)
+        light&=~((nrm[:,1]>.82)&(height>.86))
         cand|=light;seed|=light&(height>.68)
     # Triangle adjacency through welded vertex positions.
     key=np.round(P*2000).astype(np.int64);_,weld=np.unique(key,axis=0,return_inverse=True);weld=weld.ravel()
@@ -109,6 +110,39 @@ def glass(j,binary,tex,paint):
         new=json.loads(json.dumps(p));new['material']=gm;new['indices']=add_indices(j,binary,d[0][s_].ravel())
         m['primitives'].append(new)
     return moved/total
+
+
+def roof_and_rear(j,binary,tex,paint,front):
+    """Roof left in 'Details' (dark texture) gets the paint; the sloped dark rear screen behind it becomes glass."""
+    dm,pm,gm=mat_index(j,'Details'),mat_index(j,'Paint'),mat_index(j,'Glass')
+    allp=[p for m in j['meshes'] for p in m['primitives'] if p.get('material') in(dm,pm,gm)]
+    C=np.concatenate([tri_data(j,binary,p,tex)[3] for p in allp]);lo,hi=C.min(0),C.max(0)
+    width=(hi[2]-lo[2])/2;mid=(hi[2]+lo[2])/2
+    prims=[(m,p) for m in j['meshes'] for p in m['primitives'] if p.get('material')==dm]
+    data=[tri_data(j,binary,p,tex) for _,p in prims]
+    cen=np.concatenate([d[3] for d in data]);nrm=np.concatenate([d[4] for d in data]);cols=np.concatenate([d[1] for d in data])
+    height=(cen[:,1]-lo[1])/(hi[1]-lo[1]);lateral=abs(cen[:,2]-mid)/width
+    value=cols.max(1);chroma=value-cols.min(1);plain=(chroma<45)&(value<paint.max()+50)
+    roof=plain&(height>.88)&(nrm[:,1]>.85)&(lateral<.75)
+    if roof.sum()<20:return 0,0
+    x=cen[:,0]*front;roof_x=x[roof];back=np.percentile(roof_x,3)
+    dark=value<min(60.,.55*max(paint.max(),20.))
+    rear=dark&(chroma<45)&~roof&(height>.74)&(nrm[:,1]>.2)&(nrm[:,1]<.99)&(nrm[:,0]*front<-.12)&(x<back+.05)&(lateral<.7)
+    k=0;counts=[0,0]
+    for (m,p),d in zip(prims,data):
+        n=len(d[0]);r=roof[k:k+n];g=rear[k:k+n];k+=n
+        keep=~(r|g)
+        if keep.all():continue
+        groups=[(r,pm),(g,gm)]
+        if not keep.any():
+            # whole primitive moves: reuse it for the largest group
+            big=max(groups,key=lambda t:t[0].sum());p['indices']=add_indices(j,binary,d[0][big[0]].ravel());p['material']=big[1]
+            groups=[t for t in groups if t is not big]
+        else:p['indices']=add_indices(j,binary,d[0][keep].ravel())
+        for sel,mat in groups:
+            if not sel.any():continue
+            new=json.loads(json.dumps(p));new['material']=mat;new['indices']=add_indices(j,binary,d[0][sel].ravel());m['primitives'].append(new)
+    return d[2].sum() if False else float(np.concatenate([d[2] for d in data])[roof].sum()),float(np.concatenate([d[2] for d in data])[rear].sum())
 
 def plain_paint(j,paint):
     m=j['materials'][mat_index(j,'Paint')];pbr=m.setdefault('pbrMetallicRoughness',{})
@@ -194,10 +228,11 @@ def fix(path,rig,preview=None):
     dm=mat_index(j,'Details');tex=texture(j,binary,j['materials'][dm])
     paint=body_colour(j,binary,tex)
     share=glass(j,binary,tex,paint)
+    ra=roof_and_rear(j,binary,tex,paint,1. if rig else -1.)
     plain_paint(j,paint)
     rep=wheels(j,binary,rig_groups(j,binary) if rig else static_groups(j,binary))
     write(path,j,binary)
-    return f'{path.name}: paint {np.round(paint).astype(int).tolist()} glass {share*100:.1f}% wheels {rep}',paint
+    return f'{path.name}: roof/rear {ra[0]:.2f}/{ra[1]:.2f}m2 paint {np.round(paint).astype(int).tolist()} glass {share*100:.1f}% wheels {rep}',paint
 
 if __name__=='__main__':
     args=sys.argv[1:];folder=Path(args[0]);cars=args[1:] or [r['vehicle'] for r in json.loads((folder/'rigs.json').read_text())]

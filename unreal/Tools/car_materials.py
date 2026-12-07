@@ -59,6 +59,7 @@ def paint_material():
     if not _BUILT.get('paint'):
         _BUILT['paint'] = True
         mel.delete_all_material_expressions(m)
+        m.set_editor_property('two_sided', True)  # the body shell is also seen from the driver's seat
         try:
             m.set_editor_property('shading_model', unreal.MaterialShadingModel.MSM_CLEAR_COAT)
         except Exception as error:
@@ -93,7 +94,7 @@ def glass_material():
         c.set_editor_property('parameter_name', 'GlassTint')
         c.set_editor_property('default_value', unreal.LinearColor(.015, .02, .025, 1))
         mel.connect_material_property(c, '', unreal.MaterialProperty.MP_BASE_COLOR)
-        _scalar(m, 'GlassOpacity', .32, unreal.MaterialProperty.MP_OPACITY, 200)
+        _scalar(m, 'GlassOpacity', .42, unreal.MaterialProperty.MP_OPACITY, 200)
         _const(m, .9, unreal.MaterialProperty.MP_METALLIC, 300)
         _const(m, .04, unreal.MaterialProperty.MP_ROUGHNESS, 400)
         _usage(m)
@@ -134,6 +135,7 @@ def apply(car, rig, static, colours):
     mel.update_material_instance(inst)
     lib.save_loaded_asset(inst)
     pick = {'Paint': inst, 'Glass': glass}
+    _two_sided(rig)
     slots = []
     for slot in rig.get_editor_property('materials'):
         material = pick.get(str(slot.get_editor_property('material_slot_name')))
@@ -151,6 +153,25 @@ def apply(car, rig, static, colours):
     lib.save_loaded_asset(static, only_if_is_dirty=False)
     names = [str(s.get_editor_property('material_slot_name')) for s in slots]
     unreal.log(f'Rupture: peinture+vitres {car}: {names}' + (' (Nanite coupe)' if nanite else ''))
+
+
+def _two_sided(rig):
+    """Details/trim material seen from inside the cabin too."""
+    for slot in rig.get_editor_property('materials'):
+        if str(slot.get_editor_property('material_slot_name')) != 'Details':
+            continue
+        mic = slot.get_editor_property('material_interface')
+        if not isinstance(mic, unreal.MaterialInstanceConstant):
+            continue
+        try:
+            o = mic.get_editor_property('base_property_overrides')
+            o.set_editor_property('override_two_sided', True)
+            o.set_editor_property('two_sided', True)
+            mic.set_editor_property('base_property_overrides', o)
+            mel.update_material_instance(mic)
+            lib.save_loaded_asset(mic)
+        except Exception as error:
+            unreal.log_warning(f'Rupture: double face impossible ({error})')
 
 
 def load_colours(folder):
