@@ -4,6 +4,8 @@
 #include "RuptureCareer.h"
 #include "RuptureRegion.h"
 #include "RuptureAudio.h"
+#include "RuptureWalkerAnim.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -44,6 +46,8 @@ ARuptureWalker::ARuptureWalker(){
  PrimaryActorTick.bCanEverTick=false;
  Root=CreateDefaultSubobject<USceneComponent>(TEXT("Root"));SetRootComponent(Root);Root->SetMobility(EComponentMobility::Movable);
  Body=CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("Body"));Body->SetupAttachment(Root);Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ Manny=CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Manny"));Manny->SetupAttachment(Root);Manny->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+ Manny->SetHiddenInGame(true);Manny->VisibilityBasedAnimTickOption=EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
  Arm=CreateDefaultSubobject<USpringArmComponent>(TEXT("Arm"));Arm->SetupAttachment(Root);Arm->SetUsingAbsoluteRotation(true);
  Arm->TargetArmLength=330;Arm->TargetOffset=FVector(0,0,150);Arm->bDoCollisionTest=true;Arm->ProbeSize=14;
  Arm->bEnableCameraLag=true;Arm->CameraLagSpeed=14;
@@ -54,7 +58,12 @@ ARuptureWalker::ARuptureWalker(){
 }
 void ARuptureWalker::Setup(USkeletalMesh* Mesh,float ModelYawOffset){
  Model=Mesh;YawOffset=ModelYawOffset;
- if(Mesh){Body->SetSkeletalMesh(Mesh);Body->SetRelativeRotation(FRotator(0,YawOffset,0));}
+ // Unreal mannequin (engine template content copied to Content/Characters); old rig otherwise.
+ if(USkeletalMesh* Manikin=LoadObject<USkeletalMesh>(nullptr,TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"))){
+  Manny->SetSkeletalMeshAsset(Manikin);Manny->SetAnimInstanceClass(URuptureWalkerAnim::StaticClass());
+  Manny->SetRelativeRotation(FRotator(0,-90.f,0));Manny->SetHiddenInGame(false);Body->SetHiddenInGame(true);bManny=true;
+  UE_LOG(LogTemp,Display,TEXT("Rupture: player on foot uses the Unreal mannequin"));
+ }else if(Mesh){Body->SetSkeletalMesh(Mesh);Body->SetRelativeRotation(FRotator(0,YawOffset,0));}
  Yaw=GetActorRotation().Yaw;Arm->SetWorldRotation(FRotator(Pitch,Yaw,0));
 }
 void ARuptureWalker::Look(float X,float Y,float Dt){
@@ -78,7 +87,8 @@ float ARuptureWalker::Walk(float Forward,float Right,bool bSprint,bool bAim,floa
  // S alone walks backwards, still facing where the camera looks.
  const bool bBackpedal=Forward<-.3f&&FMath::Abs(Right)<.3f;
  bAimInput=bAim;AimHold=FMath::Max(0.f,AimHold-Dt);bAimPose=GunKind>=0&&(bAim||AimHold>0.f);
- const float Max=bAim?190.f:bBackpedal?200.f:bSprint?680.f:310.f;
+ // Mannequin speeds match its captured walk (~1.7 m/s) and jog (~4.7 m/s).
+ const float Max=bManny?(bAim?150.f:bBackpedal?140.f:bSprint?470.f:175.f):(bAim?190.f:bBackpedal?200.f:bSprint?680.f:310.f);
  Speed=FMath::FInterpConstantTo(Speed,Max*Input,Dt,Input>0?1400.f:2200.f);
  // Face the movement, or the camera while aiming.
  const float WantYaw=(bAimPose||bBackpedal)?Yaw:(Input>.05f?Wish.Rotation().Yaw:GetActorRotation().Yaw);
@@ -92,6 +102,7 @@ float ARuptureWalker::Walk(float Forward,float Right,bool bSprint,bool bAim,floa
  }
  Arm->TargetArmLength=FMath::FInterpTo(Arm->TargetArmLength,bAim?170.f:ArmLength,Dt,10.f);
  Arm->SocketOffset=FMath::VInterpTo(Arm->SocketOffset,bAim?FVector(0,60,10):FVector::ZeroVector,Dt,10.f);
+ MoveWorld=Wish*Speed*(Input>.05f?1.f:0.f);
  if(Speed>1.f&&Input>.05f){
   const FVector From=GetActorLocation();
   FVector Delta=Wish*Speed*Dt;
@@ -165,7 +176,14 @@ void ARuptureWalker::SetWeapon(int32 Kind,UStaticMesh* Cube,UMaterialInterface* 
   Part(FVector(22,0,4),FVector(40,3,3),Steel);Part(FVector(0,0,3),FVector(30,5,8),Polymer);Part(FVector(3,0,-9),FVector(5,3,14),Steel);Part(FVector(-24,0,0),FVector(22,4,10),Polymer);Part(FVector(-6,0,10),FVector(14,2,3),Steel);GunLength=42;
  }
 }
-void ARuptureWalker::OnShot(){Recoil=1.f;AimHold=1.2f;}
+void ARuptureWalker::OnShot(){Recoil=1.f;AimHold=1.2f;ShotAge=0.f;}
+void ARuptureWalker::PlaceGun(const FVector& Hand,const FVector& Fwd,const FVector& Up){
+ const FQuat GunRot=FRotationMatrix::MakeFromXZ(Fwd,Up).ToQuat();
+ const FTransform Gun(GunRot,Hand+Fwd*3.f);
+ for(int32 I=0;I<GunParts.Num();++I)GunParts[I]->SetWorldTransform(GunLocal[I]*Gun);
+ GunTip=Gun.TransformPosition(FVector(GunLength+2.f,0,4));
+ MuzzleFlash->SetWorldLocation(GunTip);
+}
 void ARuptureWalker::PoseArms(const TArray<FTransform>& Base,TArray<FTransform>& Local){
  const FReferenceSkeleton& Ref=Model->GetRefSkeleton();
  const int32 UR=StreetBone(Ref,TEXT("UpperArm.N")),FR=StreetBone(Ref,TEXT("Forearm.N")),HR=StreetBone(Ref,TEXT("Hand.N"));
@@ -188,11 +206,27 @@ void ARuptureWalker::PoseArms(const TArray<FTransform>& Base,TArray<FTransform>&
  if(UL!=INDEX_NONE)StreetReach(Ref,RefComp,Local,UL,FL,HL,GunKind==0?RightHand+Down*2.f:RightHand+Aim*(GunLength*.55f)-Down*2.f,Down);
 }
 void ARuptureWalker::Animate(float Dt){
+ ShotAge+=Dt;Recoil=FMath::Max(0.f,Recoil-Dt*9.f);
+ if(bManny){
+  if(URuptureWalkerAnim* Anim=Cast<URuptureWalkerAnim>(Manny->GetAnimInstance())){
+   Anim->Speed=MoveWorld.Size2D();
+   Anim->MoveDir=FVector2D(FVector::DotProduct(MoveWorld.GetSafeNormal2D(),GetActorForwardVector()),FVector::DotProduct(MoveWorld.GetSafeNormal2D(),GetActorRightVector()));
+   if(Anim->Speed<1.f)Anim->MoveDir=FVector2D(1,0);
+   Anim->Weapon=GunKind;Anim->bAim=bAimInput;Anim->ShotAge=ShotAge;
+  }
+  if(GunParts.Num()>0){
+   const FVector Hand=Manny->GetSocketLocation(TEXT("hand_r"));
+   FVector Fwd;
+   if(bAimPose){Fwd=AimDirection();const FVector S=FVector::CrossProduct(Fwd,FVector::UpVector).GetSafeNormal();Fwd=Fwd.RotateAngleAxis(-Recoil*(GunKind==1?12.f:GunKind==2?4.f:8.f),S);}
+   else Fwd=(Hand-Manny->GetSocketLocation(TEXT("lowerarm_r"))).GetSafeNormal();
+   PlaceGun(Hand,Fwd,bAimPose?FVector::UpVector:GetActorForwardVector());
+  }
+  return;
+ }
  if(!Model||bLying)return;
  const FReferenceSkeleton& Ref=Model->GetRefSkeleton();const TArray<FTransform>& Base=Ref.GetRefBonePose();
  if(Body->BoneSpaceTransforms.Num()!=Base.Num())return;
  // Stride: cadence and amplitude follow the speed smoothly (walk ~1.8 steps/s, sprint ~2.8).
- Recoil=FMath::Max(0.f,Recoil-Dt*9.f);
  const float Target=FMath::Clamp(Speed/310.f,0.f,2.2f);
  GaitAmp=FMath::FInterpTo(GaitAmp,Target,Dt,6.f);
  const float Cadence=Speed>1.f?FMath::Lerp(5.6f,8.8f,FMath::Clamp((Speed-150.f)/530.f,0.f,1.f)):0.f;

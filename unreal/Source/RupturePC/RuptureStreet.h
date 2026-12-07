@@ -7,6 +7,7 @@
 
 class USceneComponent;
 class UPoseableMeshComponent;
+class USkeletalMeshComponent;
 class USpringArmComponent;
 class UCameraComponent;
 class UStaticMeshComponent;
@@ -30,6 +31,8 @@ public:
  ARuptureWalker();
  UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
  UPROPERTY(VisibleAnywhere) TObjectPtr<UPoseableMeshComponent> Body;
+ // Unreal mannequin with motion-captured animations (used when Content/Characters is present).
+ UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> Manny;
  UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> Arm;
  UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
  UPROPERTY(VisibleAnywhere) TObjectPtr<UPointLightComponent> MuzzleFlash;
@@ -55,6 +58,8 @@ private:
  TArray<FTransform> GunLocal; // part transforms in the gun frame (X forward, Z up, cm)
  int32 GunKind=-1;float Recoil=0,AimHold=0,GunLength=20,GaitAmp=0;bool bAimPose=false,bAimInput=false;
  FVector GunTip=FVector::ZeroVector;
+ bool bManny=false;float ShotAge=10.f;FVector MoveWorld=FVector::ZeroVector;
+ void PlaceGun(const FVector& Hand,const FVector& Fwd,const FVector& Up);
  void PoseArms(const TArray<FTransform>& Base,TArray<FTransform>& Local);
 };
 
