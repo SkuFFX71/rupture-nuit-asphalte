@@ -324,12 +324,13 @@ void ARuptureDrivePawn::BuildCockpit(){
  CockpitPart(Cockpit,Cube,FVector(SeatX-8,0,Roof-6),FVector(60,Door*1.6,2),FRotator::ZeroRotator,FLinearColor(.12f,.12f,.12f));
  CockpitPart(Cockpit,Cube,FVector(Dash+30,0,(Floor+Belt-10)*.5),FVector(4,Door*2,Belt-10-Floor),FRotator::ZeroRotator,Dark);
  // Steering wheel: rim made of segments around a hub, tilted towards the driver.
- const FVector WheelAt(Dash-26,DriverY,Belt+1);
+ const FVector WheelAt(Dash-26,DriverY,Belt-3);
  WheelPivot->SetRelativeLocation(WheelAt);WheelPivot->SetRelativeRotation(FRotator(-22,0,0));
- const double R=18.;
- for(int32 K=0;K<16;++K){
-  const double A=K*2.*PI/16.;
-  CockpitPart(WheelPivot,Cube,FVector(0,R*FMath::Cos(A),R*FMath::Sin(A)),FVector(3.2,7.6,3.2),FRotator(0,0,FMath::RadiansToDegrees(A)+90.),Leather);
+ const double R=17.;
+ // Short, nearly cubic segments: a closed ring whatever the rotation convention.
+ for(int32 K=0;K<32;++K){
+  const double A=K*2.*PI/32.;
+  CockpitPart(WheelPivot,Cube,FVector(0,R*FMath::Cos(A),R*FMath::Sin(A)),FVector(3.,3.8,3.),FRotator(0,0,FMath::RadiansToDegrees(A)+90.),Leather);
  }
  CockpitPart(WheelPivot,Cyl,FVector(0,0,0),FVector(11,11,4),FRotator(90,0,0),Dark);
  for(const double A:{0.,180.,270.})CockpitPart(WheelPivot,Cube,FVector(0,R*.5*FMath::Cos(FMath::DegreesToRadians(A)),R*.5*FMath::Sin(FMath::DegreesToRadians(A))),FVector(2,R,2.5),FRotator(0,0,A),Metal);
