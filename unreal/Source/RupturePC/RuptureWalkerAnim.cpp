@@ -62,9 +62,13 @@ void URuptureWalkerAnim::NativeUpdateAnimation(float Dt){
   Layers.Add(L);
  };
  auto Cyc=[this](const UAnimSequence* S){return Phase*RuptureLength(S);};
- // Firing: the fire animation over the aiming pose for a short moment.
- const float FireW=(Weapon>=0&&Fire[Set]&&ShotAge<.35f)?.75f*(1.f-ShotAge/.35f):0.f;
- const float Base=1.f-FireW;
+ // Firing: the fire animation over the aiming pose. Additive clips (recoil) go on top at full
+ // weight; a full-body clip is mixed in briefly instead.
+ const bool bFireAdditive=Fire[Set]&&Fire[Set]->IsValidAdditive();
+ const float FireLen=RuptureLength(Fire[Set]);
+ float FireW=0.f;
+ if(Weapon>=0&&Fire[Set]&&ShotAge<FireLen)FireW=bFireAdditive?FMath::Clamp((FireLen-ShotAge)/(FireLen*.3f),0.f,1.f):(ShotAge<.35f?.75f*(1.f-ShotAge/.35f):0.f);
+ const float Base=bFireAdditive?1.f:1.f-FireW;
  // Unarmed / weapon lowered: face the movement, walk back when backpedalling.
  const float Free=(1.f-AimAlpha)*Base;
  if(Free>0.f){
@@ -94,7 +98,7 @@ void FRuptureWalkerAnimProxy::PreUpdate(UAnimInstance* InAnimInstance,float Delt
 bool FRuptureWalkerAnimProxy::Evaluate(FPoseContext& Output){
  float Total=0.f;bool bAny=false;
  for(const FRuptureAnimLayer& L:Layers){
-  if(!L.Seq||L.Weight<=0.f)continue;
+  if(!L.Seq||L.Weight<=0.f||L.Seq->IsValidAdditive())continue;
   FPoseContext Sample(Output);
   FAnimationPoseData SampleData(Sample);
   L.Seq->GetAnimationPose(SampleData,FAnimExtractContext(double(L.Time),false,FDeltaTimeRecord(),L.bLoop));
@@ -108,7 +112,16 @@ bool FRuptureWalkerAnimProxy::Evaluate(FPoseContext& Output){
   FAnimationRuntime::BlendTwoPosesTogether(SampleData,OutputData,L.Weight/Total,BlendedData);
   Output.Pose.CopyBonesFrom(Blended.Pose);Output.Curve.CopyFrom(Blended.Curve);
  }
- if(!bAny){Output.ResetToRefPose();return true;}
+ if(!bAny)Output.ResetToRefPose();
+ // Additive clips (recoil, aim offsets) on top of the blended pose.
+ for(const FRuptureAnimLayer& L:Layers){
+  if(!L.Seq||L.Weight<=0.f||!L.Seq->IsValidAdditive())continue;
+  FPoseContext Delta(Output,true);
+  FAnimationPoseData DeltaData(Delta),OutputData(Output);
+  L.Seq->GetAnimationPose(DeltaData,FAnimExtractContext(double(L.Time),false,FDeltaTimeRecord(),L.bLoop));
+  FAnimationRuntime::AccumulateAdditivePose(OutputData,DeltaData,L.Weight,L.Seq->GetAdditiveAnimType());
+  Output.Pose.NormalizeRotations();
+ }
  // In place: the walker actor does the moving, not the root bone.
  const FCompactPoseBoneIndex Root(0);
  if(Output.Pose.IsValidIndex(Root))Output.Pose[Root].SetTranslation(FVector::ZeroVector);
