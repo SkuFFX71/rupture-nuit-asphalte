@@ -75,16 +75,18 @@ float ARuptureWalker::Walk(float Forward,float Right,bool bSprint,bool bAim,floa
  const FVector Fwd=FRotator(0,Yaw,0).Vector(),Side=FRotator(0,Yaw+90.f,0).Vector();
  FVector Wish=Fwd*Forward+Side*Right;const float Input=FMath::Min(1.f,float(Wish.Size2D()));
  Wish=Wish.GetSafeNormal2D();
- const float Max=bAim?190.f:bSprint?680.f:310.f;
+ // S alone walks backwards, still facing where the camera looks.
+ const bool bBackpedal=Forward<-.3f&&FMath::Abs(Right)<.3f;
+ const float Max=bAim?190.f:bBackpedal?200.f:bSprint?680.f:310.f;
  Speed=FMath::FInterpConstantTo(Speed,Max*Input,Dt,Input>0?1400.f:2200.f);
  // Face the movement, or the camera while aiming.
- const float WantYaw=bAim?Yaw:(Input>.05f?Wish.Rotation().Yaw:GetActorRotation().Yaw);
+ const float WantYaw=(bAim||bBackpedal)?Yaw:(Input>.05f?Wish.Rotation().Yaw:GetActorRotation().Yaw);
  SetActorRotation(FMath::RInterpTo(GetActorRotation(),FRotator(0,WantYaw,0),Dt,bAim?20.f:9.f));
  // GTA-style camera: once the mouse is left alone, it swings back behind the walker
  // (not when walking back towards the camera, which would spin the walker round).
- if(!bAim&&Input>.05f&&Forward>-.3f&&LookIdle>.4f){
+ if(!bAim&&!bBackpedal&&Input>.05f&&LookIdle>.25f){
   const float Behind=GetActorRotation().Yaw;
-  Yaw=FMath::UnwindDegrees(Yaw+FMath::FindDeltaAngleDegrees(Yaw,Behind)*FMath::Min(1.f,Dt*(bSprint?3.2f:2.4f)));
+  Yaw=FMath::UnwindDegrees(Yaw+FMath::FindDeltaAngleDegrees(Yaw,Behind)*FMath::Min(1.f,Dt*(bSprint?5.f:4.f)));
   Arm->SetWorldRotation(FRotator(Pitch,Yaw,0));
  }
  Arm->TargetArmLength=FMath::FInterpTo(Arm->TargetArmLength,bAim?170.f:ArmLength,Dt,10.f);
