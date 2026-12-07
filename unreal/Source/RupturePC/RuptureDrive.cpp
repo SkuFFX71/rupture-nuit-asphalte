@@ -103,18 +103,32 @@ bool ARuptureDrivePawn::IsInsideObstacle()const{
  }
  return Walls>=7;
 }
-// Nearest point of a road with traffic, used to get out of a building.
+// Nearest open road with traffic (nothing overhead), used to get out of a building.
 bool ARuptureDrivePawn::NearestRoad(FTransform& Out)const{
  if(!Region)return false;
  TArray<FRupturePath> Paths;Region->GetNearbyTrafficPaths(GetActorLocation(),false,Paths);
- double Best=TNumericLimits<double>::Max();bool bFound=false;
  const FVector P=GetActorLocation();
+ struct FCandidate{FVector Where;float Yaw;double D;};
+ TArray<FCandidate> Candidates;
  for(const FRupturePath& Path:Paths)for(int32 I=0;I+1<Path.Points.Num();++I){
-  const FVector A=Path.Points[I],B=Path.Points[I+1];
-  const FVector C=FMath::ClosestPointOnSegment(P,A,B);const double D=FVector::DistSquared2D(C,P);
-  if(D<Best){Best=D;Out=FTransform(FRotator(0,(B-A).Rotation().Yaw,0),C+FVector(0,0,80));bFound=true;}
+  const FVector A=Path.Points[I],B=Path.Points[I+1];const float Yaw=(B-A).Rotation().Yaw;
+  const FVector C=FMath::ClosestPointOnSegment(P,A,B);
+  Candidates.Add({C,Yaw,FVector::DistSquared2D(C,P)});
+  Candidates.Add({A,Yaw,FVector::DistSquared2D(A,P)});
  }
- return bFound;
+ Candidates.Sort([](const FCandidate& X,const FCandidate& Y){return X.D<Y.D;});
+ int32 Tested=0;
+ for(const FCandidate& C:Candidates){
+  if(C.D<FMath::Square(1500.))continue; // at least 15 m away from where the car is stuck
+  if(++Tested>60)break;
+  // The first surface seen from the sky must be the road itself: no roof, no building.
+  FHitResult Hit;
+  if(!Region->TraceDriveSurface(Hit,C.Where+FVector(0,0,30000),C.Where-FVector(0,0,30000),this))continue;
+  if(!ARuptureRegion::IsRoadSurface(Hit.GetComponent()))continue;
+  Out=FTransform(FRotator(0,C.Yaw,0),Hit.ImpactPoint+FVector(0,0,80));
+  return true;
+ }
+ return false;
 }
 bool ARuptureDrivePawn::IsOnFoot()const{return Street&&Street->IsOnFoot();}
 FVector ARuptureDrivePawn::PlayerLocation()const{return IsOnFoot()?Street->GetWalker()->GetActorLocation():GetActorLocation();}
