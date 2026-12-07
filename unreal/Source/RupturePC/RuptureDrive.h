@@ -128,6 +128,7 @@ public:
  FString GearLabel() const;
  // On foot (RuptureStreet.cpp): walker position and speed when out of the car.
  bool IsOnFoot() const;
+ bool IsInsideObstacle() const;
  FVector PlayerLocation() const;
  float PlayerKmh() const;
  ARuptureStreet* GetStreet() const {return Street;}
@@ -280,6 +281,7 @@ private:
  bool bDrowning=false,bOverWater=false;float DrownTime=0;FVector VisualRest=FVector::ZeroVector,AnimatedRest=FVector::ZeroVector;FRotator AnimatedRestRot=FRotator::ZeroRotator;
  // Last position driven on a road: where the car comes back after falling into water.
  FTransform LastRoadTransform;bool bHasRoadTransform=false;
+ float StuckSeconds=0.f;
  FString FlashMessage;float FlashSeconds=0;
  bool bHasSafeTransform=false;
  float LoadingSeconds=0,GroundStableSeconds=0;

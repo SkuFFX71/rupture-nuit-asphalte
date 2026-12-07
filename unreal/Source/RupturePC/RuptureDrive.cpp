@@ -87,6 +87,13 @@ FVector RupturePlayerFocus(const UWorld* World){
  if(const ARuptureDrivePawn* Car=Cast<ARuptureDrivePawn>(P))return Car->PlayerLocation();
  return P?P->GetActorLocation():FVector::ZeroVector;
 }
+// A wall or building through the car body (ground excluded: the box is raised above the wheels).
+bool ARuptureDrivePawn::IsInsideObstacle()const{
+ FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureInside),true,this);
+ FCollisionObjectQueryParams O;O.AddObjectTypesToQuery(ECC_WorldStatic);
+ const FVector Centre=GetActorLocation()+GetActorUpVector()*60.;
+ return GetWorld()->OverlapAnyTestByObjectType(Centre,GetActorQuat(),O,FCollisionShape::MakeBox(FVector(170,65,20)),Q);
+}
 bool ARuptureDrivePawn::IsOnFoot()const{return Street&&Street->IsOnFoot();}
 FVector ARuptureDrivePawn::PlayerLocation()const{return IsOnFoot()?Street->GetWalker()->GetActorLocation():GetActorLocation();}
 float ARuptureDrivePawn::PlayerKmh()const{return IsOnFoot()?Street->GetWalker()->SpeedKmh():SpeedKmh();}
@@ -115,6 +122,8 @@ ARuptureDrivePawn::ARuptureDrivePawn(){
  Chassis=CreateDefaultSubobject<UBoxComponent>(TEXT("Chassis"));SetRootComponent(Chassis);
  Chassis->InitBoxExtent(FVector(205,85,29));Chassis->SetCollisionProfileName(TEXT("PhysicsActor"));
  Chassis->SetLinearDamping(0.f);Chassis->SetAngularDamping(1.8f);Chassis->SetEnableGravity(false);
+ // Continuous collision: at 200 km/h the car moves 1 m per frame and went through thin building walls.
+ Chassis->SetUseCCD(true);
  Visual=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CarVisual"));Visual->SetupAttachment(Chassis);Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
  AnimatedVisual=CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("AnimatedCarVisual"));
  AnimatedVisual->SetupAttachment(Chassis);AnimatedVisual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -673,6 +682,21 @@ void ARuptureDrivePawn::Tick(float Dt){
  if(bStreamGuard){
   Chassis->AddForce(FVector(-Velocity.X,-Velocity.Y,0.)*Spec.MassKg*3.0);
  }
+ // Walls: sweep the body ahead of the car and cancel the speed going into a building,
+ // so it bounces off instead of passing through the thin wall and getting stuck inside.
+ {
+  const double Step=Velocity.Size()*Dt*1.6;
+  if(Step>25.){
+   FHitResult Wall;FCollisionQueryParams WQ(SCENE_QUERY_STAT(RuptureWall),true,this);
+   FCollisionObjectQueryParams WO;WO.AddObjectTypesToQuery(ECC_WorldStatic);
+   const FVector C=Position+GetActorUpVector()*60.;
+   if(GetWorld()->SweepSingleByObjectType(Wall,C,C+Velocity.GetSafeNormal()*Step,GetActorQuat(),WO,FCollisionShape::MakeBox(FVector(185,75,20)),WQ)&&!Wall.bStartPenetrating){
+    const FVector N=FVector(Wall.ImpactNormal.X,Wall.ImpactNormal.Y,0.).GetSafeNormal();
+    const double Into=FVector::DotProduct(Velocity,N);
+    if(!N.IsNearlyZero()&&Into<-50.){Chassis->SetPhysicsLinearVelocity(Velocity-N*Into*1.35);}
+   }
+  }
+ }
  const int32 Supports=ApplySuspension(FMath::Min(Dt,.05f),!bStreamGuard);
  UpdateWheelVisuals(Dt);
  SaveClock+=Dt;if(SaveClock>60.f){SaveClock=0;SaveProgress();}
@@ -681,7 +705,17 @@ void ARuptureDrivePawn::Tick(float Dt){
  if(SafeClock>.25f){
   SafeClock=0;
   const double Clearance=Position.Z-Ground.ImpactPoint.Z;
-  if(bHasGround&&!bOverWater&&!bDrowning&&Supports>=3&&Clearance>35.&&Clearance<105.&&GetActorUpVector().Z>.65){
+  const bool bInside=IsInsideObstacle();
+  // Stuck inside a building (or a wall): back to the last road after a moment.
+  StuckSeconds=bInside&&SpeedKmh()<35.f?StuckSeconds+.25f:0.f;
+  if(StuckSeconds>=1.f&&!bRaceLock){
+   StuckSeconds=0.f;
+   if(bHasRoadTransform){LastSafeTransform=LastRoadTransform;bHasSafeTransform=true;}
+   FlashMessage=TEXT("Voiture coincée - retour sur la route");FlashSeconds=3.f;
+   UE_LOG(LogTemp,Warning,TEXT("Rupture: car stuck in a building at %s, back to the road"),*Position.ToCompactString());
+   Reset();return;
+  }
+  if(!bInside&&bHasGround&&!bOverWater&&!bDrowning&&Supports>=3&&Clearance>35.&&Clearance<105.&&GetActorUpVector().Z>.65){
    LastSafeTransform=GetActorTransform();bHasSafeTransform=true;
    if(ARuptureRegion::IsRoadSurface(Ground.GetComponent())){LastRoadTransform=LastSafeTransform;bHasRoadTransform=true;}
   }
