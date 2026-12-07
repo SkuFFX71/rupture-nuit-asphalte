@@ -5,6 +5,7 @@
 #include "RuptureChaosTrial.h"
 #include "RuptureCareer.h"
 #include "RuptureAudio.h"
+#include "RuptureStreet.h"
 #include "Components/AudioComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture.h"
@@ -81,6 +82,30 @@ bool RoadGround(UWorld* World,FVector& Position,AActor* Ignore){
 }
 void RuptureFitCar(UStaticMeshComponent* Mesh,UStaticMesh* Asset,float Bottom,float YawOffset){FitCar(Mesh,Asset,Bottom,YawOffset);}
 bool RuptureRoadGround(UWorld* World,FVector& Position,AActor* Ignore){return World&&RoadGround(World,Position,Ignore);}
+FVector RupturePlayerFocus(const UWorld* World){
+ const APlayerController* PC=World?World->GetFirstPlayerController():nullptr;const APawn* P=PC?PC->GetPawn():nullptr;
+ if(const ARuptureDrivePawn* Car=Cast<ARuptureDrivePawn>(P))return Car->PlayerLocation();
+ return P?P->GetActorLocation():FVector::ZeroVector;
+}
+bool ARuptureDrivePawn::IsOnFoot()const{return Street&&Street->IsOnFoot();}
+FVector ARuptureDrivePawn::PlayerLocation()const{return IsOnFoot()?Street->GetWalker()->GetActorLocation():GetActorLocation();}
+float ARuptureDrivePawn::PlayerKmh()const{return IsOnFoot()?Street->GetWalker()->SpeedKmh():SpeedKmh();}
+void ARuptureDrivePawn::SwapIntoCar(const FTransform& Where,int32 Model){
+ FVector P=Where.GetLocation();if(RoadGround(GetWorld(),P,this))P.Z+=80.;else P.Z+=10.;
+ SetActorLocationAndRotation(P,FRotator(0,Where.Rotator().Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
+ if(Chassis->IsSimulatingPhysics()){Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);}
+ if(Traffic&&Traffic->CarModels.IsValidIndex(Model)&&Model!=CarIndex){CarIndex=Model;ApplyModel();}
+ bHand=false;bParked=false;Recenter();
+ LastSafeTransform=GetActorTransform();bHasSafeTransform=true;
+}
+void ARuptureDrivePawn::EnterExit(){
+ if(bMenuOpen||!Street||!bDriveReady)return;
+ if(IsOnFoot())Street->TryEnterCar();else Street->TryExitCar();
+}
+void ARuptureDrivePawn::EnterExitPad(){if(bMenuOpen){QuitGame();return;}EnterExit();}
+void ARuptureDrivePawn::FirePressed(){if(!bMenuOpen&&Street&&IsOnFoot())Street->Fire(true);}
+void ARuptureDrivePawn::FireReleased(){if(Street)Street->Fire(false);}
+void ARuptureDrivePawn::WeaponNext(){if(!bMenuOpen&&Street&&IsOnFoot())Street->NextWeapon();}
 ARuptureDrivePawn::ARuptureDrivePawn(){
  PrimaryActorTick.bCanEverTick=true;PrimaryActorTick.TickGroup=TG_PrePhysics;
  Chassis=CreateDefaultSubobject<UBoxComponent>(TEXT("Chassis"));SetRootComponent(Chassis);
@@ -125,6 +150,9 @@ void ARuptureDrivePawn::BeginPlay(){
   {URuptureSynth* Synth=nullptr;EngineAudio=RuptureMakeSynthSound(this,URuptureSynth::Engine,false,Synth);EngineSynth=Synth;}
   FActorSpawnParameters P;P.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
   Career=GetWorld()->SpawnActor<ARuptureCareer>(ARuptureCareer::StaticClass(),FTransform::Identity,P);
+  // Street gameplay: on foot, stolen cars, weapons, banks.
+  Street=GetWorld()->SpawnActor<ARuptureStreet>(ARuptureStreet::StaticClass(),FTransform::Identity,P);
+  if(Street)Street->Init(this);
  }
 
 }
@@ -155,6 +183,17 @@ void ARuptureDrivePawn::SetupPlayerInputComponent(UInputComponent* I){
  I->BindAction("RuptureQuit",IE_Pressed,this,&ARuptureDrivePawn::QuitGame).bExecuteWhenPaused=true;
  I->BindAction("RuptureVehicleOrSave",IE_Pressed,this,&ARuptureDrivePawn::VehicleOrSave).bExecuteWhenPaused=true;
  I->BindAction("RuptureResetOrQuit",IE_Pressed,this,&ARuptureDrivePawn::ResetOrQuit).bExecuteWhenPaused=true;
+ // On foot.
+ I->BindAxis("RuptureMoveForward",this,&ARuptureDrivePawn::MoveAxis);
+ I->BindAction("RuptureEnterExit",IE_Pressed,this,&ARuptureDrivePawn::EnterExit);
+ I->BindAction("RuptureEnterExitPad",IE_Pressed,this,&ARuptureDrivePawn::EnterExitPad).bExecuteWhenPaused=true;
+ I->BindAction("RuptureFire",IE_Pressed,this,&ARuptureDrivePawn::FirePressed);
+ I->BindAction("RuptureFire",IE_Released,this,&ARuptureDrivePawn::FireReleased);
+ I->BindAction("RuptureAim",IE_Pressed,this,&ARuptureDrivePawn::AimOn);
+ I->BindAction("RuptureAim",IE_Released,this,&ARuptureDrivePawn::AimOff);
+ I->BindAction("RuptureSprint",IE_Pressed,this,&ARuptureDrivePawn::SprintOn);
+ I->BindAction("RuptureSprint",IE_Released,this,&ARuptureDrivePawn::SprintOff);
+ I->BindAction("RuptureWeapon",IE_Pressed,this,&ARuptureDrivePawn::WeaponNext);
 }
 float ARuptureDrivePawn::SpeedKmh()const{return Chassis->GetPhysicsLinearVelocity().Size2D()*.036f;}
 FString ARuptureDrivePawn::GearLabel()const{return bReverseGear?TEXT("R"):bParked?TEXT("N"):FString::FromInt(ForwardGear);}
@@ -191,9 +230,9 @@ void ARuptureDrivePawn::ApplyModel(){
  if(!bHasWheelRig)FitCar(Visual,Traffic->GetModel(CarIndex),-73,Traffic->ModelYawOffset);
  if(!bSmokeTest){RefreshSpec();ApplyPaint();}
 }
-void ARuptureDrivePawn::NextCar(){if(Career&&Career->IsBusy())return;if(!bMenuOpen&&bDriveReady&&Traffic&&Traffic->CarModels.Num()>0&&SpeedKmh()<5){CarIndex=(CarIndex+1)%Traffic->CarModels.Num();ApplyModel();}}
+void ARuptureDrivePawn::NextCar(){if(IsOnFoot()||(Career&&Career->IsBusy()))return;if(!bMenuOpen&&bDriveReady&&Traffic&&Traffic->CarModels.Num()>0&&SpeedKmh()<5){CarIndex=(CarIndex+1)%Traffic->CarModels.Num();ApplyModel();}}
 void ARuptureDrivePawn::Reset(){
- if(bShowroom)return;
+ if(bShowroom||IsOnFoot())return;
  if(bMenuOpen)return;
  // Cancel a pending trip first; otherwise recover at the latest validated ground position.
  const FTransform Target=bTravelPending?BeforeTravel:(bHasSafeTransform?LastSafeTransform:Respawn);
@@ -381,7 +420,7 @@ float ARuptureDrivePawn::DestinationBearing()const{
  return FMath::UnwindDegrees((Region->GetDestinations()[DestinationIndex].Position-GetActorLocation()).Rotation().Yaw-GetActorRotation().Yaw);
 }
 void ARuptureDrivePawn::TravelToDestination(){
- if(Career&&Career->IsBusy())return;
+ if(IsOnFoot()||(Career&&Career->IsBusy()))return;
  if(!bDriveReady||!Region||SpeedKmh()>3.f||!Region->GetDestinations().IsValidIndex(DestinationIndex))return;
  const auto& D=Region->GetDestinations()[DestinationIndex];if(!Region->IsTravelPositionAvailable(D.Position))return;
  BeforeTravel=GetActorTransform();bTravelPending=true;
@@ -616,6 +655,9 @@ void ARuptureDrivePawn::Tick(float Dt){
    Reset();return;
   }
  }
+ // Out of the car: no driver, handbrake on.
+ if(IsOnFoot()){Throttle=0;Reverse=0;Steering=0;bHand=true;bWasOnFoot=true;}
+ else if(bWasOnFoot){bWasOnFoot=false;bHand=false;}
  const FVector Predicted=Position+Velocity.GetSafeNormal2D()*FMath::Max(350.,Velocity.Size2D()*1.25);
  bStreamGuard=Region&&Velocity.Size2D()>60.&&!Region->IsPositionStreamed(Predicted);
  SetRaceLock(Career&&Career->LocksPlayer());
@@ -640,7 +682,9 @@ void ARuptureDrivePawn::Tick(float Dt){
    if(ARuptureRegion::IsRoadSurface(Ground.GetComponent())){LastRoadTransform=LastSafeTransform;bHasRoadTransform=true;}
   }
  }
- Orbit=FMath::UnwindDegrees(Orbit+LookX*100*Dt);Pitch=FMath::Clamp(Pitch+LookY*65*Dt,-55.f,5.f);
+ if(!IsOnFoot()){
+  Orbit=FMath::UnwindDegrees(Orbit+LookX*100*Dt);Pitch=FMath::Clamp(Pitch+LookY*65*Dt,-55.f,5.f);
+ }
  const float Yaw=GetActorRotation().Yaw;Arm->SetWorldRotation(FRotator(Pitch,Yaw+Orbit,0));
 }
 void ARuptureDrivePawn::UpdateWheelVisuals(float Dt){
@@ -815,7 +859,7 @@ void ARuptureTraffic::SpawnAgents(bool bFoot){
  if(const auto* Legacy=Cast<ARuptureDrivePawn>(Player)){if(Legacy->IsLoading())return;}
  else if(const auto* Trial=Cast<ARuptureChaosController>(PC)){if(!Trial->IsTrialReady())return;}
  else return;
- const FVector Position=Player->GetActorLocation();
+ const FVector Position=RupturePlayerFocus(GetWorld());
  TArray<FRupturePath> Paths=bFoot?FootPaths:CarPaths;
  for(int32 I=0;I<Paths.Num();++I)if(Paths[I].RouteId.IsEmpty())Paths[I].RouteId=FString::Printf(TEXT("pilot_%d_%d"),bFoot?1:0,I);
  for(TActorIterator<ARuptureRegion> It(GetWorld());It;++It){
@@ -845,7 +889,7 @@ void ARuptureTraffic::SpawnAgents(bool bFoot){
    UStaticMeshComponent* Car=NewObject<UStaticMeshComponent>(A);Car->SetupAttachment(Root);A->AddInstanceComponent(Car);Car->RegisterComponent();
    FitCar(Car,GetModel(I%CarModels.Num()),-70,ModelYawOffset);
   }
-  FAgent Agent;Agent.Actor=A;Agent.Path=Path;Agent.bPedestrian=bFoot;Agents.Add(MoveTemp(Agent));++Count;
+  FAgent Agent;Agent.Actor=A;Agent.Path=Path;Agent.bPedestrian=bFoot;Agent.Model=bFoot?0:I%CarModels.Num();Agents.Add(MoveTemp(Agent));++Count;
  }
 }
 void ARuptureTraffic::Tick(float Dt){
@@ -853,7 +897,13 @@ void ARuptureTraffic::Tick(float Dt){
  for(FAgent& A:Agents){
   AActor* Actor=A.Actor.Get();if(!Actor)continue;
   APlayerController* PC=GetWorld()->GetFirstPlayerController();APawn* Pawn=PC?PC->GetPawn():nullptr;
-  if(Pawn&&FVector::Dist2D(Actor->GetActorLocation(),Pawn->GetActorLocation())>180000){Actor->Destroy();continue;}
+  const FVector Focus=RupturePlayerFocus(GetWorld());
+  if(Pawn&&FVector::Dist2D(Actor->GetActorLocation(),Focus)>180000){Actor->Destroy();continue;}
+  if(A.bDead){
+   // Shot pedestrian: stays on the ground, removed once the player has left.
+   A.Wait+=Dt;if(A.Wait>45.f&&FVector::Dist2D(Actor->GetActorLocation(),Focus)>6000.)Actor->Destroy();
+   continue;
+  }
   if(A.bCrashed){
    // Knocked car: left to physics, removed once out of sight.
    A.Wait+=Dt;if(A.Wait>40.f&&(!Pawn||FVector::Dist2D(Actor->GetActorLocation(),Pawn->GetActorLocation())>9000.))Actor->Destroy();
@@ -863,7 +913,7 @@ void ARuptureTraffic::Tick(float Dt){
   if(A.Segment+1>=Points.Num()){Actor->Destroy();continue;}
   const FVector Start=Points[A.Segment],End=Points[A.Segment+1],Delta=End-Start;
   const double Length=Delta.Size2D();if(Length<1){A.Segment++;A.Along=0;continue;}
-  const FVector Dir=Delta.GetSafeNormal2D();double Target=A.bPedestrian?135.:Route.SpeedKmh/0.036;
+  const FVector Dir=Delta.GetSafeNormal2D();double Target=A.bPedestrian?(A.bFlee?440.:135.):Route.SpeedKmh/0.036;
   // Contact with the player's car: the traffic car becomes a physics body and takes the hit.
   if(!A.bPedestrian&&Pawn){
    const UPrimitiveComponent* PB=Cast<UPrimitiveComponent>(Pawn->GetRootComponent());
@@ -896,6 +946,8 @@ void ARuptureTraffic::Tick(float Dt){
    FHitResult Obstacle;FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureTraffic),false,Actor);
    const FVector Pos=Actor->GetActorLocation(),Ahead=Pos+Dir*FMath::Max(330.,A.Speed*1.25);
    if(GetWorld()->SweepSingleByChannel(Obstacle,Pos,Ahead,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeSphere(55),Q))Target=0;
+   // The player on foot in front of the car.
+   if(const auto* Car=Cast<ARuptureDrivePawn>(Pawn))if(Car->IsOnFoot()&&FMath::PointDistToSegment(Focus,Pos,Ahead+Dir*200.)<260.)Target=0;
   }
   A.Speed=FMath::FInterpConstantTo(A.Speed,float(Target),Dt,Target<A.Speed?650.f:220.f);
   const float Next=FMath::Min(float(Length),A.Along+A.Speed*Dt);
@@ -944,13 +996,13 @@ bool ARuptureDrivePawn::BeginTransfer(const FVector& Where,float Yaw){
  SpawnAnchor=Where;Respawn=GetActorTransform();bDriveReady=false;bLoadingError=false;bStreamGuard=false;LoadingSeconds=GroundStableSeconds=0;Recenter();
  return true;
 }
-void ARuptureDrivePawn::CareerEvent(){if(!bMenuOpen&&Career)Career->OnEventKey();}
-void ARuptureDrivePawn::UIUp(){if(bMenuOpen){MenuInput(-1,0);return;}if(Career)Career->OnUIKey(0);}
-void ARuptureDrivePawn::UIDown(){if(bMenuOpen){MenuInput(1,0);return;}if(Career)Career->OnUIKey(1);}
+void ARuptureDrivePawn::CareerEvent(){if(bMenuOpen)return;if(IsOnFoot()){if(Street)Street->Interact();return;}if(Career)Career->OnEventKey();}
+void ARuptureDrivePawn::UIUp(){if(bMenuOpen){MenuInput(-1,0);return;}if(Street&&Street->HandleUI(0))return;if(Career)Career->OnUIKey(0);}
+void ARuptureDrivePawn::UIDown(){if(bMenuOpen){MenuInput(1,0);return;}if(Street&&Street->HandleUI(1))return;if(Career)Career->OnUIKey(1);}
 void ARuptureDrivePawn::UILeft(){if(bMenuOpen){MenuInput(0,-1);return;}if(Career)Career->OnUIKey(2);}
 void ARuptureDrivePawn::UIRight(){if(bMenuOpen){MenuInput(0,1);return;}if(Career)Career->OnUIKey(3);}
-void ARuptureDrivePawn::UIConfirm(){if(!bMenuOpen&&Career)Career->OnUIKey(4);}
-void ARuptureDrivePawn::UIBack(){if(!bMenuOpen&&Career)Career->OnUIKey(5);}
+void ARuptureDrivePawn::UIConfirm(){if(bMenuOpen)return;if(Street&&Street->HandleUI(4))return;if(IsOnFoot())return;if(Career)Career->OnUIKey(4);}
+void ARuptureDrivePawn::UIBack(){if(bMenuOpen)return;if(Street&&Street->HandleUI(5))return;if(Career)Career->OnUIKey(5);}
 void ARuptureDrivePawn::CareerBoard(){if(!bMenuOpen&&Career&&bDriveReady)Career->OnBoardKey();}
 double FRuptureCarSpec::TorqueAt(double Rpm)const{
  if(Torque.IsEmpty())return 0.;
@@ -1085,7 +1137,7 @@ void ARuptureHUD::DrawMinimap(const ARuptureDrivePawn* Car){
  ARuptureRegion* Region=Car?Car->GetRegion():nullptr;if(!Region||!Canvas)return;
  const float S=FMath::Clamp(Canvas->ClipY*.3f,180.f,320.f),X0=30.f,Y0=Canvas->ClipY-S-80.f,CX=X0+S*.5f,CY=Y0+S*.5f;
  const double Scale=S/70000.; // 700 m across
- const FVector Pos=Car->GetActorLocation();
+ const FVector Pos=Car->PlayerLocation();
  const float Now=GetWorld()->GetTimeSeconds();
  if(FVector::DistSquared2D(Pos,MapCacheAt)>FMath::Square(4000.)||Now-MapCacheTime>2.f){
   MapCache.Reset();Region->GetMapSegments(Pos,S*.75/Scale,MapCache);MapCacheAt=Pos;MapCacheTime=Now;
@@ -1160,6 +1212,14 @@ void ARuptureHUD::DrawHUD(){
  }
  ARuptureCareer* Career=Car->GetCareer();
  if(Career&&(Career->IsCinematic()||Career->IsInGarage())){Career->DrawCareerHUD(this,Canvas);return;}
+ ARuptureStreet* Street=Car->GetStreet();
+ if(Car->IsOnFoot()){
+  DrawText(TEXT("A PIED"),FLinearColor::White,30,30,GEngine->GetLargeFont(),1);
+  DrawMinimap(Car);
+  if(Career)Career->DrawCareerHUD(this,Canvas);
+  if(Street)Street->DrawHUD(this,Canvas);
+  return;
+ }
  DrawText(FString::Printf(TEXT("%s%s"),*Car->VehicleName(),Car->IsDrifting()?TEXT("   DRIFT"):TEXT("")),FLinearColor::White,30,30,GEngine->GetLargeFont(),1);
  {
   // Round speedometer, bottom right: graduated ring, speed arc, needle, digital speed in the middle.
@@ -1216,7 +1276,8 @@ void ARuptureHUD::DrawHUD(){
   DrawText(T,FLinearColor(.45f,.75f,1,1),(Canvas->ClipX-TW)*.5f,Canvas->ClipY*.32f,GEngine->GetLargeFont(),2.5f);
  }
  if(Car->IsStreamGuardActive())DrawText(TEXT("Chargement du secteur suivant - ralentissement de securite"),FLinearColor(1,.75f,.2f,1),30,160,GEngine->GetSmallFont(),1);
- DrawText(TEXT("Z/W: gaz | S: frein/recul | Q/A,D: volant | Espace: frein a main | F: voiture a l'arret | R: reset | C: camera | E: course | Tab: Blacklist"),FLinearColor::White,30,Canvas->ClipY-50,GEngine->GetSmallFont(),1);
+ DrawText(TEXT("Z/W: gaz | S: frein/recul | Q/A,D: volant | Espace: frein a main | F: descendre | R: reset | C: camera | E: course | Tab: Blacklist"),FLinearColor::White,30,Canvas->ClipY-50,GEngine->GetSmallFont(),1);
  DrawMinimap(Car);
  if(Career)Career->DrawCareerHUD(this,Canvas);
+ if(Street)Street->DrawHUD(this,Canvas);
 }

@@ -21,10 +21,14 @@ class ARuptureRegion;
 class ARuptureCareer;
 class UMaterialInterface;
 class UWorld;
+class ARuptureStreet;
+class ARuptureWalker;
 
 // Shared helpers (defined in RuptureDrive.cpp).
 RUPTUREPC_API void RuptureFitCar(UStaticMeshComponent* Mesh,UStaticMesh* Asset,float Bottom,float YawOffset);
 RUPTUREPC_API bool RuptureRoadGround(UWorld* World,FVector& Position,AActor* Ignore);
+// Where the player is: the walker when on foot, otherwise the car.
+RUPTUREPC_API FVector RupturePlayerFocus(const UWorld* World);
 class UMeshComponent;
 class UTexture;
 class UAudioComponent;
@@ -74,6 +78,13 @@ public:
  UStaticMesh* GetModel(int32 Index) const;
  USkeletalMesh* GetAnimatedModel(int32 Index) const;
  UFUNCTION(BlueprintCallable,Category="Rupture|Import") static bool ConfigureWorldCollision(UStaticMesh* Mesh);
+ // Street gameplay (RuptureStreet.cpp).
+ AActor* NearestCar(const FVector& P,float MaxDist,int32& OutModel,bool& bHasDriver)const;
+ void TakeCar(AActor* Car,bool bEjectDriver);
+ AActor* SpawnRunner(const FVector& From,const FVector& To);
+ bool ShootPedestrian(const FVector& Start,const FVector& End,FVector& OutHit);
+ void Panic(const FVector& Where,float Radius);
+ int32 CountPedestriansNear(const FVector& Where,float Radius)const;
 private:
  struct FAgent {
   TWeakObjectPtr<AActor> Actor;
@@ -81,6 +92,9 @@ private:
   int32 Segment=0;
   float Along=0, Speed=0, Wait=0, WalkPhase=0;
   bool bPedestrian=false;
+  int32 Model=0;
+  bool bFlee=false;  // running away (gunfire, car-jacking)
+  bool bDead=false;  // shot: lies on the ground
   bool bCrashed=false; // hit by the player: free physics body, no longer follows its route
  };
  TArray<FAgent> Agents;
@@ -112,6 +126,14 @@ public:
  virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
  float SpeedKmh() const;
  FString GearLabel() const;
+ // On foot (RuptureStreet.cpp): walker position and speed when out of the car.
+ bool IsOnFoot() const;
+ FVector PlayerLocation() const;
+ float PlayerKmh() const;
+ ARuptureStreet* GetStreet() const {return Street;}
+ void GetFootInput(float& Fwd,float& Right,float& LX,float& LY,bool& bOutSprint,bool& bOutAim)const{Fwd=MoveForward;Right=SteerInput;LX=LookX;LY=LookY;bOutSprint=bSprint;bOutAim=bAim;}
+ // Takes over another car: teleports the chassis there with that model.
+ void SwapIntoCar(const FTransform& Where,int32 Model);
  // Map put back the right way round at startup: move the car and its respawn points with it.
  void ReflectPlacement(const FMatrix& M){
   // Position and heading only: a reflected transform would give the car a negative scale.
@@ -175,6 +197,18 @@ private:
  FLinearColor PaintColor=FLinearColor::White,RimColor=FLinearColor::Black;
  void ApplyPaint();
  UPROPERTY() TObjectPtr<ARuptureCareer> Career;
+ UPROPERTY() TObjectPtr<ARuptureStreet> Street;
+ float MoveForward=0,SteerInput=0;bool bSprint=false,bAim=false,bWasOnFoot=false;
+ void MoveAxis(float V){MoveForward=FMath::Clamp(V,-1.f,1.f);}
+ void EnterExit();
+ void EnterExitPad();
+ void FirePressed();
+ void FireReleased();
+ void AimOn(){bAim=true;}
+ void AimOff(){bAim=false;}
+ void SprintOn(){bSprint=true;}
+ void SprintOff(){bSprint=false;}
+ void WeaponNext();
  UPROPERTY() TObjectPtr<UStaticMesh> BeaconMesh;
  UPROPERTY() TObjectPtr<UMaterialInterface> BeaconMaterial;
  bool bRaceLock=false,bShowroom=false;
@@ -262,7 +296,7 @@ private:
  FTransform Respawn;
  void Gas(float V){Throttle=FMath::Clamp(V,0.f,1.f);}
  void Brake(float V){Reverse=FMath::Clamp(V,0.f,1.f);}
- void Steer(float V){Steering=FMath::Clamp(V,-1.f,1.f);}
+ void Steer(float V){Steering=FMath::Clamp(V,-1.f,1.f);SteerInput=Steering;}
  void OrbitX(float V){LookX=V;}
  void OrbitY(float V){LookY=V;}
  void HandOn(){bHand=true;}
