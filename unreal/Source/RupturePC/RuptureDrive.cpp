@@ -341,6 +341,14 @@ void ARuptureDrivePawn::BuildCockpit(){
  EyeRest=FVector(SeatX-14,DriverY,FMath::Min(Roof-18.,Belt+27.));
  CockpitCamera->SetRelativeLocation(EyeRest);
 }
+void ARuptureDrivePawn::UpdateBrakeLights(){
+ UMeshComponent* Mesh=bHasWheelRig?static_cast<UMeshComponent*>(AnimatedVisual.Get()):static_cast<UMeshComponent*>(Visual.Get());
+ const int32 Slot=Mesh?Mesh->GetMaterialIndex(TEXT("TailLight")):INDEX_NONE;
+ if(Slot==INDEX_NONE)return;
+ if(!BrakeLights||Mesh->GetMaterial(Slot)!=BrakeLights)BrakeLights=Mesh->CreateDynamicMaterialInstance(Slot);
+ // Brake pedal (or reversing) lights them up properly.
+ if(BrakeLights)BrakeLights->SetScalarParameterValue(TEXT("Glow"),Reverse>.02f?16.f:3.f);
+}
 void ARuptureDrivePawn::ToggleView(){
  if(IsOnFoot()||bMenuOpen||bShowroom)return;
  bCockpitView=!bCockpitView;CockpitYaw=CockpitPitch=0;
@@ -806,6 +814,7 @@ void ARuptureDrivePawn::Tick(float Dt){
  }
  const int32 Supports=ApplySuspension(FMath::Min(Dt,.05f),!bStreamGuard);
  UpdateWheelVisuals(Dt);
+ UpdateBrakeLights();
  // About 14:1 steering ratio, like a road car.
  WheelPivot->SetRelativeRotation(FRotator(-22,0,0));WheelPivot->AddLocalRotation(FRotator(0,0,-SteerAngle*14.f));
  SaveClock+=Dt;if(SaveClock>60.f){SaveClock=0;SaveProgress();}

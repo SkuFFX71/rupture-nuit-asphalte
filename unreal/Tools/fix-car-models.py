@@ -144,6 +144,39 @@ def roof_and_rear(j,binary,tex,paint,front):
             new=json.loads(json.dumps(p));new['material']=mat;new['indices']=add_indices(j,binary,d[0][sel].ravel());m['primitives'].append(new)
     return d[2].sum() if False else float(np.concatenate([d[2] for d in data])[roof].sum()),float(np.concatenate([d[2] for d in data])[rear].sum())
 
+def lights(j,binary,tex,front,paint):
+    """Tail lights (red, at the back) and headlights (clear, at the front) get their own materials."""
+    dm,pm=mat_index(j,'Details'),mat_index(j,'Paint')
+    if mat_index(j,'TailLight') is not None:return 0,0
+    allp=[(m,p) for m in j['meshes'] for p in m['primitives'] if p.get('material') in(dm,pm)]
+    data=[tri_data(j,binary,p,tex) for _,p in allp]
+    cen=np.concatenate([d[3] for d in data]);lo,hi=cen.min(0),cen.max(0)
+    cols=np.concatenate([d[1] for d in data]);nrm=np.concatenate([d[4] for d in data])
+    x=(cen[:,0]-(lo[0]+hi[0])/2)/((hi[0]-lo[0])/2)*front;height=(cen[:,1]-lo[1])/(hi[1]-lo[1])
+    r,g,b=cols[:,0],cols[:,1],cols[:,2]
+    away=np.linalg.norm(cols-paint,axis=1)>70  # never the body colour itself
+    red=(r>50)&(r>1.5*g)&(r>1.4*b)&away
+    side=abs(cen[:,2]-(lo[2]+hi[2])/2)/((hi[2]-lo[2])/2)
+    tail=red&(x<-.72)&(height>.25)&(height<.85)&(nrm[:,0]*front<.3)&(side>.3)
+    bright=(cols.max(1)>150)&(cols.max(1)-cols.min(1)<60)&away
+    head=bright&(x>.74)&(height>.25)&(height<.8)&(nrm[:,0]*front>-.2)
+    tm=len(j['materials']);j['materials'].append({'name':'TailLight','pbrMetallicRoughness':{'baseColorFactor':[.6,0.,0.,1],'metallicFactor':0.,'roughnessFactor':.15},'emissiveFactor':[1.,0.,0.]})
+    hm=len(j['materials']);j['materials'].append({'name':'HeadLight','pbrMetallicRoughness':{'baseColorFactor':[.9,.9,.92,1],'metallicFactor':0.,'roughnessFactor':.05},'emissiveFactor':[1.,1.,1.]})
+    k=0;area=np.concatenate([d[2] for d in data])
+    for (m,p),d in zip(allp,data):
+        n=len(d[0]);t=tail[k:k+n];h=head[k:k+n];k+=n
+        keep=~(t|h)
+        if keep.all():continue
+        groups=[(t,tm),(h,hm)]
+        if not keep.any():
+            big=max(groups,key=lambda q:q[0].sum());p['indices']=add_indices(j,binary,d[0][big[0]].ravel());p['material']=big[1]
+            groups=[q for q in groups if q is not big]
+        else:p['indices']=add_indices(j,binary,d[0][keep].ravel())
+        for sel,mat in groups:
+            if not sel.any():continue
+            new=json.loads(json.dumps(p));new['material']=mat;new['indices']=add_indices(j,binary,d[0][sel].ravel());m['primitives'].append(new)
+    return float(area[tail].sum()),float(area[head].sum())
+
 def plain_paint(j,paint):
     m=j['materials'][mat_index(j,'Paint')];pbr=m.setdefault('pbrMetallicRoughness',{})
     pbr.pop('baseColorTexture',None);pbr.pop('metallicRoughnessTexture',None)
@@ -229,10 +262,11 @@ def fix(path,rig,preview=None):
     paint=body_colour(j,binary,tex)
     share=glass(j,binary,tex,paint)
     ra=roof_and_rear(j,binary,tex,paint,1. if rig else -1.)
+    li=lights(j,binary,tex,1. if rig else -1.,paint)
     plain_paint(j,paint)
     rep=wheels(j,binary,rig_groups(j,binary) if rig else static_groups(j,binary))
     write(path,j,binary)
-    return f'{path.name}: roof/rear {ra[0]:.2f}/{ra[1]:.2f}m2 paint {np.round(paint).astype(int).tolist()} glass {share*100:.1f}% wheels {rep}',paint
+    return f'{path.name}: lights {li[0]:.3f}/{li[1]:.3f}m2 roof/rear {ra[0]:.2f}/{ra[1]:.2f}m2 paint {np.round(paint).astype(int).tolist()} glass {share*100:.1f}% wheels {rep}',paint
 
 if __name__=='__main__':
     args=sys.argv[1:];folder=Path(args[0]);cars=args[1:] or [r['vehicle'] for r in json.loads((folder/'rigs.json').read_text())]

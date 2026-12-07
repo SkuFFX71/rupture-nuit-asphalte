@@ -243,6 +243,8 @@ private:
  UPROPERTY() TObjectPtr<USceneComponent> Cockpit;
  UPROPERTY() TObjectPtr<USceneComponent> WheelPivot;
  UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> CockpitParts;
+ UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> BrakeLights;
+ void UpdateBrakeLights();
  bool bCockpitView=false;float CockpitYaw=0,CockpitPitch=0;FVector EyeRest=FVector::ZeroVector;
  void ToggleView();
  void BuildCockpit();

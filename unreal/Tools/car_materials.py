@@ -103,6 +103,41 @@ def glass_material():
     return m
 
 
+def light_material():
+    m, _ = _new('M_CarLight')
+    if not _BUILT.get('light'):
+        _BUILT['light'] = True
+        mel.delete_all_material_expressions(m)
+        c = _expr(m, unreal.MaterialExpressionVectorParameter, -600, 0)
+        c.set_editor_property('parameter_name', 'LightColor')
+        c.set_editor_property('default_value', unreal.LinearColor(1, 1, 1, 1))
+        mel.connect_material_property(c, '', unreal.MaterialProperty.MP_BASE_COLOR)
+        g = _expr(m, unreal.MaterialExpressionScalarParameter, -600, 200)
+        g.set_editor_property('parameter_name', 'Glow')
+        g.set_editor_property('default_value', 2.)
+        mul = _expr(m, unreal.MaterialExpressionMultiply, -300, 100)
+        mel.connect_material_expressions(c, '', mul, 'A')
+        mel.connect_material_expressions(g, '', mul, 'B')
+        mel.connect_material_property(mul, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+        _const(m, .1, unreal.MaterialProperty.MP_ROUGHNESS, 300)
+        _usage(m)
+        mel.recompile_material(m)
+        lib.save_loaded_asset(m)
+    return m
+
+
+def _light_instance(name, colour, glow):
+    path = f'{FOLDER}/{name}'
+    inst = lib.load_asset(path) if lib.does_asset_exist(path) else unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        name, FOLDER, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    inst.set_editor_property('parent', light_material())
+    mel.set_material_instance_vector_parameter_value(inst, 'LightColor', unreal.LinearColor(*colour, 1))
+    mel.set_material_instance_scalar_parameter_value(inst, 'Glow', glow)
+    mel.update_material_instance(inst)
+    lib.save_loaded_asset(inst)
+    return inst
+
+
 def _linear(rgb):
     return [c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in (v / 255. for v in rgb)]
 
@@ -134,7 +169,9 @@ def apply(car, rig, static, colours):
     mel.set_material_instance_vector_parameter_value(inst, 'BaseColor', unreal.LinearColor(r, g, b, 1))
     mel.update_material_instance(inst)
     lib.save_loaded_asset(inst)
-    pick = {'Paint': inst, 'Glass': glass}
+    pick = {'Paint': inst, 'Glass': glass,
+            'TailLight': _light_instance('MI_TailLight', (.8, .01, .01), 3.),
+            'HeadLight': _light_instance('MI_HeadLight', (.9, .92, 1.), 1.5)}
     _two_sided(rig)
     slots = []
     for slot in rig.get_editor_property('materials'):
