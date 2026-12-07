@@ -15,6 +15,7 @@ class UPointLightComponent;
 class UAudioComponent;
 class USkeletalMesh;
 class UStaticMesh;
+class UMaterialInterface;
 class URuptureSynth;
 class ARuptureDrivePawn;
 class ARuptureBeacon;
@@ -38,6 +39,10 @@ public:
  void Look(float X,float Y,float Dt);
  FVector AimDirection() const;
  FVector MuzzleLocation() const;
+ // Weapon held in the right hand: -1 none, 0 pistol, 1 shotgun, 2 rifle (built from cubes).
+ void SetWeapon(int32 Kind,UStaticMesh* Cube,UMaterialInterface* Material);
+ // Firing: arms up, recoil kick, muzzle flash at the barrel.
+ void OnShot();
  float CameraYaw() const {return Yaw;}
  float SpeedKmh() const {return Speed*.036f;}
  void SetDead(bool bDead);
@@ -46,6 +51,11 @@ private:
  float YawOffset=0,Yaw=0,Pitch=-10,Speed=0,WalkPhase=0,ArmLength=330,LookIdle=10;
  bool bLying=false;
  void Animate(float Dt);
+ UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> GunParts;
+ TArray<FTransform> GunLocal; // part transforms in the gun frame (X forward, Z up, cm)
+ int32 GunKind=-1;float Recoil=0,AimHold=0,GunLength=20,GaitAmp=0;bool bAimPose=false,bAimInput=false;
+ FVector GunTip=FVector::ZeroVector;
+ void PoseArms(const TArray<FTransform>& Base,TArray<FTransform>& Local);
 };
 
 UCLASS()
@@ -102,6 +112,7 @@ private:
  void PlaceSites();
  int32 NearestSite(float MaxCm) const;
  void Shoot();
+ void EquipWalker();
  void Crime(int32 Stars,const FString& Why);
  void SpawnParked(const FTransform& Where,int32 Model);
  AActor* NearestParked(const FVector& P,float MaxCm,int32& OutModel,int32& OutIndex) const;

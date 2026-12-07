@@ -64,7 +64,7 @@ void ARuptureWalker::Look(float X,float Y,float Dt){
  Arm->SetWorldRotation(FRotator(Pitch,Yaw,0));
 }
 FVector ARuptureWalker::AimDirection()const{return Camera->GetForwardVector();}
-FVector ARuptureWalker::MuzzleLocation()const{return GetActorLocation()+GetActorForwardVector()*55.f+GetActorRightVector()*22.f+FVector(0,0,140);}
+FVector ARuptureWalker::MuzzleLocation()const{return GunParts.Num()>0?GunTip:GetActorLocation()+GetActorForwardVector()*55.f+GetActorRightVector()*22.f+FVector(0,0,140);}
 void ARuptureWalker::SetDead(bool bDead){
  bLying=bDead;Speed=0;
  Body->SetRelativeRotation(bDead?FRotator(0,YawOffset,90):FRotator(0,YawOffset,0));
@@ -77,10 +77,11 @@ float ARuptureWalker::Walk(float Forward,float Right,bool bSprint,bool bAim,floa
  Wish=Wish.GetSafeNormal2D();
  // S alone walks backwards, still facing where the camera looks.
  const bool bBackpedal=Forward<-.3f&&FMath::Abs(Right)<.3f;
+ bAimInput=bAim;AimHold=FMath::Max(0.f,AimHold-Dt);bAimPose=GunKind>=0&&(bAim||AimHold>0.f);
  const float Max=bAim?190.f:bBackpedal?200.f:bSprint?680.f:310.f;
  Speed=FMath::FInterpConstantTo(Speed,Max*Input,Dt,Input>0?1400.f:2200.f);
  // Face the movement, or the camera while aiming.
- const float WantYaw=(bAim||bBackpedal)?Yaw:(Input>.05f?Wish.Rotation().Yaw:GetActorRotation().Yaw);
+ const float WantYaw=(bAimPose||bBackpedal)?Yaw:(Input>.05f?Wish.Rotation().Yaw:GetActorRotation().Yaw);
  SetActorRotation(FMath::RInterpTo(GetActorRotation(),FRotator(0,WantYaw,0),Dt,bAim?20.f:9.f));
  // GTA-style camera: once the mouse is left alone, it swings back behind the walker
  // (not when walking back towards the camera, which would spin the walker round).
@@ -116,28 +117,130 @@ float ARuptureWalker::Walk(float Forward,float Right,bool bSprint,bool bAim,floa
  Animate(Dt);
  return SpeedKmh();
 }
+namespace {
+int32 StreetBone(const FReferenceSkeleton& Ref,const TCHAR* Name){
+ int32 I=Ref.FindBoneIndex(FName(Name));
+ if(I==INDEX_NONE){FString Alt(Name);Alt.ReplaceInline(TEXT("."),TEXT("_"));I=Ref.FindBoneIndex(FName(*Alt));}
+ return I;
+}
+void StreetComponentPose(const FReferenceSkeleton& Ref,const TArray<FTransform>& Local,TArray<FTransform>& Out){
+ Out.SetNum(Local.Num());
+ for(int32 J=0;J<Local.Num();++J){const int32 P=Ref.GetParentIndex(J);Out[J]=P>=0?Local[J]*Out[P]:Local[J];}
+}
+// Two-bone arm: points the upper arm and forearm so the wrist reaches Target, elbow bent downwards.
+void StreetReach(const FReferenceSkeleton& Ref,const TArray<FTransform>& RefComp,TArray<FTransform>& Local,int32 Upper,int32 Fore,int32 Hand,const FVector& Target,const FVector& Down){
+ if(Upper==INDEX_NONE||Fore==INDEX_NONE||Hand==INDEX_NONE)return;
+ const FVector S=RefComp[Upper].GetLocation(),E0=RefComp[Fore].GetLocation(),W0=RefComp[Hand].GetLocation();
+ const double L1=FVector::Dist(S,E0),L2=FVector::Dist(E0,W0);if(L1<1||L2<1)return;
+ FVector ToT=Target-S;double D=FMath::Clamp(ToT.Size(),FMath::Abs(L1-L2)+1.,L1+L2-.5);const FVector Dir=ToT.GetSafeNormal();
+ const double CosA=FMath::Clamp((L1*L1+D*D-L2*L2)/(2*L1*D),-1.,1.);const double A=FMath::Acos(CosA);
+ FVector Axis=FVector::CrossProduct(Dir,Down).GetSafeNormal();if(Axis.IsNearlyZero())Axis=FVector::CrossProduct(Dir,FVector::RightVector).GetSafeNormal();
+ const FVector UpperDir=Dir.RotateAngleAxisRad(A,Axis).GetSafeNormal();
+ const FVector Elbow=S+UpperDir*L1;const FVector ForeDir=(S+Dir*D-Elbow).GetSafeNormal();
+ const FQuat ParentRot=RefComp[Ref.GetParentIndex(Upper)].GetRotation();
+ const FQuat UpperComp=FQuat::FindBetweenNormals((E0-S).GetSafeNormal(),UpperDir)*RefComp[Upper].GetRotation();
+ const FQuat ForeComp=FQuat::FindBetweenNormals((W0-E0).GetSafeNormal(),ForeDir)*RefComp[Fore].GetRotation();
+ Local[Upper].SetRotation((ParentRot.Inverse()*UpperComp).GetNormalized());
+ Local[Fore].SetRotation((UpperComp.Inverse()*ForeComp).GetNormalized());
+}
+}
+void ARuptureWalker::SetWeapon(int32 Kind,UStaticMesh* Cube,UMaterialInterface* Material){
+ if(Kind==GunKind&&GunParts.Num()>0)return;
+ for(UStaticMeshComponent* C:GunParts)if(C)C->DestroyComponent();
+ GunParts.Reset();GunLocal.Reset();GunKind=Kind;
+ if(Kind<0||!Cube)return;
+ // Boxes in centimetres: X forward from the grip, Z up. Engine cube is 100 cm.
+ auto Part=[&](FVector Centre,FVector Size,FLinearColor Color){
+  UStaticMeshComponent* C=NewObject<UStaticMeshComponent>(this);C->SetupAttachment(Root);C->SetStaticMesh(Cube);
+  C->SetCollisionEnabled(ECollisionEnabled::NoCollision);C->SetCastShadow(true);C->SetUsingAbsoluteLocation(true);C->SetUsingAbsoluteRotation(true);C->SetUsingAbsoluteScale(true);
+  if(Material){UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Material,C);M->SetVectorParameterValue(TEXT("Color"),Color);C->SetMaterial(0,M);}
+  C->RegisterComponent();GunParts.Add(C);GunLocal.Add(FTransform(FQuat::Identity,Centre,Size/100.));
+ };
+ const FLinearColor Steel(.035f,.035f,.04f),Wood(.22f,.11f,.05f),Polymer(.06f,.065f,.06f);
+ if(Kind==0){ // 9 mm pistol
+  Part(FVector(7,0,4),FVector(19,3,3.6f),Steel);Part(FVector(1,0,-3),FVector(3.4f,2.8f,10),Polymer);Part(FVector(5,0,-1),FVector(4,1,2),Steel);GunLength=17;
+ }else if(Kind==1){ // pump shotgun
+  Part(FVector(28,0,4),FVector(62,3,3),Steel);Part(FVector(22,0,1),FVector(20,4,4.5f),Wood);Part(FVector(-10,0,0),FVector(16,4,7),Steel);Part(FVector(-30,0,-4),FVector(26,4,10),Wood);GunLength=59;
+ }else{ // assault rifle
+  Part(FVector(22,0,4),FVector(40,3,3),Steel);Part(FVector(0,0,3),FVector(30,5,8),Polymer);Part(FVector(3,0,-9),FVector(5,3,14),Steel);Part(FVector(-24,0,0),FVector(22,4,10),Polymer);Part(FVector(-6,0,10),FVector(14,2,3),Steel);GunLength=42;
+ }
+}
+void ARuptureWalker::OnShot(){Recoil=1.f;AimHold=1.2f;}
+void ARuptureWalker::PoseArms(const TArray<FTransform>& Base,TArray<FTransform>& Local){
+ const FReferenceSkeleton& Ref=Model->GetRefSkeleton();
+ const int32 UR=StreetBone(Ref,TEXT("UpperArm.N")),FR=StreetBone(Ref,TEXT("Forearm.N")),HR=StreetBone(Ref,TEXT("Hand.N"));
+ const int32 UL=StreetBone(Ref,TEXT("UpperArm.P")),FL=StreetBone(Ref,TEXT("Forearm.P")),HL=StreetBone(Ref,TEXT("Hand.P"));
+ if(UR==INDEX_NONE)return;
+ TArray<FTransform> RefComp;StreetComponentPose(Ref,Base,RefComp);
+ const FTransform& C2W=Body->GetComponentTransform();
+ FVector Aim=C2W.InverseTransformVectorNoScale(AimDirection()).GetSafeNormal();
+ const FVector Down=C2W.InverseTransformVectorNoScale(FVector::DownVector).GetSafeNormal();
+ // Recoil: the barrel kicks up.
+ const FVector Side=FVector::CrossProduct(Aim,Down).GetSafeNormal();
+ Aim=Aim.RotateAngleAxis(-Recoil*(GunKind==1?14.f:GunKind==2?5.f:9.f),Side).GetSafeNormal();
+ const FVector Shoulder=RefComp[UR].GetLocation();
+ const double Reach=FVector::Dist(Shoulder,RefComp[FR].GetLocation())+FVector::Dist(RefComp[FR].GetLocation(),RefComp[HR].GetLocation());
+ // Pistol: arm stretched towards the target. Long guns: held at the chest, left hand under the barrel.
+ const FVector Chest=(Shoulder+RefComp[UL==INDEX_NONE?UR:UL].GetLocation())*.5f;
+ FVector RightHand=GunKind==0?Shoulder+Aim*Reach*.93f:Chest+(Shoulder-Chest)*.55f+Aim*Reach*.42f+Down*8.f;
+ RightHand-=Aim*Recoil*(GunKind==0?4.f:7.f);
+ StreetReach(Ref,RefComp,Local,UR,FR,HR,RightHand,Down);
+ if(UL!=INDEX_NONE)StreetReach(Ref,RefComp,Local,UL,FL,HL,GunKind==0?RightHand+Down*2.f:RightHand+Aim*(GunLength*.55f)-Down*2.f,Down);
+}
 void ARuptureWalker::Animate(float Dt){
  if(!Model||bLying)return;
  const FReferenceSkeleton& Ref=Model->GetRefSkeleton();const TArray<FTransform>& Base=Ref.GetRefBonePose();
  if(Body->BoneSpaceTransforms.Num()!=Base.Num())return;
- WalkPhase+=Dt*Speed*.047f;
- const float Amp=FMath::Clamp(Speed/310.f,0.f,1.6f);
- Body->BoneSpaceTransforms=Base;
- if(Amp>.02f){
-  TArray<FTransform> Pose;Pose.SetNum(Base.Num());
-  for(int32 J=0;J<Base.Num();++J){const int32 Parent=Ref.GetParentIndex(J);Pose[J]=Parent>=0?Base[J]*Pose[Parent]:Base[J];}
+ // Stride: cadence and amplitude follow the speed smoothly (walk ~1.8 steps/s, sprint ~2.8).
+ Recoil=FMath::Max(0.f,Recoil-Dt*9.f);
+ const float Target=FMath::Clamp(Speed/310.f,0.f,2.2f);
+ GaitAmp=FMath::FInterpTo(GaitAmp,Target,Dt,6.f);
+ const float Cadence=Speed>1.f?FMath::Lerp(5.6f,8.8f,FMath::Clamp((Speed-150.f)/530.f,0.f,1.f)):0.f;
+ WalkPhase=FMath::Fmod(WalkPhase+Dt*Cadence,2.f*PI);
+ const float Amp=FMath::Min(GaitAmp,1.f),Run=FMath::Clamp(GaitAmp-1.f,0.f,1.f);
+ TArray<FTransform> Local=Base;
+ if(GaitAmp>.02f){
+  TArray<FTransform> Pose;StreetComponentPose(Ref,Base,Pose);
   const FVector Side=FRotator(0,-YawOffset,0).RotateVector(FVector::RightVector);
+  const FVector Up=FVector::UpVector;
+  auto Turn=[&](int32 J,const FVector& CompAxis,double Degrees){
+   const FVector Axis=Pose[J].GetRotation().UnrotateVector(CompAxis).GetSafeNormal();
+   Local[J].SetRotation((Local[J].GetRotation()*FQuat(Axis,FMath::DegreesToRadians(Degrees))).GetNormalized());
+  };
   for(int32 J=0;J<Base.Num();++J){
-   const FString Name=Ref.GetBoneName(J).ToString();const bool Negative=Name.EndsWith(TEXT(".N"))||Name.EndsWith(TEXT("_N"));
-   const double Wave=FMath::Sin(WalkPhase+(Negative?0:PI));double Angle=0;
-   if(Name.StartsWith(TEXT("Thigh")))Angle=Wave*20*Amp;else if(Name.StartsWith(TEXT("Shin")))Angle=FMath::Max(0.,-Wave)*28*Amp;else if(Name.StartsWith(TEXT("UpperArm")))Angle=-Wave*15*Amp;else continue;
-   const FVector Axis=Pose[J].GetRotation().UnrotateVector(Side).GetSafeNormal();
-   Body->BoneSpaceTransforms[J].SetRotation((Base[J].GetRotation()*FQuat(Axis,FMath::DegreesToRadians(Angle))).GetNormalized());
+   const FString Name=Ref.GetBoneName(J).ToString();const bool Right=Name.EndsWith(TEXT(".N"))||Name.EndsWith(TEXT("_N"));
+   const double P=WalkPhase+(Right?0.:PI);const double Swing=FMath::Sin(P);
+   if(Name.StartsWith(TEXT("Thigh")))Turn(J,Side,Swing*(22.*Amp+12.*Run));
+   // Knee bends while the leg swings forward, nearly straight under load.
+   else if(Name.StartsWith(TEXT("Shin")))Turn(J,Side,FMath::Max(0.,FMath::Sin(P-.6*PI))*(38.*Amp+40.*Run)+4.*Amp);
+   else if(Name.StartsWith(TEXT("Foot")))Turn(J,Side,-FMath::Max(0.,-FMath::Sin(P+.3))*12.*Amp);
+   else if(Name.StartsWith(TEXT("UpperArm")))Turn(J,Side,-Swing*(16.*Amp+20.*Run));
+   else if(Name.StartsWith(TEXT("Forearm")))Turn(J,Side,-(10.*Amp+45.*Run)-FMath::Max(0.,-Swing)*10.*Amp);
+   else if(Name==TEXT("Spine")){Turn(J,Up,FMath::Sin(WalkPhase)*4.*Amp);Turn(J,Side,-(3.*Amp+7.*Run));}
+   else if(Name==TEXT("Pelvis"))Turn(J,Up,-FMath::Sin(WalkPhase)*5.*Amp);
   }
  }
- Body->MarkRefreshTransformDirty();
+ // Body bob: lowest when a foot lands (twice per stride).
+ Body->SetRelativeLocation(FVector(0,0,-FMath::Abs(FMath::Cos(WalkPhase))*(1.5f*Amp+2.5f*Run)));
+ if(bAimPose&&GunKind>=0)PoseArms(Base,Local);
+ Body->BoneSpaceTransforms=Local;Body->MarkRefreshTransformDirty();
+ // Gun in the right hand, barrel along the aim (raised) or along the forearm (lowered).
+ if(GunParts.Num()>0){
+  const int32 HR=StreetBone(Ref,TEXT("Hand.N")),FR=StreetBone(Ref,TEXT("Forearm.N"));
+  if(HR!=INDEX_NONE&&FR!=INDEX_NONE){
+   TArray<FTransform> Comp;StreetComponentPose(Ref,Local,Comp);
+   const FTransform& C2W=Body->GetComponentTransform();
+   const FVector Hand=C2W.TransformPosition(Comp[HR].GetLocation());
+   FVector Fwd=bAimPose?AimDirection():C2W.TransformVectorNoScale(Comp[HR].GetLocation()-Comp[FR].GetLocation()).GetSafeNormal();
+   if(bAimPose){const FVector S=FVector::CrossProduct(Fwd,FVector::UpVector).GetSafeNormal();Fwd=Fwd.RotateAngleAxis(-Recoil*(GunKind==1?14.f:GunKind==2?5.f:9.f),S);}
+   const FQuat GunRot=FRotationMatrix::MakeFromXZ(Fwd,bAimPose?FVector::UpVector:GetActorForwardVector()).ToQuat();
+   const FTransform Gun(GunRot,Hand+Fwd*3.f);
+   for(int32 I=0;I<GunParts.Num();++I)GunParts[I]->SetWorldTransform(GunLocal[I]*Gun);
+   GunTip=Gun.TransformPosition(FVector(GunLength+2.f,0,4));
+   MuzzleFlash->SetWorldLocation(GunTip);
+  }
+ }
 }
-
 // ------------------------------------------------------------------ traffic hooks
 AActor* ARuptureTraffic::NearestCar(const FVector& P,float MaxDist,int32& OutModel,bool& bHasDriver)const{
  AActor* Best=nullptr;float BestD=MaxDist;
@@ -316,13 +419,14 @@ bool ARuptureStreet::TryExitCar(){
  Walker=GetWorld()->SpawnActor<ARuptureWalker>(ARuptureWalker::StaticClass(),Door,FRotator(0,Pawn->GetActorRotation().Yaw,0),Params);
  if(!Walker)return false;
  Walker->Setup(Traffic->HumanModel,Traffic->ModelYawOffset);
+ EquipWalker();
  if(APlayerController* PC=GetWorld()->GetFirstPlayerController())PC->SetViewTargetWithBlend(Walker,.45f,VTBlend_Cubic);
  UE_LOG(LogTemp,Display,TEXT("Rupture: player on foot at %s"),*Door.ToCompactString());
  return true;
 }
 void ARuptureStreet::ReturnToCar(){
  if(!Walker)return;
- bShopOpen=false;RobSite=-1;bTrigger=false;
+ bShopOpen=false;RobSite=-1;bTrigger=false;SaveWeapons();
  Walker->Destroy();Walker=nullptr;
  if(APlayerController* PC=GetWorld()->GetFirstPlayerController())if(Pawn&&PC->GetViewTarget()!=Pawn)PC->SetViewTargetWithBlend(Pawn,.4f,VTBlend_Cubic);
 }
@@ -362,10 +466,13 @@ bool ARuptureStreet::TryEnterCar(){
  return true;
 }
 
+void ARuptureStreet::EquipWalker(){
+ if(Walker&&Pawn)Walker->SetWeapon(Weapons.IsValidIndex(Current)?Weapons[Current].Calibre:-1,Pawn->GetCubeMesh(),Pawn->GetBeaconMaterial());
+}
 void ARuptureStreet::NextWeapon(){
  if(!Walker||Owned.Num()==0)return;
  const int32 I=Owned.Find(Current);Current=Owned[(I+1)%Owned.Num()];
- Say(Weapons[Current].Name,1.2f);
+ EquipWalker();Say(Weapons[Current].Name,1.2f);
 }
 void ARuptureStreet::Fire(bool bPressed){
  bTrigger=bPressed&&Walker!=nullptr;
@@ -378,9 +485,9 @@ void ARuptureStreet::Shoot(){
  const FWeapon& W=Weapons[Current];
  int32& Left=Ammo.FindOrAdd(Current);
  if(Left<=0){Say(TEXT("Plus de munitions - passe à l'armurerie"),1.5f);bTrigger=false;return;}
- --Left;FireCooldown=W.Interval;
+ --Left;FireCooldown=W.Interval;if(Left%10==0)SaveWeapons();
  if(ShotSynth){ShotSynth->Calibre=W.Calibre;ShotSynth->Shots.fetch_add(1);}
- Walker->MuzzleFlash->SetIntensity(60000.f);TracerClock=.05f;
+ Walker->OnShot();Walker->MuzzleFlash->SetIntensity(60000.f);TracerClock=.06f;
  const FVector Eye=Walker->Camera->GetComponentLocation(),Dir=Walker->AimDirection(),Muzzle=Walker->MuzzleLocation();
  ARuptureTraffic* Traffic=Pawn->GetTraffic();ARuptureCareer* Career=Pawn->GetCareer();
  FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureShot),true,Walker);Q.AddIgnoredActor(Pawn);
@@ -437,7 +544,7 @@ bool ARuptureStreet::HandleUI(int32 Key){
   const FWeapon& W=Weapons[ShopRow];
   if(!Owned.Contains(ShopRow)){
    if(!Spend(W.Price)){Say(TEXT("Pas assez d'argent"),1.5f);return true;}
-   Owned.Add(ShopRow);Ammo.FindOrAdd(ShopRow)+=W.Clip*3;Current=ShopRow;
+   Owned.Add(ShopRow);Ammo.FindOrAdd(ShopRow)+=W.Clip*3;Current=ShopRow;EquipWalker();
    Say(FString::Printf(TEXT("%s acheté"),*W.Name));
   }else{
    if(!Spend(W.AmmoPrice)){Say(TEXT("Pas assez d'argent"),1.5f);return true;}
