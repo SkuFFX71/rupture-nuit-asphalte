@@ -11,6 +11,7 @@ import unreal
 
 sys.path.insert(0, str(Path(__file__).parent))
 from import_car_rigs import ASSET_ROOT
+import car_materials
 
 STATIC_ROOT = '/Game/Rupture/Library/ExtraCars'
 
@@ -49,12 +50,14 @@ def main():
     folder = project / 'Generated/Pilot/extra-car-rigs'
     cars = [c.strip() for c in os.environ.get('RUPTURE_CARS', '').split(',') if c.strip()]
     records = {r['vehicle']: r['file'] for r in json.loads((folder / 'rigs.json').read_text(encoding='utf-8'))}
+    colours = car_materials.load_colours(folder)
     for car in cars:
         stem = Path(records[car]).stem
         rig = reimport(folder / records[car], f'{ASSET_ROOT}/{stem}', stem, unreal.SkeletalMesh)
         static_name = car.replace('-', '_')
         static = reimport(folder / f'{car}.glb', f'{STATIC_ROOT}/{static_name}', static_name, unreal.StaticMesh)
         share_materials(static, rig)
+        car_materials.apply(car, rig, static, colours)
         unreal.SystemLibrary.collect_garbage()
     (project / 'Saved/reimport-ok.txt').write_text(','.join(cars), encoding='utf-8')
     unreal.log(f'Rupture: {len(cars)} voitures reimportees')
