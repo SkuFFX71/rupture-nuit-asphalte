@@ -159,7 +159,7 @@ ARuptureDrivePawn::ARuptureDrivePawn(){
  PrimaryActorTick.bCanEverTick=true;PrimaryActorTick.TickGroup=TG_PrePhysics;
  Chassis=CreateDefaultSubobject<UBoxComponent>(TEXT("Chassis"));SetRootComponent(Chassis);
  Chassis->InitBoxExtent(FVector(205,85,29));Chassis->SetCollisionProfileName(TEXT("PhysicsActor"));
- Chassis->SetLinearDamping(0.f);Chassis->SetAngularDamping(.35f);Chassis->SetEnableGravity(false);
+ Chassis->SetLinearDamping(0.f);Chassis->SetAngularDamping(.6f);Chassis->SetEnableGravity(false);
  // Continuous collision: at 200 km/h the car moves 1 m per frame and went through thin building walls.
  Chassis->SetUseCCD(true);
  Visual=CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CarVisual"));Visual->SetupAttachment(Chassis);Visual->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -303,12 +303,13 @@ void ARuptureDrivePawn::BuildCockpit(){
  if(!B.IsValid||B.GetSize().X<200.)B=FBox(FVector(-222,-92,-73),FVector(222,92,60));
  const FVector S=B.GetSize(),C=B.GetCenter();
  const double Half=S.Y*.5,Floor=B.Min.Z+S.Z*.22,Belt=B.Min.Z+S.Z*.62,Roof=B.Max.Z-6.;
- const double Dash=C.X+S.X*.1,SeatX=Dash-26.-52.,DriverY=-Half*.4,Door=Half*.84;
+ // Bounds include the mirrors: the cabin itself is narrower.
+ const double Dash=C.X+S.X*.1,SeatX=Dash-26.-52.,DriverY=-Half*.38,Door=Half*.7;
  UStaticMesh* Cube=CubeMesh;UStaticMesh* Cyl=BeaconMesh?BeaconMesh.Get():CubeMesh.Get();
  const FLinearColor Dark(.025f,.025f,.028f),Trim(.06f,.06f,.065f),Leather(.045f,.03f,.025f),Metal(.35f,.35f,.37f);
  Cockpit->SetRelativeLocation(FVector::ZeroVector);
  // Dashboard, instrument binnacle and centre console.
- CockpitPart(Cockpit,Cube,FVector(Dash+12,0,Belt-6),FVector(42,S.Y*.9,22),FRotator(-8,0,0),Dark);
+ CockpitPart(Cockpit,Cube,FVector(Dash+10,0,Belt-8),FVector(40,Door*2,20),FRotator(-8,0,0),Dark);
  CockpitPart(Cockpit,Cube,FVector(Dash+2,DriverY,Belt+6),FVector(18,40,10),FRotator(-15,0,0),Trim);
  CockpitPart(Cockpit,Cube,FVector((Dash+SeatX)*.5,0,Floor+18),FVector(Dash-SeatX,22,26),FRotator::ZeroRotator,Trim);
  // Two front seats: cushion, backrest, headrest.
@@ -318,12 +319,12 @@ void ARuptureDrivePawn::BuildCockpit(){
   CockpitPart(Cockpit,Cube,FVector(SeatX-40,Y,Floor+92),FVector(10,26,18),FRotator(-10,0,0),Leather);
  }
  // Inner door panels, floor, headliner and firewall: the car shell is seen from inside.
- for(const double Y:{-Door,Door})CockpitPart(Cockpit,Cube,FVector(SeatX+10,Y,(Floor+Belt)*.5),FVector(S.X*.45,6,Belt-Floor),FRotator::ZeroRotator,Trim);
- CockpitPart(Cockpit,Cube,FVector(SeatX+10,0,Floor),FVector(S.X*.5,S.Y*.9,4),FRotator::ZeroRotator,Dark);
- CockpitPart(Cockpit,Cube,FVector(SeatX-5,0,Roof),FVector(S.X*.28,S.Y*.72,3),FRotator::ZeroRotator,FLinearColor(.12f,.12f,.12f));
- CockpitPart(Cockpit,Cube,FVector(Dash+32,0,(Floor+Belt)*.5),FVector(4,S.Y*.85,Belt-Floor),FRotator::ZeroRotator,Dark);
+ for(const double Y:{-Door,Door})CockpitPart(Cockpit,Cube,FVector(SeatX+15,Y,(Floor+Belt-8)*.5),FVector(S.X*.3,5,Belt-8-Floor),FRotator::ZeroRotator,Trim);
+ CockpitPart(Cockpit,Cube,FVector(SeatX+15,0,Floor),FVector(S.X*.35,Door*2,4),FRotator::ZeroRotator,Dark);
+ CockpitPart(Cockpit,Cube,FVector(SeatX-8,0,Roof-6),FVector(60,Door*1.6,2),FRotator::ZeroRotator,FLinearColor(.12f,.12f,.12f));
+ CockpitPart(Cockpit,Cube,FVector(Dash+30,0,(Floor+Belt-10)*.5),FVector(4,Door*2,Belt-10-Floor),FRotator::ZeroRotator,Dark);
  // Steering wheel: rim made of segments around a hub, tilted towards the driver.
- const FVector WheelAt(Dash-26,DriverY,Belt-4);
+ const FVector WheelAt(Dash-26,DriverY,Belt+1);
  WheelPivot->SetRelativeLocation(WheelAt);WheelPivot->SetRelativeRotation(FRotator(-22,0,0));
  const double R=18.;
  for(int32 K=0;K<16;++K){
@@ -336,7 +337,7 @@ void ARuptureDrivePawn::BuildCockpit(){
  // Gear lever.
  CockpitPart(Cockpit,Cyl,FVector(SeatX+30,0,Floor+38),FVector(3,3,18),FRotator::ZeroRotator,Metal);
  // Driver's eyes: behind the wheel, under the roof.
- EyeRest=FVector(SeatX-12,DriverY,FMath::Min(Roof-14.,Belt+34.));
+ EyeRest=FVector(SeatX-14,DriverY,FMath::Min(Roof-18.,Belt+27.));
  CockpitCamera->SetRelativeLocation(EyeRest);
 }
 void ARuptureDrivePawn::ToggleView(){
@@ -582,7 +583,7 @@ void ARuptureDrivePawn::CheckStartup(float Dt){
    Chassis->SetSimulatePhysics(true);Chassis->SetMassOverrideInKg(NAME_None,Spec.MassKg,true);
    Chassis->SetUseCCD(true);Chassis->SetEnableGravity(true);
    // Real weight distribution: wheelbase 274 cm, centre of mass moved towards the heavier axle.
-   Chassis->SetCenterOfMass(FVector(bSmokeTest?0.:(Spec.FrontWeight-.51)*274.,0,-4));
+   Chassis->SetCenterOfMass(FVector(bSmokeTest?0.:(Spec.FrontWeight-.51)*274.,0,-12));
    Chassis->SetPhysicsLinearVelocity(FVector::ZeroVector);Chassis->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
    ForwardGear=1;EngineRpm=850.f;ShiftTime=0.f;bReverseGear=false;
    Respawn=GetActorTransform();LastSafeTransform=Respawn;bHasSafeTransform=true;bDriveReady=true;bLoadingError=false;bTravelPending=false;
@@ -994,7 +995,10 @@ int32 ARuptureDrivePawn::ApplySuspension(float Dt,bool bAllowDrive){
   const double Blend=FMath::Clamp((FMath::Sqrt(Long*Long+Lat*Lat)-150.)/350.,0.,1.);
   const double Fy=FMath::Lerp(FyLow,FyTyre,Blend)+(bSlide?0.:FMath::Clamp(Spring*WheelR.Z,-LatLimit,LatLimit));
   FVector Force=WheelF*Fx+WheelR*Fy;Force=Force.GetClampedToMaxSize(Grip*1.02);
-  Chassis->AddForceAtLocation(Force,Hit.ImpactPoint);
+  // Suspension geometry: tyre forces act at the roll centre, not at the road, so the body leans
+  // in corners without the car tipping over.
+  const FVector RollCentre=Hit.ImpactPoint+Up*FVector::DotProduct(Chassis->GetCenterOfMass()-Hit.ImpactPoint,Up)*.7;
+  Chassis->AddForceAtLocation(Force,RollCentre);
  }
  const FVector Horizontal(Velocity.X,Velocity.Y,0.);
  // Air drag: 0.5 * rho * CdA * v^2, in Unreal units (cm, kg).
