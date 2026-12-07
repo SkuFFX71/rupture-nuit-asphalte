@@ -960,8 +960,16 @@ int32 ARuptureDrivePawn::ApplySuspension(float Dt,bool bAllowDrive){
  const FVector Velocity=Chassis->GetPhysicsLinearVelocity();const double ForwardSpeed=FVector::DotProduct(Velocity,Fwd);
  const float Speed=FMath::Abs(ForwardSpeed)*.036f;
  // Lock reduces progressively with speed (keyboard and pad), the tyres do the rest.
- const float MaxSteer=FMath::Max(4.f,33.f/(1.f+Speed/42.f));
- SteerAngle=FMath::FInterpTo(SteerAngle,Steering*MaxSteer,Dt,7.f);
+ // Lock reduces with speed, but a sliding car always gets enough lock to counter-steer.
+ const FVector LocalVel=GetActorTransform().InverseTransformVectorNoScale(Velocity);
+ const float BodySlip=Speed>15.f?FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(LocalVel.Y),FMath::Max(FMath::Abs(LocalVel.X),1.))):0.f;
+ const float MaxSteer=FMath::Max(FMath::Max(4.f,33.f/(1.f+Speed/42.f)),FMath::Min(33.f,BodySlip+8.f));
+ SteerAngle=FMath::FInterpTo(SteerAngle,Steering*MaxSteer,Dt,10.f);
+ // Light stability control: a car rotating while it slides is calmed down (not on the handbrake: drifts stay possible).
+ if(!bHand&&Speed>25.f&&BodySlip>6.f){
+  const double Yaw=FVector::DotProduct(Chassis->GetPhysicsAngularVelocityInRadians(),Up);
+  Chassis->AddTorqueInRadians(-Up*Yaw*4.*FMath::Clamp((BodySlip-6.)/14.,0.,1.),NAME_None,true);
+ }
  const bool Braking=Reverse>.02f&&ForwardSpeed>70;
  const double RearDrive=DriveForce(Dt,ForwardSpeed,bAllowDrive,Braking);
  if(Throttle>.02f||Reverse>.02f){bParked=false;StillSeconds=0;}
@@ -999,11 +1007,14 @@ int32 ARuptureDrivePawn::ApplySuspension(float Dt,bool bAllowDrive){
   // Traction control: the wheel never takes more than 85% of its grip for driving or braking,
   // and the rest still holds the car sideways (only a stab of throttle or the handbrake breaks it loose).
   Fx=FMath::Clamp(Fx,-Grip*.85,Grip*.85);
-  const double LatLimit=Grip*FMath::Sqrt(FMath::Max(.5,1.-.6*FMath::Square(Fx/FMath::Max(Grip,1.))));
+  // Road-car balance: the rear holds a little more than the front (gentle understeer, no snap oversteer).
+  const double LatLimit=Grip*(Front?.95:1.1)*FMath::Sqrt(FMath::Max(.5,1.-.6*FMath::Square(Fx/FMath::Max(Grip,1.))));
   // Slip-angle curve (Pacejka magic formula): grip builds up to about 9 degrees of slip, then fades a little.
   const double SlipAngle=FMath::Atan2(Lat,FMath::Max(FMath::Abs(Long),150.));
   const double Bx=(bSlide?5.:8.)*SlipAngle;
-  const double FyTyre=-LatLimit*FMath::Sin(1.6*FMath::Atan(Bx-.5*(Bx-FMath::Atan(Bx))));
+  // Rear tyres keep their peak grip past the limit, so a slide can be caught.
+  const double Curve=1.6*FMath::Atan(Bx-.5*(Bx-FMath::Atan(Bx)));
+  const double FyTyre=-LatLimit*FMath::Sin((!Front&&!bSlide)?FMath::Clamp(Curve,-HALF_PI,HALF_PI):Curve);
   // Walking pace: plain damping stops the car creeping sideways; the side pull of a slope is cancelled.
   const double FyLow=FMath::Clamp(-Lat*(bSlide?210.:3000.),-LatLimit,LatLimit);
   const double Blend=FMath::Clamp((FMath::Sqrt(Long*Long+Lat*Lat)-150.)/350.,0.,1.);
