@@ -1188,7 +1188,9 @@ void RupturePaintMesh(UMeshComponent* Mesh,UTexture* White,const FLinearColor* B
  const TArray<FName> Slots=Mesh->GetMaterialSlotNames();
  for(int32 I=0;I<Mesh->GetNumMaterials();++I){
   UMaterialInterface* Base=Mesh->GetMaterial(I);if(!Base)continue;
-  const FString Name=(Slots.IsValidIndex(I)?Slots[I].ToString():FString())+TEXT(" ")+Base->GetName();
+  // The slot name decides ('Paint' / 'Details' after the paint split); material name only without slots.
+ const FString Slot=Slots.IsValidIndex(I)&&!Slots[I].IsNone()?Slots[I].ToString():FString();
+ const FString Name=Slot.IsEmpty()?Base->GetName():Slot;
   const bool bBody=NameHas(Name,{TEXT("bodywork"),TEXT("paint"),TEXT("carross"),TEXT("body")})&&!NameHas(Name,{TEXT("under"),TEXT("glass")});
   const bool bRimSlot=NameHas(Name,{TEXT("alloy"),TEXT("rim"),TEXT("wheel"),TEXT("jante")});
   if(bBody&&Body){
