@@ -616,7 +616,7 @@ void ARuptureStreet::Tick(float Dt){
  }
  Prompt.Reset();
  if(!Walker){
-  if(!Pawn->IsLoading()&&!Pawn->IsInShowroom()&&Pawn->SpeedKmh()<10.f)Prompt=TEXT("F : descendre de la voiture");
+  if(!Pawn->IsLoading()&&!Pawn->IsInShowroom()&&Pawn->SpeedKmh()<10.f)Prompt=TEXT("F / manette bas : descendre de la voiture");
   return;
  }
  // Back behind the wheel for races, cinematics and the garage.
@@ -634,7 +634,7 @@ void ARuptureStreet::Tick(float Dt){
  const FVector P=Walker->GetActorLocation();
  const int32 S=NearestSite(StreetSiteRadius);
  if(S!=INDEX_NONE)Prompt=Sites[S].bBank?FString::Printf(TEXT("E : braquer la %s"),*Sites[S].Name.ToLower()):FString::Printf(TEXT("E : entrer - %s"),*Sites[S].Name);
- else if(FVector::Dist(P,Pawn->GetActorLocation())<StreetEnterRadius)Prompt=TEXT("F : monter dans ta voiture");
+ else if(FVector::Dist(P,Pawn->GetActorLocation())<StreetEnterRadius)Prompt=TEXT("F / manette bas : monter dans ta voiture");
  else{
   int32 Model=0,Index=0;bool bDriver=false;
   if(Pawn->GetTraffic()&&Pawn->GetTraffic()->NearestCar(P,StreetEnterRadius,Model,bDriver))Prompt=bDriver?TEXT("F : voler la voiture (éjecter le conducteur)"):TEXT("F : prendre la voiture");

@@ -102,7 +102,11 @@ void ARuptureDrivePawn::EnterExit(){
  if(bMenuOpen||!Street||!bDriveReady)return;
  if(IsOnFoot())Street->TryEnterCar();else Street->TryExitCar();
 }
-void ARuptureDrivePawn::EnterExitPad(){if(bMenuOpen){QuitGame();return;}EnterExit();}
+// Xbox D-pad down: get out / in. Ignored while a menu, the Blacklist board or a shop uses the D-pad.
+void ARuptureDrivePawn::EnterExitPad(){
+ if(bMenuOpen||(Career&&(Career->IsBoardOpen()||Career->IsInGarage()))||(Street&&Street->IsShopOpen()))return;
+ EnterExit();
+}
 void ARuptureDrivePawn::FirePressed(){if(!bMenuOpen&&Street&&IsOnFoot())Street->Fire(true);}
 void ARuptureDrivePawn::FireReleased(){if(Street)Street->Fire(false);}
 void ARuptureDrivePawn::WeaponNext(){if(!bMenuOpen&&Street&&IsOnFoot())Street->NextWeapon();}
