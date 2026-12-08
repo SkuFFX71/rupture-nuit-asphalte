@@ -45,8 +45,16 @@ def share_materials(mesh, rig):
     unreal.EditorAssetLibrary.save_loaded_asset(mesh)
 
 
+def import_crops(project):
+    """Field plants (Tools/make-crop-plants.py) for the regional map: /Game/Rupture/Crops/SM_*."""
+    folder = project / 'Generated/Crops'
+    for glb in sorted(folder.glob('SM_*.glb')):
+        reimport(glb, f'/Game/Rupture/Crops/{glb.stem}', glb.stem, unreal.StaticMesh)
+
+
 def main():
     project = Path(unreal.Paths.project_dir()).resolve()
+    import_crops(project)
     folder = project / 'Generated/Pilot/extra-car-rigs'
     cars = [c.strip() for c in os.environ.get('RUPTURE_CARS', '').split(',') if c.strip()]
     records = {r['vehicle']: r['file'] for r in json.loads((folder / 'rigs.json').read_text(encoding='utf-8'))}

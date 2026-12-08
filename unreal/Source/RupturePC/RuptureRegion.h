@@ -7,6 +7,7 @@
 
 class UMaterialInterface;
 class UStaticMesh;
+class UHierarchicalInstancedStaticMeshComponent;
 struct FRuptureDestination { FString Name; FVector Position=FVector::ZeroVector; float Yaw=0; };
 struct FRuptureRegionData;
 
@@ -52,6 +53,16 @@ private:
  UPROPERTY() TArray<TObjectPtr<UStaticMesh>> TreeMeshes;
  UPROPERTY() TArray<TObjectPtr<UStaticMesh>> BushMeshes;
  UPROPERTY() TArray<TObjectPtr<UStaticMesh>> GrassMeshes;
+ UPROPERTY() TArray<TObjectPtr<UStaticMesh>> CropMeshes;
+ UPROPERTY() TMap<int32,TObjectPtr<UMaterialInterface>> FieldMaterials;
+ UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> PropMaterials;
+ UPROPERTY() TObjectPtr<UMaterialInterface> IslandMaterial;
+ UPROPERTY() TObjectPtr<AActor> CropHolder;
+ // Land use kept for the sectors that have crops, so the plants can be laid out around the player.
+ TMap<FIntPoint,TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>> LandData;
+ TMap<FIntPoint,TArray<UHierarchicalInstancedStaticMeshComponent*>> CropCells;
+ void UpdateCrops(const FVector& Player);
+ void SpawnProps(AActor* Chunk,FIntPoint Key,const FRuptureRegionData& Data);
  void ApplyVisualPack();
  void UnmirrorLevel();
  bool bUnmirrored=false;FMatrix UnmirrorMatrix=FMatrix::Identity;
