@@ -349,7 +349,7 @@ void ARuptureDrivePawn::UpdateBrakeLights(){
  if(Slot==INDEX_NONE)return;
  if(!BrakeLights||Mesh->GetMaterial(Slot)!=BrakeLights)BrakeLights=Mesh->CreateDynamicMaterialInstance(Slot);
  // Brake pedal (or reversing) lights them up properly.
- if(BrakeLights)BrakeLights->SetScalarParameterValue(TEXT("Glow"),Reverse>.02f?16.f:3.f);
+ if(BrakeLights)BrakeLights->SetScalarParameterValue(TEXT("Glow"),Reverse>.02f?40.f:.8f);
 }
 void ARuptureDrivePawn::ToggleView(){
  if(IsOnFoot()||bMenuOpen||bShowroom)return;

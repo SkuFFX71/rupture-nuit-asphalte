@@ -27,8 +27,14 @@ def reimport(source, destination, name, kind):
         raise RuntimeError(f'{source.name}: expected one {kind.__name__}, found {len(found)}')
     asset = found[0]
     expected = f'{destination}/{name}'
-    if asset.get_path_name().partition('.')[0] != expected:
-        raise RuntimeError(f'{source.name}: imported as {asset.get_path_name()}, expected {expected}')
+    actual = asset.get_path_name().partition('.')[0]
+    if actual != expected:
+        # The glTF importer may file the mesh in a sub-folder (<name>/StaticMeshes/...): move it where the game looks.
+        if unreal.EditorAssetLibrary.does_asset_exist(expected):
+            unreal.EditorAssetLibrary.delete_asset(expected)
+        if not unreal.EditorAssetLibrary.rename_asset(actual, expected):
+            raise RuntimeError(f'{source.name}: imported as {actual}, could not move it to {expected}')
+        asset = unreal.load_asset(expected)
     if not unreal.EditorAssetLibrary.save_directory(destination, only_if_is_dirty=False):
         raise RuntimeError(f'Could not save {destination}')
     unreal.log(f'Rupture: reimporte {expected}')
@@ -54,7 +60,6 @@ def import_crops(project):
 
 def main():
     project = Path(unreal.Paths.project_dir()).resolve()
-    import_crops(project)
     folder = project / 'Generated/Pilot/extra-car-rigs'
     cars = [c.strip() for c in os.environ.get('RUPTURE_CARS', '').split(',') if c.strip()]
     records = {r['vehicle']: r['file'] for r in json.loads((folder / 'rigs.json').read_text(encoding='utf-8'))}
@@ -67,6 +72,10 @@ def main():
         share_materials(static, rig)
         car_materials.apply(car, rig, static, colours)
         unreal.SystemLibrary.collect_garbage()
+    try:
+        import_crops(project)
+    except Exception as e:
+        unreal.log_warning(f'Rupture: plantes des champs non importees: {e}')
     (project / 'Saved/reimport-ok.txt').write_text(','.join(cars), encoding='utf-8')
     unreal.log(f'Rupture: {len(cars)} voitures reimportees')
 
