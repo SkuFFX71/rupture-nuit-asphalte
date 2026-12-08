@@ -161,9 +161,9 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
  Data->Heights=H;
  LoadLand(FPaths::ChangeExtension(File,TEXT("land")),*Data);
  const FVector2D ChunkOrigin(Key.X*4000.,Key.Y*4000.);
- auto Land=[&](const TArray<uint8>& Grid,int32 Side2,double CellM,double X,double Y)->uint8{
-  if(Grid.Num()!=Side2*Side2)return 0;
-  return Grid[FMath::Clamp(int32(Y/CellM),0,Side2-1)*Side2+FMath::Clamp(int32(X/CellM),0,Side2-1)];
+ auto Land=[&](const TArray<uint8>& Cells,int32 Side2,double CellM,double X,double Y)->uint8{
+  if(Cells.Num()!=Side2*Side2)return 0;
+  return Cells[FMath::Clamp(int32(Y/CellM),0,Side2-1)*Side2+FMath::Clamp(int32(X/CellM),0,Side2-1)];
  };
  auto& Terrain=Data->Ground;
  struct FSeg{FVector2D A,B;double Half;};TArray<FSeg> RoadSegs;
@@ -304,10 +304,10 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
   };
   auto NodeKey=[](const FVector2D& Q){return FIntPoint(FMath::RoundToInt(Q.X*2),FMath::RoundToInt(Q.Y*2));};
   struct FLeg{FVector2D Dir;double Half;uint8 Kind;};TMap<FIntPoint,TArray<FLeg>> Nodes;TMap<FIntPoint,FVector2D> NodePos;
-  for(const FPaved& G:PavedLegs){
-   const FVector2D AB=G.B-G.A;const double L=AB.Size();if(L<4)continue;
-   Nodes.FindOrAdd(NodeKey(G.A)).Add({AB/L,G.Half,G.Kind});NodePos.Add(NodeKey(G.A),G.A);
-   Nodes.FindOrAdd(NodeKey(G.B)).Add({-AB/L,G.Half,G.Kind});NodePos.Add(NodeKey(G.B),G.B);
+  for(const FPaved& Pv:PavedLegs){
+   const FVector2D AB=Pv.B-Pv.A;const double L=AB.Size();if(L<4)continue;
+   Nodes.FindOrAdd(NodeKey(Pv.A)).Add({AB/L,Pv.Half,Pv.Kind});NodePos.Add(NodeKey(Pv.A),Pv.A);
+   Nodes.FindOrAdd(NodeKey(Pv.B)).Add({-AB/L,Pv.Half,Pv.Kind});NodePos.Add(NodeKey(Pv.B),Pv.B);
   }
   // Buildings in 62.5 m cells: is there a house within 35 m of a junction?
   TArray<uint8> Built;Built.SetNumZeroed(Grid*Grid);
@@ -321,17 +321,17 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
    double MaxHalf=0;uint8 Major=255;for(const FLeg& L:Legs){MaxHalf=FMath::Max(MaxHalf,L.Half);Major=FMath::Min(Major,L.Kind);}
    const bool bVillage=Village(N);const uint32 Hash=GetTypeHash(E.Key);
    for(const FLeg& L:Legs){
-    const FVector2D Side(L.Dir.Y,-L.Dir.X);
+    const FVector2D Across(L.Dir.Y,-L.Dir.X);
     // Give-way line across the right-hand half of a minor road, just before the junction.
     if(L.Kind>Major){
      const FVector2D At=N+L.Dir*(MaxHalf+1.2);
      // The lane coming into the junction is on the right of a driver heading in -Dir.
-     for(double O=.35;O<L.Half-.3;O+=1.1)MarkRect(Data->Marks,At-Side*O,L.Dir,.25,.3,.13);
+     for(double O=.35;O<L.Half-.3;O+=1.1)MarkRect(Data->Marks,At-Across*O,L.Dir,.25,.3,.13);
     }
     // Zebra crossing a little further, in villages, on about half the junctions.
     if(bVillage&&L.Kind>=3&&(Hash%2)==0&&Crossings<120){
      const FVector2D At=N+L.Dir*(MaxHalf+4.);
-     for(double O=-L.Half+.6;O<=L.Half-.6;O+=1.)MarkRect(Data->Marks,At+Side*O,L.Dir,1.25,.25,.13);
+     for(double O=-L.Half+.6;O<=L.Half-.6;O+=1.)MarkRect(Data->Marks,At+Across*O,L.Dir,1.25,.25,.13);
      ++Crossings;
     }
    }
@@ -345,13 +345,14 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
     const bool bRaised=FMath::Min(Legs[I].Kind,Legs[J].Kind)<=2;
     for(double T=Start;T<=Start+Len;T+=2.2){
      const double Gap=2.*T*Tan-H2-.4;if(Gap<.5)continue;
+     if(bRaised&&Gap>7.)break; // past 7 m the two roads simply part: ordinary ground between them
      if(bRaised&&T>Start+4.){
       // Raised island: grass on top of a kerb.
       const FVector2D C=N+Bis*T;const double Hw=Gap*.5-.15;
       const FVector2D A=C-Perp*Hw-Bis*1.1,B=C+Perp*Hw-Bis*1.1,Cc=C+Perp*Hw+Bis*1.1,D=C-Perp*Hw+Bis*1.1;
-      TArray<FVector> Poly;for(const FVector2D& Q:{A,B,Cc,D})Poly.Add(FVector(Q.X,Q.Y,Height(H,Q.X,Q.Y)+.32));
+      TArray<FVector> Poly;for(const FVector2D& Q:{A,B,Cc,D})Poly.Add(FVector(Q.X,Q.Y,Height(H,Q.X,Q.Y)+.2));
       TArray<FVector2D> UV;for(FVector& V:Poly){UV.Add(FVector2D(V.X*.5,-V.Y*.5));V=Co.Point(V);}
-      Data->Island.Polygon(Poly,Co.Normal(FVector::UpVector),UV);for(int32 K=0;K<4;++K)Data->Island.Color[Data->Island.Color.Num()-1-K].R=.32f;
+      Data->Island.Polygon(Poly,Co.Normal(FVector::UpVector),UV);for(int32 K=0;K<4;++K)Data->Island.Color[Data->Island.Color.Num()-1-K].R=.2f;
       MarkRect(Data->Marks,C-Perp*(Gap*.5),Bis,1.15,.12,.33);MarkRect(Data->Marks,C+Perp*(Gap*.5),Bis,1.15,.12,.33);
      }else{
       // Painted hatching (zebra): diagonal bars between two edge lines.
@@ -464,7 +465,7 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
   };
   for(int32 K=0;K<(bRealWood?50000:26000)&&Trees<MaxTrees;++K)Plant(Rng.FRandRange(2,3998),Rng.FRandRange(2,3998),bRealWood?.55:.6);
   if(bHomeHere)for(int32 K=0;K<26000&&Trees<MaxTrees;++K){
-   const double R=1600.*FMath::Sqrt(Rng.FRand()),A=Rng.FRandRange(0,2*PI);const double X=Home.X+R*FMath::Cos(A),Y=Home.Y+R*FMath::Sin(A);
+   const double Rad=1600.*FMath::Sqrt(Rng.FRand()),A=Rng.FRandRange(0,2*PI);const double X=Home.X+Rad*FMath::Cos(A),Y=Home.Y+Rad*FMath::Sin(A);
    if(X>2&&Y>2&&X<3998&&Y<3998)Plant(X,Y,1.);
   }
   // Tufts of tall grass along the roads, denser near the verge: only drawn close to the camera.
@@ -501,8 +502,8 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
    const bool bPool=Hash<110,bMobile=Hash>=110&&Hash<135;if(!bPool&&!bMobile)continue;
    // Away from the nearest road.
    FVector2D Away(0,1);double Best=1e9;
-   for(const FSeg& G:RoadSegs){const FVector2D AB=G.B-G.A;const double L2=AB.SizeSquared();if(L2<1)continue;
-    const FVector2D Q=G.A+AB*FMath::Clamp(FVector2D::DotProduct(Hs.C-G.A,AB)/L2,0.,1.);const double D=FVector2D::Distance(Q,Hs.C);
+   for(const FSeg& Sg:RoadSegs){const FVector2D AB=Sg.B-Sg.A;const double L2=AB.SizeSquared();if(L2<1)continue;
+    const FVector2D Q=Sg.A+AB*FMath::Clamp(FVector2D::DotProduct(Hs.C-Sg.A,AB)/L2,0.,1.);const double D=FVector2D::Distance(Q,Hs.C);
     if(D<Best&&D>.5){Best=D;Away=(Hs.C-Q)/D;}}
    if(Best>120)continue;
    const double Yaw=FMath::RadiansToDegrees(FMath::Atan2(Away.Y,Away.X))+90.;
@@ -517,8 +518,8 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
   for(const FVector2D& Site:CaravanSites){
    const FVector2D S0=Site-ChunkOrigin;if(S0.X<0||S0.Y<0||S0.X>=4000||S0.Y>=4000)continue;
    bool bDone=false;
-   for(double R=0;R<=320&&!bDone;R+=16)for(double A=0;A<360&&!bDone;A+=R>0?FMath::Max(8.,900./R):360){
-    const FVector2D C=S0+FVector2D(FMath::Cos(FMath::DegreesToRadians(A)),FMath::Sin(FMath::DegreesToRadians(A)))*R;
+   for(double Ring=0;Ring<=320&&!bDone;Ring+=16)for(double A=0;A<360&&!bDone;A+=Ring>0?FMath::Max(8.,900./Ring):360){
+    const FVector2D C=S0+FVector2D(FMath::Cos(FMath::DegreesToRadians(A)),FMath::Sin(FMath::DegreesToRadians(A)))*Ring;
     if(!RectFree(C,0,24,15))continue;
     for(int32 Row=0;Row<2;++Row)for(int32 K=0;K<5;++K){
      const uint32 Hash=GetTypeHash(FIntPoint(K,Row));
@@ -740,14 +741,14 @@ void ARuptureRegion::Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,E
    }
   };
   FSection Raised=Data->RaisedRoad,Ditch=Data->Ditch,Island=Data->Island;DrapeRelative(Raised);DrapeRelative(Ditch);DrapeRelative(Island);
-  Add(Island,IslandMaterial?IslandMaterial.Get():GroundMaterial.Get(),true,true,false);
+  Add(Island,GroundMaterial,true,true,false);
   Add(Raised,RoadMaterial,true,true,true);Add(Ditch,GroundMaterial,true,true,false);
  }else{
   Add(Data->Ground,GroundMaterial,true,true);Add(Data->Road,RoadMaterial,true,true,true);
   Add(Data->RaisedRoad,RoadMaterial,true,true,true);Add(Data->Ditch,GroundMaterial,true,true,false);Add(Data->Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
   Add(Data->Walls,WallMaterial,true);Add(Data->Roof,RoofMaterial,true);
   if(MarkMaterial)Add(Data->Marks,MarkMaterial,false);
-  Add(Data->Island,IslandMaterial?IslandMaterial.Get():GroundMaterial.Get(),true,true,false);
+  Add(Data->Island,GroundMaterial,true,true,false);
   // Declared crops coloured on the ground (the detailed area shows the real fields on its aerial photo).
   for(const auto& F:Data->Fields)if(const TObjectPtr<UMaterialInterface>* M=FieldMaterials.Find(F.Key))Add(F.Value,*M,false);
  }
@@ -1020,13 +1021,13 @@ void ARuptureRegion::UpdateCrops(const FVector& Player){
  int32 Budget=3;
  for(int32 R=0;R<=Reach&&Budget>0;++R)for(int32 DY=-R;DY<=R&&Budget>0;++DY)for(int32 DX=-R;DX<=R&&Budget>0;++DX){
   if(FMath::Max(FMath::Abs(DX),FMath::Abs(DY))!=R)continue;
-  const FIntPoint Cell(CX+DX,CY+DY);if(CropCells.Contains(Cell))continue;
-  --Budget;TArray<UHierarchicalInstancedStaticMeshComponent*>& Made=CropCells.Add(Cell);
-  const double GX=(Cell.X+.5)*CS,GY=(Cell.Y+.5)*CS;
+  const FIntPoint CellKey(CX+DX,CY+DY);if(CropCells.Contains(CellKey))continue;
+  --Budget;TArray<UHierarchicalInstancedStaticMeshComponent*>& Made=CropCells.Add(CellKey);
+  const double GX=(CellKey.X+.5)*CS,GY=(CellKey.Y+.5)*CS;
   const FIntPoint K(FMath::FloorToInt(GX/RegionChunkSizeMetres),FMath::FloorToInt(GY/RegionChunkSizeMetres));
   // Sector not streamed yet (or without crops): try again later only if it may still come.
   const TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe>* Found=LandData.Find(K);
-  if(!Found||!Found->IsValid()){if(!Loaded.Contains(K)&&!IsDetailed(K))CropCells.Remove(Cell);continue;}
+  if(!Found||!Found->IsValid()){if(!Loaded.Contains(K)&&!IsDetailed(K))CropCells.Remove(CellKey);continue;}
   const FRuptureRegionData& D=**Found;const double LX=GX-K.X*RegionChunkSizeMetres,LY=GY-K.Y*RegionChunkSizeMetres;
   auto At=[&](double PX,double PY,const TArray<uint8>& G){return G[FMath::Clamp(int32(PY/4.),0,999)*1000+FMath::Clamp(int32(PX/4.),0,999)];};
   const uint8 Kind=At(LX,LY,D.Crop);
@@ -1037,8 +1038,8 @@ void ARuptureRegion::UpdateCrops(const FVector& Player){
   const double Angle=At(LX,LY,D.CropAngle)*PI/256.;const FVector2D U(FMath::Cos(Angle),FMath::Sin(Angle)),V(-U.Y,U.X);
   const bool bDetailed=IsDetailed(K);const FVector ChunkO=ChunkPosition(K);
   FCollisionQueryParams Q(SCENE_QUERY_STAT(RuptureCrops),false);
-  FRandomStream Rng(GetTypeHash(Cell));TArray<FTransform> Out;
-  const FVector2D CellMin(Cell.X*CS-K.X*RegionChunkSizeMetres,Cell.Y*CS-K.Y*RegionChunkSizeMetres);
+  FRandomStream Rng(GetTypeHash(CellKey));TArray<FTransform> Out;
+  const FVector2D CellMin(CellKey.X*CS-K.X*RegionChunkSizeMetres,CellKey.Y*CS-K.Y*RegionChunkSizeMetres);
   for(double A=-CS;A<=CS;A+=RowGap)for(double B=-CS;B<=CS;B+=Step){
    const FVector2D P=FVector2D(LX,LY)+V*A+U*(B+Rng.FRandRange(-.12,.12));
    if(P.X<CellMin.X||P.Y<CellMin.Y||P.X>=CellMin.X+CS||P.Y>=CellMin.Y+CS||P.X<0||P.Y<0||P.X>=4000||P.Y>=4000)continue;
