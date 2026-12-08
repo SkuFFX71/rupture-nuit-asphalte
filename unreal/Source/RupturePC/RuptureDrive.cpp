@@ -7,6 +7,8 @@
 #include "RuptureAudio.h"
 #include "RuptureStreet.h"
 #include "RuptureWalkerAnim.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/AudioComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -218,6 +220,7 @@ void ARuptureDrivePawn::SetupPlayerInputComponent(UInputComponent* I){
  I->BindAction("RuptureHandbrake",IE_Pressed,this,&ARuptureDrivePawn::HandOn);I->BindAction("RuptureHandbrake",IE_Released,this,&ARuptureDrivePawn::HandOff);
  I->BindAction("RuptureReset",IE_Pressed,this,&ARuptureDrivePawn::Reset);I->BindAction("RuptureNextCar",IE_Pressed,this,&ARuptureDrivePawn::NextCar);I->BindAction("RuptureRecenter",IE_Pressed,this,&ARuptureDrivePawn::Recenter);I->BindAction("RuptureCameraView",IE_Pressed,this,&ARuptureDrivePawn::ToggleView);
  I->BindAction("RuptureDestination",IE_Pressed,this,&ARuptureDrivePawn::CycleDestination);
+ I->BindAction("RuptureLights",IE_Pressed,this,&ARuptureDrivePawn::ToggleHeadlights);
  I->BindAction("RuptureTravel",IE_Pressed,this,&ARuptureDrivePawn::TravelToDestination);
  I->BindAction("RuptureEvent",IE_Pressed,this,&ARuptureDrivePawn::CareerEvent);
  I->BindAction("RuptureBlacklist",IE_Pressed,this,&ARuptureDrivePawn::CareerBoard);
@@ -287,6 +290,37 @@ void ARuptureDrivePawn::ApplyModel(){
  BuildCockpit();
  for(UMeshComponent* Body:{static_cast<UMeshComponent*>(Visual.Get()),static_cast<UMeshComponent*>(AnimatedVisual.Get())})
   if(Body)Body->SetOwnerNoSee(bCockpitView&&Body->GetMaterialIndex(TEXT("Glass"))==INDEX_NONE);
+ PlaceCarLights();
+}
+void ARuptureDrivePawn::ToggleHeadlights(){
+ if(IsOnFoot())return;
+ bHeadlights=!bHeadlights;
+ FlashMessage=bHeadlights?TEXT("Phares allumes"):TEXT("Phares eteints");FlashSeconds=1.5f;
+}
+void ARuptureDrivePawn::PlaceCarLights(){
+ USceneComponent* Body=bHasWheelRig?static_cast<USceneComponent*>(AnimatedVisual.Get()):static_cast<USceneComponent*>(Visual.Get());
+ if(!Body)return;
+ // Bounds of the visible car in the pawn's frame.
+ const FBox B=Body->CalcBounds(Body->GetRelativeTransform()).GetBox();
+ if(!B.IsValid||B.GetSize().X<150.)return;
+ const FVector S=B.GetSize();
+ while(HeadBeams.Num()<2){
+  USpotLightComponent* L=NewObject<USpotLightComponent>(this);L->SetupAttachment(GetRootComponent());
+  L->SetIntensityUnits(ELightUnits::Lumens);L->SetLightColor(FLinearColor(1.f,.95f,.86f));L->SetAttenuationRadius(5500.f);
+  L->SetInnerConeAngle(16.f);L->SetOuterConeAngle(34.f);L->SetCastShadows(false);L->SetSourceRadius(6.f);
+  AddInstanceComponent(L);L->RegisterComponent();HeadBeams.Add(L);
+ }
+ while(RearLamps.Num()<3){
+  UPointLightComponent* L=NewObject<UPointLightComponent>(this);L->SetupAttachment(GetRootComponent());
+  L->SetIntensityUnits(ELightUnits::Lumens);L->SetAttenuationRadius(260.f);L->SetCastShadows(false);L->SetSourceRadius(4.f);
+  AddInstanceComponent(L);L->RegisterComponent();RearLamps.Add(L);
+ }
+ const double Z=B.Min.Z+S.Z*.42,Side=S.Y*.5-28.;
+ for(int32 I=0;I<2;++I){
+  HeadBeams[I]->SetRelativeLocation(FVector(B.Max.X-8.,I?Side:-Side,Z));HeadBeams[I]->SetRelativeRotation(FRotator(-4.f,0,0));
+  RearLamps[I]->SetRelativeLocation(FVector(B.Min.X-6.,I?Side:-Side,Z+4.));
+ }
+ RearLamps[2]->SetRelativeLocation(FVector(B.Min.X-6.,0,Z));
 }
 UStaticMeshComponent* ARuptureDrivePawn::CockpitPart(USceneComponent* Parent,UStaticMesh* Shape,const FVector& Where,const FVector& SizeCm,const FRotator& Rot,const FLinearColor& Color){
  UStaticMeshComponent* P=NewObject<UStaticMeshComponent>(this);P->SetupAttachment(Parent);P->SetStaticMesh(Shape);
@@ -348,10 +382,19 @@ void ARuptureDrivePawn::BuildCockpit(){
 void ARuptureDrivePawn::UpdateBrakeLights(){
  UMeshComponent* Mesh=bHasWheelRig?static_cast<UMeshComponent*>(AnimatedVisual.Get()):static_cast<UMeshComponent*>(Visual.Get());
  const int32 Slot=Mesh?Mesh->GetMaterialIndex(TEXT("TailLight")):INDEX_NONE;
- if(Slot==INDEX_NONE)return;
- if(!BrakeLights||Mesh->GetMaterial(Slot)!=BrakeLights)BrakeLights=Mesh->CreateDynamicMaterialInstance(Slot);
+ if(Slot==INDEX_NONE)BrakeLights=nullptr;
+ else if(!BrakeLights||Mesh->GetMaterial(Slot)!=BrakeLights)BrakeLights=Mesh->CreateDynamicMaterialInstance(Slot);
  // Brake pedal (or reversing) lights them up properly.
- if(BrakeLights)BrakeLights->SetScalarParameterValue(TEXT("Glow"),Reverse>.02f?40.f:.8f);
+ const bool bBrake=Reverse>.02f&&!bReverseGear,bBack=bReverseGear;
+ if(BrakeLights)BrakeLights->SetScalarParameterValue(TEXT("Glow"),bBrake?40.f:bHeadlights?6.f:.8f);
+ const bool bShow=!IsOnFoot();
+ for(USpotLightComponent* L:HeadBeams)if(L){L->SetVisibility(bShow&&bHeadlights);L->SetIntensity(bHeadlights?2600.f:0.f);}
+ for(int32 I=0;I<RearLamps.Num()&&I<2;++I)if(UPointLightComponent* L=RearLamps[I]){
+  // Tail lamps with the headlights, much brighter on the brake.
+  const float Lm=bBrake?180.f:bHeadlights?22.f:0.f;
+  L->SetLightColor(FLinearColor(1.f,.02f,.01f));L->SetIntensity(Lm);L->SetVisibility(bShow&&Lm>0);
+ }
+ if(RearLamps.IsValidIndex(2))if(UPointLightComponent* L=RearLamps[2]){L->SetLightColor(FLinearColor::White);L->SetIntensity(bBack?150.f:0.f);L->SetVisibility(bShow&&bBack);}
 }
 void ARuptureDrivePawn::ToggleView(){
  if(IsOnFoot()||bMenuOpen||bShowroom)return;

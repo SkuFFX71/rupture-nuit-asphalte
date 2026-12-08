@@ -245,6 +245,13 @@ private:
  UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> CockpitParts;
  UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> BrakeLights;
  void UpdateBrakeLights();
+ // Real lights on every car, whatever its model: two headlight beams, two red rear lamps (tail / brake)
+ // and a white reversing lamp, placed from the visible model's bounds.
+ UPROPERTY() TArray<TObjectPtr<class USpotLightComponent>> HeadBeams;
+ UPROPERTY() TArray<TObjectPtr<class UPointLightComponent>> RearLamps;
+ bool bHeadlights=false;
+ void ToggleHeadlights();
+ void PlaceCarLights();
  bool bCockpitView=false;float CockpitYaw=0,CockpitPitch=0;FVector EyeRest=FVector::ZeroVector;
  void ToggleView();
  void BuildCockpit();
