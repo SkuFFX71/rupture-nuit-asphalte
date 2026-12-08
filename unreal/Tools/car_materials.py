@@ -83,8 +83,9 @@ def glass_material():
     if not _BUILT.get('glass'):
         _BUILT['glass'] = True
         mel.delete_all_material_expressions(m)
-        # Opaque tinted glass: the generated models have no real cabin behind the windows.
-        m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_OPAQUE)
+        # See-through tinted glass (asked for, and needed for the driver's view). The cabin is
+        # built in game (dashboard, seats, wheel), so the windows do not show an empty shell.
+        m.set_editor_property('blend_mode', unreal.BlendMode.BLEND_TRANSLUCENT)
         m.set_editor_property('two_sided', True)
         try:
             m.set_editor_property('translucency_lighting_mode',
@@ -95,6 +96,7 @@ def glass_material():
         c.set_editor_property('parameter_name', 'GlassTint')
         c.set_editor_property('default_value', unreal.LinearColor(.015, .02, .025, 1))
         mel.connect_material_property(c, '', unreal.MaterialProperty.MP_BASE_COLOR)
+        _scalar(m, 'GlassOpacity', .5, unreal.MaterialProperty.MP_OPACITY, 200)
         _const(m, .85, unreal.MaterialProperty.MP_METALLIC, 300)
         _const(m, .03, unreal.MaterialProperty.MP_ROUGHNESS, 400)
         _usage(m)
