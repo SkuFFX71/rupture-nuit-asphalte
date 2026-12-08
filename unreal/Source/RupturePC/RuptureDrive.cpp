@@ -285,6 +285,8 @@ void ARuptureDrivePawn::ApplyModel(){
  if(!bHasWheelRig)FitCar(Visual,Traffic->GetModel(CarIndex),-73,Traffic->ModelYawOffset);
  if(!bSmokeTest){RefreshSpec();ApplyPaint();}
  BuildCockpit();
+ for(UMeshComponent* Body:{static_cast<UMeshComponent*>(Visual.Get()),static_cast<UMeshComponent*>(AnimatedVisual.Get())})
+  if(Body)Body->SetOwnerNoSee(bCockpitView&&Body->GetMaterialIndex(TEXT("Glass"))==INDEX_NONE);
 }
 UStaticMeshComponent* ARuptureDrivePawn::CockpitPart(USceneComponent* Parent,UStaticMesh* Shape,const FVector& Where,const FVector& SizeCm,const FRotator& Rot,const FLinearColor& Color){
  UStaticMeshComponent* P=NewObject<UStaticMeshComponent>(this);P->SetupAttachment(Parent);P->SetStaticMesh(Shape);
@@ -354,6 +356,10 @@ void ARuptureDrivePawn::UpdateBrakeLights(){
 void ARuptureDrivePawn::ToggleView(){
  if(IsOnFoot()||bMenuOpen||bShowroom)return;
  bCockpitView=!bCockpitView;CockpitYaw=CockpitPitch=0;
+ // Cars without a see-through glass slot (older models): hide the shell from the driver's eyes,
+ // so the dashboard, the wheel and the road stay visible.
+ for(UMeshComponent* Body:{static_cast<UMeshComponent*>(Visual.Get()),static_cast<UMeshComponent*>(AnimatedVisual.Get())})
+  if(Body)Body->SetOwnerNoSee(bCockpitView&&Body->GetMaterialIndex(TEXT("Glass"))==INDEX_NONE);
  CockpitCamera->SetActive(bCockpitView);Camera->SetActive(!bCockpitView);
  if(APlayerController* PC=Cast<APlayerController>(GetController()))PC->SetViewTarget(this);
 }
@@ -1260,7 +1266,7 @@ void ARuptureDrivePawn::RefreshSpec(){
 void ARuptureDrivePawn::SetTuning(const FString& Car,const FRuptureTuning& T){Tunings.Add(Car,T);if(Car==VehicleName())RefreshSpec();}
 UStaticMesh* ARuptureDrivePawn::GetCubeMesh()const{return CubeMesh;}
 void ARuptureDrivePawn::EnterShowroom(const FTransform& Where){
- if(bCockpitView){bCockpitView=false;CockpitCamera->SetActive(false);Camera->SetActive(true);}
+ if(bCockpitView){bCockpitView=false;CockpitCamera->SetActive(false);Camera->SetActive(true);if(Visual)Visual->SetOwnerNoSee(false);if(AnimatedVisual)AnimatedVisual->SetOwnerNoSee(false);}
  bShowroom=true;Throttle=Reverse=Steering=0;bHand=false;
  Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);
  SetActorTransform(Where,false,nullptr,ETeleportType::TeleportPhysics);
