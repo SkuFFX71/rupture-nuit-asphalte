@@ -309,7 +309,7 @@ private:
  void TravelToDestination();
  bool bTravelPending=false;
  FTransform BeforeTravel;
- float Throttle=0,Reverse=0,Steering=0,LookX=0,LookY=0,Orbit=0,Pitch=-13,SteerAngle=0;
+ float Throttle=0,Reverse=0,Steering=0,LookX=0,LookY=0,Orbit=0,Pitch=-13,SteerAngle=0,CameraIdle=0;
  bool bHand=false;
  int32 CarIndex=0;
  FTransform Respawn;

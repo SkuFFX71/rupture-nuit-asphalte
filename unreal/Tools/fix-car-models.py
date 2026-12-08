@@ -62,11 +62,17 @@ def body_colour(j,binary,tex):
     c=np.concatenate(cols);a=np.concatenate(area)
     return (c*a[:,None]).sum(0)/a.sum()
 
+# Cars whose windows are exactly the colour of the body: windows found from the cabin shape only.
+SHAPE_GLASS=('toyota_gr_supra_a90','toyota-gr-supra-a90')
+CURRENT=''
+
 def glass(j,binary,tex,paint):
     """Move dark upper-cabin triangles of 'Details' into a new 'Glass' material."""
     dm=mat_index(j,'Details')
     if dm is None or mat_index(j,'Glass') is not None:return 0.
-    prims=[(m,p) for m in j['meshes'] for p in m['primitives'] if p.get('material')==dm]
+    # Shape-only cars: their black panes were taken for paint, so look in the paint as well.
+    within=(dm,mat_index(j,'Paint')) if any(n in CURRENT for n in SHAPE_GLASS) else (dm,)
+    prims=[(m,p) for m in j['meshes'] for p in m['primitives'] if p.get('material') in within]
     data=[tri_data(j,binary,p,tex) for _,p in prims]
     C=np.concatenate([d[3] for d in data]);lo,hi=C.min(0),C.max(0)
     total=sum(d[2].sum() for d in data);moved=0.
@@ -99,6 +105,13 @@ def glass(j,binary,tex,paint):
         grow=cand&~sel&on[W].any(1)
         if not grow.any():break
         sel|=grow
+    # Dark cars: the panes are as dark as the body and the search above finds little. Fall back on
+    # the shape: the cabin greenhouse above the belt line, sloped or upright, grey or black.
+    shape_only=any(n in CURRENT for n in SHAPE_GLASS)
+    if shape_only or (area*sel).sum()<.09*area.sum():
+        if shape_only:sel[:]=False
+        shape=(height>.66)&(along<.62)&(nrm[:,1]<.8)&(nrm[:,1]>-.3)&(chroma<50)&(value<max(paint.max()+40,90))
+        sel|=shape
     # Tiny isolated specks are not windows.
     k0=0
     for (m,p),d in zip(prims,data):
@@ -256,6 +269,7 @@ def static_groups(j,binary):
     return groups
 
 def fix(path,rig,preview=None):
+    global CURRENT;CURRENT=path.name
     j,binary=read(path);pm=mat_index(j,'Paint')
     if pm is None:return path.name+': no Paint material (run split-car-paint.py first)',None
     dm=mat_index(j,'Details');tex=texture(j,binary,j['materials'][dm])

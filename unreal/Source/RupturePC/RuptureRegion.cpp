@@ -546,10 +546,10 @@ void ARuptureRegion::Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,E
    }
   };
   FSection Raised=Data->RaisedRoad,Ditch=Data->Ditch;DrapeRelative(Raised);DrapeRelative(Ditch);
-  Add(Raised,RoadMaterial,true,true,true);Add(Ditch,GroundMaterial,true,true,true);
+  Add(Raised,RoadMaterial,true,true,true);Add(Ditch,GroundMaterial,true,true,false);
  }else{
   Add(Data->Ground,GroundMaterial,true,true);Add(Data->Road,RoadMaterial,true,true,true);
-  Add(Data->RaisedRoad,RoadMaterial,true,true,true);Add(Data->Ditch,GroundMaterial,true,true,true);Add(Data->Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
+  Add(Data->RaisedRoad,RoadMaterial,true,true,true);Add(Data->Ditch,GroundMaterial,true,true,false);Add(Data->Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
   Add(Data->Walls,WallMaterial,true);Add(Data->Roof,RoofMaterial,true);
   if(MarkMaterial)Add(Data->Marks,MarkMaterial,false);
  }

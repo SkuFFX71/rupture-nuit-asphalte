@@ -160,6 +160,24 @@ void ARuptureWalker::SetWeapon(int32 Kind,UStaticMesh* Cube,UMaterialInterface* 
  for(UStaticMeshComponent* C:GunParts)if(C)C->DestroyComponent();
  GunParts.Reset();GunLocal.Reset();GunKind=Kind;
  if(Kind<0||!Cube)return;
+ // Real weapons from Unreal's own weapon pack (Content/Weapons), held by the mannequin's HandGrip_R
+ // socket they were made for. The shotgun uses the rifle model until a shotgun model is added.
+ bRealGun=false;
+ if(bManny){
+  const TCHAR* Path=Kind==0?TEXT("/Game/Weapons/Pistol/Meshes/SM_Pistol.SM_Pistol"):TEXT("/Game/Weapons/Rifle/Meshes/SM_Rifle.SM_Rifle");
+  if(UStaticMesh* Real=Cast<UStaticMesh>(StaticLoadObject(UStaticMesh::StaticClass(),nullptr,Path,nullptr,LOAD_NoWarn|LOAD_Quiet))){
+   UStaticMeshComponent* C=NewObject<UStaticMeshComponent>(this);C->SetStaticMesh(Real);
+   C->SetCollisionEnabled(ECollisionEnabled::NoCollision);C->SetCastShadow(true);
+   C->SetupAttachment(Manny,TEXT("HandGrip_R"));C->RegisterComponent();
+   if(Kind==1)C->SetRelativeScale3D(FVector(1.,1.15,1.15));
+   GunParts.Add(C);GunLocal.Add(FTransform::Identity);bRealGun=true;
+   // Barrel: the longest horizontal axis of the model.
+   const FBox B=Real->GetBoundingBox();const FVector E=B.GetExtent();
+   GunAxis=E.X>=E.Y?FVector::ForwardVector:FVector::RightVector;GunReach=FMath::Max(E.X,E.Y)+FMath::Abs(FVector::DotProduct(B.GetCenter(),GunAxis));
+   GunLength=GunReach;
+   return;
+  }
+ }
  // Boxes in centimetres: X forward from the grip, Z up. Engine cube is 100 cm.
  auto Part=[&](FVector Centre,FVector Size,FLinearColor Color){
   UStaticMeshComponent* C=NewObject<UStaticMeshComponent>(this);C->SetupAttachment(Root);C->SetStaticMesh(Cube);
@@ -221,7 +239,12 @@ void ARuptureWalker::Animate(float Dt){
    if(GetWorld()->LineTraceSingleByChannel(Hit,Eye+AimDirection()*200.f,Target,ECC_Visibility,Q))Target=Hit.ImpactPoint;
    Anim->AimPitch=(Target-(GetActorLocation()+FVector(0,0,140))).Rotation().Pitch;
   }
-  if(GunParts.Num()>0){
+  if(bRealGun&&GunParts.Num()>0){
+   // The gun follows the hand; the muzzle is the end of the barrel that points where we aim.
+   const FTransform& G=GunParts[0]->GetComponentTransform();const FVector Axis=G.TransformVectorNoScale(GunAxis);
+   const double Sign=FVector::DotProduct(Axis,bAimPose?AimDirection():GetActorForwardVector())>=0?1.:-1.;
+   GunTip=G.GetLocation()+Axis*Sign*GunReach*G.GetScale3D().X;MuzzleFlash->SetWorldLocation(GunTip);
+  }else if(GunParts.Num()>0){
    const FVector Hand=Manny->GetSocketLocation(TEXT("hand_r"));
    FVector Fwd;
    if(bAimPose){Fwd=AimDirection();const FVector S=FVector::CrossProduct(Fwd,FVector::UpVector).GetSafeNormal();Fwd=Fwd.RotateAngleAxis(-Recoil*(GunKind==1?12.f:GunKind==2?4.f:8.f),S);}

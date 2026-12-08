@@ -365,7 +365,8 @@ void ARuptureDrivePawn::Reset(){
  // Back on the last road driven (within 500 m), otherwise the last safe spot: never inside a building.
  const bool bRoad=bHasRoadTransform&&FVector::Dist2D(LastRoadTransform.GetLocation(),GetActorLocation())<50000.;
  FTransform Target=bTravelPending?BeforeTravel:bRoad?LastRoadTransform:(bHasSafeTransform?LastSafeTransform:Respawn);
- {FTransform Road;if(!bTravelPending&&!bRoad&&IsInsideObstacle()&&NearestRoad(Road))Target=Road;}
+ // Back onto a real traffic lane, facing the right way, when there is one within 300 m.
+ {FTransform Road;if(!bTravelPending&&NearestRoad(Road)&&FVector::Dist2D(Road.GetLocation(),GetActorLocation())<30000.)Target=Road;}
  bTravelPending=false;
  Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);
  SetActorLocationAndRotation(Target.GetLocation(),FRotator(0,Target.Rotator().Yaw,0),false,nullptr,ETeleportType::TeleportPhysics);
@@ -852,6 +853,9 @@ void ARuptureDrivePawn::Tick(float Dt){
    CockpitCamera->SetRelativeRotation(FRotator(CockpitPitch-2.f,CockpitYaw,0));
   }else{
    Orbit=FMath::UnwindDegrees(Orbit+LookX*100*Dt);Pitch=FMath::Clamp(Pitch+LookY*65*Dt,-55.f,5.f);
+   // Hands off the camera for a moment while driving: it swings back behind the car.
+   CameraIdle=FMath::Abs(LookX)+FMath::Abs(LookY)>.02f?0.f:CameraIdle+Dt;
+   if(CameraIdle>1.5f&&Chassis->GetPhysicsLinearVelocity().Size2D()>300.){Orbit=FMath::FInterpTo(Orbit,0.f,Dt,2.2f);Pitch=FMath::FInterpTo(Pitch,-13.f,Dt,1.5f);}
   }
  }
  const float Yaw=GetActorRotation().Yaw;Arm->SetWorldRotation(FRotator(Pitch,Yaw+Orbit,0));

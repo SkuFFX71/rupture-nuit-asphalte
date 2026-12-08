@@ -55,6 +55,7 @@ private:
  bool bLying=false;
  void Animate(float Dt);
  UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> GunParts;
+ bool bRealGun=false;FVector GunAxis=FVector::ForwardVector;double GunReach=20;
  TArray<FTransform> GunLocal; // part transforms in the gun frame (X forward, Z up, cm)
  int32 GunKind=-1;float Recoil=0,AimHold=0,GunLength=20,GaitAmp=0;bool bAimPose=false,bAimInput=false;
  FVector GunTip=FVector::ZeroVector;
