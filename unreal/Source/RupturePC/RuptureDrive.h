@@ -21,10 +21,14 @@ class ARuptureRegion;
 class ARuptureCareer;
 class UMaterialInterface;
 class UWorld;
+class ARuptureStreet;
+class ARuptureWalker;
 
 // Shared helpers (defined in RuptureDrive.cpp).
 RUPTUREPC_API void RuptureFitCar(UStaticMeshComponent* Mesh,UStaticMesh* Asset,float Bottom,float YawOffset);
 RUPTUREPC_API bool RuptureRoadGround(UWorld* World,FVector& Position,AActor* Ignore);
+// Where the player is: the walker when on foot, otherwise the car.
+RUPTUREPC_API FVector RupturePlayerFocus(const UWorld* World);
 class UMeshComponent;
 class UTexture;
 class UAudioComponent;
@@ -74,13 +78,28 @@ public:
  UStaticMesh* GetModel(int32 Index) const;
  USkeletalMesh* GetAnimatedModel(int32 Index) const;
  UFUNCTION(BlueprintCallable,Category="Rupture|Import") static bool ConfigureWorldCollision(UStaticMesh* Mesh);
+ // Street gameplay (RuptureStreet.cpp).
+ AActor* NearestCar(const FVector& P,float MaxDist,int32& OutModel,bool& bHasDriver)const;
+ void TakeCar(AActor* Car,bool bEjectDriver);
+ AActor* SpawnRunner(const FVector& From,const FVector& To);
+ bool ShootPedestrian(const FVector& Start,const FVector& End,FVector& OutHit);
+ void Panic(const FVector& Where,float Radius);
+ int32 CountPedestriansNear(const FVector& Where,float Radius)const;
+ // Pedestrians: Unreal mannequins (Manny / Quinn, varied build) when available, old rig otherwise.
+ USceneComponent* AddHuman(AActor* Actor,USceneComponent* Root);
 private:
+ UPROPERTY() TArray<TObjectPtr<USkeletalMesh>> PedMeshes;
+ bool bPedLoaded=false;
+ void LoadPedestrians();
  struct FAgent {
   TWeakObjectPtr<AActor> Actor;
   FRupturePath Path;
   int32 Segment=0;
   float Along=0, Speed=0, Wait=0, WalkPhase=0;
   bool bPedestrian=false;
+  int32 Model=0;
+  bool bFlee=false;  // running away (gunfire, car-jacking)
+  bool bDead=false;  // shot: lies on the ground
   bool bCrashed=false; // hit by the player: free physics body, no longer follows its route
  };
  TArray<FAgent> Agents;
@@ -112,6 +131,16 @@ public:
  virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
  float SpeedKmh() const;
  FString GearLabel() const;
+ // On foot (RuptureStreet.cpp): walker position and speed when out of the car.
+ bool IsOnFoot() const;
+ bool IsInsideObstacle() const;
+ bool NearestRoad(FTransform& Out) const;
+ FVector PlayerLocation() const;
+ float PlayerKmh() const;
+ ARuptureStreet* GetStreet() const {return Street;}
+ void GetFootInput(float& Fwd,float& Right,float& LX,float& LY,bool& bOutSprint,bool& bOutAim)const{Fwd=MoveForward;Right=SteerInput;LX=LookX;LY=LookY;bOutSprint=bSprint;bOutAim=bAim;}
+ // Takes over another car: teleports the chassis there with that model.
+ void SwapIntoCar(const FTransform& Where,int32 Model);
  // Map put back the right way round at startup: move the car and its respawn points with it.
  void ReflectPlacement(const FMatrix& M){
   // Position and heading only: a reflected transform would give the car a negative scale.
@@ -175,6 +204,18 @@ private:
  FLinearColor PaintColor=FLinearColor::White,RimColor=FLinearColor::Black;
  void ApplyPaint();
  UPROPERTY() TObjectPtr<ARuptureCareer> Career;
+ UPROPERTY() TObjectPtr<ARuptureStreet> Street;
+ float MoveForward=0,SteerInput=0;bool bSprint=false,bAim=false,bWasOnFoot=false;
+ void MoveAxis(float V){MoveForward=FMath::Clamp(V,-1.f,1.f);}
+ void EnterExit();
+ void EnterExitPad();
+ void FirePressed();
+ void FireReleased();
+ void AimOn(){bAim=true;}
+ void AimOff(){bAim=false;}
+ void SprintOn(){bSprint=true;}
+ void SprintOff(){bSprint=false;}
+ void WeaponNext();
  UPROPERTY() TObjectPtr<UStaticMesh> BeaconMesh;
  UPROPERTY() TObjectPtr<UMaterialInterface> BeaconMaterial;
  bool bRaceLock=false,bShowroom=false;
@@ -197,6 +238,17 @@ private:
  UPROPERTY(VisibleAnywhere) TObjectPtr<UPoseableMeshComponent> AnimatedVisual;
  UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> Arm;
  UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
+ // Driver's view: a simple cabin (dashboard, wheel, seats, panels) built around the car's size.
+ UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> CockpitCamera;
+ UPROPERTY() TObjectPtr<USceneComponent> Cockpit;
+ UPROPERTY() TObjectPtr<USceneComponent> WheelPivot;
+ UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> CockpitParts;
+ UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> BrakeLights;
+ void UpdateBrakeLights();
+ bool bCockpitView=false;float CockpitYaw=0,CockpitPitch=0;FVector EyeRest=FVector::ZeroVector;
+ void ToggleView();
+ void BuildCockpit();
+ UStaticMeshComponent* CockpitPart(USceneComponent* Parent,UStaticMesh* Shape,const FVector& Where,const FVector& SizeCm,const FRotator& Rot,const FLinearColor& Color);
  UPROPERTY() TObjectPtr<ARuptureTraffic> Traffic;
  UPROPERTY() TObjectPtr<ARuptureRegion> Region;
  bool bDriveReady=false,bLoadingError=false,bStreamGuard=false;
@@ -246,6 +298,7 @@ private:
  bool bDrowning=false,bOverWater=false;float DrownTime=0;FVector VisualRest=FVector::ZeroVector,AnimatedRest=FVector::ZeroVector;FRotator AnimatedRestRot=FRotator::ZeroRotator;
  // Last position driven on a road: where the car comes back after falling into water.
  FTransform LastRoadTransform;bool bHasRoadTransform=false;
+ float StuckSeconds=0.f;
  FString FlashMessage;float FlashSeconds=0;
  bool bHasSafeTransform=false;
  float LoadingSeconds=0,GroundStableSeconds=0;
@@ -256,20 +309,20 @@ private:
  void TravelToDestination();
  bool bTravelPending=false;
  FTransform BeforeTravel;
- float Throttle=0,Reverse=0,Steering=0,LookX=0,LookY=0,Orbit=0,Pitch=-13,SteerAngle=0;
+ float Throttle=0,Reverse=0,Steering=0,LookX=0,LookY=0,Orbit=0,Pitch=-13,SteerAngle=0,CameraIdle=0;
  bool bHand=false;
  int32 CarIndex=0;
  FTransform Respawn;
  void Gas(float V){Throttle=FMath::Clamp(V,0.f,1.f);}
  void Brake(float V){Reverse=FMath::Clamp(V,0.f,1.f);}
- void Steer(float V){Steering=FMath::Clamp(V,-1.f,1.f);}
+ void Steer(float V){Steering=FMath::Clamp(V,-1.f,1.f);SteerInput=Steering;}
  void OrbitX(float V){LookX=V;}
  void OrbitY(float V){LookY=V;}
  void HandOn(){bHand=true;}
  void HandOff(){bHand=false;}
  void Reset();
  void NextCar();
- void Recenter(){Orbit=0;Pitch=-13;}
+ void Recenter(){Orbit=0;Pitch=-13;CockpitYaw=0;CockpitPitch=0;}
  void ApplyModel();
  int32 ApplySuspension(float Dt,bool bAllowDrive);
  double DriveForce(float Dt,double ForwardSpeed,bool bAllowDrive,bool bBraking);

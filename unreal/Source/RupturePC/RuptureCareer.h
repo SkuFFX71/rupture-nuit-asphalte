@@ -105,6 +105,17 @@ public:
  bool IsBoardOpen() const {return bBoardOpen;}
  bool IsBusy() const {return Phase!=EPhase::Idle||Heat>0;}
  bool LocksPlayer() const;
+ bool IsRacing() const {return Phase==EPhase::Racing||Phase==EPhase::Countdown;}
+ // Street gameplay (RuptureStreet.cpp): money, crimes, police on foot.
+ int32 GetMoney() const;
+ void AddMoney(int32 Amount);
+ int32 GetHeat() const {return Heat;}
+ // Raises the wanted level to at least Stars (1-5), starting a pursuit if needed.
+ void ReportCrime(int32 Stars,const FString& Why);
+ float NearestCopCm(const FVector& Where) const;
+ bool ShootCop(const FVector& Start,const FVector& End,int32 Damage,FVector& OutHit);
+ // Ends a pursuit as an arrest (player down on foot).
+ void Surrender(){if(Heat>0)EndPursuit(true);}
  bool IsCinematic() const;
  void DrawCareerHUD(AHUD* HUD,UCanvas* Canvas);
 
