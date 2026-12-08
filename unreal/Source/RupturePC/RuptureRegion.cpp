@@ -345,13 +345,14 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
     const bool bRaised=FMath::Min(Legs[I].Kind,Legs[J].Kind)<=2;
     for(double T=Start;T<=Start+Len;T+=2.2){
      const double Gap=2.*T*Tan-H2-.4;if(Gap<.5)continue;
+     if(bRaised&&Gap>7.)break; // past 7 m the two roads simply part: ordinary ground between them
      if(bRaised&&T>Start+4.){
       // Raised island: grass on top of a kerb.
       const FVector2D C=N+Bis*T;const double Hw=Gap*.5-.15;
       const FVector2D A=C-Perp*Hw-Bis*1.1,B=C+Perp*Hw-Bis*1.1,Cc=C+Perp*Hw+Bis*1.1,D=C-Perp*Hw+Bis*1.1;
-      TArray<FVector> Poly;for(const FVector2D& Q:{A,B,Cc,D})Poly.Add(FVector(Q.X,Q.Y,Height(H,Q.X,Q.Y)+.32));
+      TArray<FVector> Poly;for(const FVector2D& Q:{A,B,Cc,D})Poly.Add(FVector(Q.X,Q.Y,Height(H,Q.X,Q.Y)+.2));
       TArray<FVector2D> UV;for(FVector& V:Poly){UV.Add(FVector2D(V.X*.5,-V.Y*.5));V=Co.Point(V);}
-      Data->Island.Polygon(Poly,Co.Normal(FVector::UpVector),UV);for(int32 K=0;K<4;++K)Data->Island.Color[Data->Island.Color.Num()-1-K].R=.32f;
+      Data->Island.Polygon(Poly,Co.Normal(FVector::UpVector),UV);for(int32 K=0;K<4;++K)Data->Island.Color[Data->Island.Color.Num()-1-K].R=.2f;
       MarkRect(Data->Marks,C-Perp*(Gap*.5),Bis,1.15,.12,.33);MarkRect(Data->Marks,C+Perp*(Gap*.5),Bis,1.15,.12,.33);
      }else{
       // Painted hatching (zebra): diagonal bars between two edge lines.
@@ -740,14 +741,14 @@ void ARuptureRegion::Publish(FIntPoint Key,const TSharedPtr<FRuptureRegionData,E
    }
   };
   FSection Raised=Data->RaisedRoad,Ditch=Data->Ditch,Island=Data->Island;DrapeRelative(Raised);DrapeRelative(Ditch);DrapeRelative(Island);
-  Add(Island,IslandMaterial?IslandMaterial.Get():GroundMaterial.Get(),true,true,false);
+  Add(Island,GroundMaterial,true,true,false);
   Add(Raised,RoadMaterial,true,true,true);Add(Ditch,GroundMaterial,true,true,false);
  }else{
   Add(Data->Ground,GroundMaterial,true,true);Add(Data->Road,RoadMaterial,true,true,true);
   Add(Data->RaisedRoad,RoadMaterial,true,true,true);Add(Data->Ditch,GroundMaterial,true,true,false);Add(Data->Gravel,GravelMaterial?GravelMaterial.Get():RoadMaterial.Get(),false);
   Add(Data->Walls,WallMaterial,true);Add(Data->Roof,RoofMaterial,true);
   if(MarkMaterial)Add(Data->Marks,MarkMaterial,false);
-  Add(Data->Island,IslandMaterial?IslandMaterial.Get():GroundMaterial.Get(),true,true,false);
+  Add(Data->Island,GroundMaterial,true,true,false);
   // Declared crops coloured on the ground (the detailed area shows the real fields on its aerial photo).
   for(const auto& F:Data->Fields)if(const TObjectPtr<UMaterialInterface>* M=FieldMaterials.Find(F.Key))Add(F.Value,*M,false);
  }
