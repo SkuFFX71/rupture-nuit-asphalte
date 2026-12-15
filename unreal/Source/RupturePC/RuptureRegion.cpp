@@ -422,6 +422,49 @@ TSharedPtr<FRuptureRegionData,ESPMode::ThreadSafe> BuildChunk(const FString& Fil
   }
  }
 
+ // Outside the declared-crop area (RPG data covers the tiles around Boullerand only), the open
+ // countryside gets fields too: plots of about 200 m between roads, woods and houses, with a typical
+ // Burgundy mix (RPG kinds: 2 wheat, 3 maize, 4 rapeseed, 5 sunflower, 6 barley, 9 bare soil, 0 meadow).
+ if(Data->Crop.Num()!=1000000){
+  FRandomStream FieldRng(int32(GetTypeHash(File))^0x5eed);
+  TArray<uint8> Blocked;Blocked.SetNumZeroed(1000000);
+  auto Stamp=[&](double X0,double Y0,double X1,double Y1){
+   const int32 XA=FMath::Clamp(int32(X0/4.),0,999),XB=FMath::Clamp(int32(X1/4.),0,999),YA=FMath::Clamp(int32(Y0/4.),0,999),YB=FMath::Clamp(int32(Y1/4.),0,999);
+   for(int32 Row=YA;Row<=YB;++Row)FMemory::Memset(Blocked.GetData()+Row*1000+XA,1,XB-XA+1);
+  };
+  // Villages and hamlets: no fields within 22 m of a building, nor on the roads and their verges.
+  for(const FBox2D& Bx:Blocks)Stamp(Bx.Min.X-22,Bx.Min.Y-22,Bx.Max.X+22,Bx.Max.Y+22);
+  for(const FSeg& Sg:RoadSegs){
+   const FVector2D AB=Sg.B-Sg.A;const double L=AB.Size();const double Rad=Sg.Half+4.;
+   for(double T=0;T<=L;T+=3.){const FVector2D Q=Sg.A+AB*(L>0?T/L:0.);Stamp(Q.X-Rad,Q.Y-Rad,Q.X+Rad,Q.Y+Rad);}
+  }
+  // Field seeds on a jittered 200 m grid, each with its crop and row direction.
+  constexpr int32 FG=21;struct FField{FVector2D C;uint8 Kind,Angle;};TArray<FField> Seeds;Seeds.SetNum(FG*FG);
+  const TPair<uint8,float> Mix[]={{2,.30f},{4,.14f},{3,.14f},{6,.12f},{0,.16f},{5,.06f},{9,.08f}};
+  for(int32 J=0;J<FG;++J)for(int32 I=0;I<FG;++I){
+   FField& Fd=Seeds[J*FG+I];Fd.C=FVector2D((I+FieldRng.FRandRange(.15f,.85f))*200.-100.,(J+FieldRng.FRandRange(.15f,.85f))*200.-100.);
+   float Roll=FieldRng.FRand();Fd.Kind=0;for(const auto& Mx:Mix){if(Roll<Mx.Value){Fd.Kind=Mx.Key;break;}Roll-=Mx.Value;}
+   Fd.Angle=uint8(FieldRng.RandRange(0,255));
+  }
+  Data->Crop.SetNumZeroed(1000000);Data->CropAngle.SetNumZeroed(1000000);
+  const bool bHasForest=Data->Forest.Num()==250000;
+  for(int32 Y=0;Y<1000;++Y)for(int32 X=0;X<1000;++X){
+   const int32 Cell4=Y*1000+X;if(Blocked[Cell4])continue;
+   if(bHasForest&&Data->Forest[(Y/2)*500+X/2])continue;
+   const FVector2D Pt(X*4.+2.,Y*4.+2.);
+   const int32 GI=FMath::Clamp(int32((Pt.X+100.)/200.),0,FG-1),GJ=FMath::Clamp(int32((Pt.Y+100.)/200.),0,FG-1);
+   double Best=1e18,Second=1e18;int32 Pick=-1;
+   for(int32 DJ=-1;DJ<=1;++DJ)for(int32 DI=-1;DI<=1;++DI){
+    const int32 I=GI+DI,J=GJ+DJ;if(I<0||J<0||I>=FG||J>=FG)continue;
+    const double D2=FVector2D::DistSquared(Pt,Seeds[J*FG+I].C);
+    if(D2<Best){Second=Best;Best=D2;Pick=J*FG+I;}else if(D2<Second)Second=D2;
+   }
+   // A grass strip of about 4 m between neighbouring plots.
+   if(Pick<0||FMath::Sqrt(Second)-FMath::Sqrt(Best)<4.)continue;
+   Data->Crop[Cell4]=Seeds[Pick].Kind;Data->CropAngle[Cell4]=Seeds[Pick].Angle;
+  }
+ }
+
  // Countryside vegetation: woods from low-frequency noise, isolated trees, hedges along roads.
  {
   FRandomStream Rng(int32(GetTypeHash(File)));

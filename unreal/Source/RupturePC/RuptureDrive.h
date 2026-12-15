@@ -329,6 +329,7 @@ private:
  int32 ForwardGear=1;
  // Stopped with no pedal: neutral and handbrake on all four wheels, released by either pedal.
  bool bParked=false;float StillSeconds=0;
+ float SteerInput=0.f; // smoothed steering stick
  float EngineRpm=850.f,ShiftTime=0.f;
  bool bReverseGear=false;
  struct FVisualWheel {

@@ -164,16 +164,32 @@ void ARuptureWalker::SetWeapon(int32 Kind,UStaticMesh* Cube,UMaterialInterface* 
  // socket they were made for. The shotgun uses the rifle model until a shotgun model is added.
  bRealGun=false;
  if(bManny){
-  const TCHAR* Path=Kind==0?TEXT("/Game/Weapons/Pistol/Meshes/SM_Pistol.SM_Pistol"):TEXT("/Game/Weapons/Rifle/Meshes/SM_Rifle.SM_Rifle");
-  if(UStaticMesh* Real=Cast<UStaticMesh>(StaticLoadObject(UStaticMesh::StaticClass(),nullptr,Path,nullptr,LOAD_NoWarn|LOAD_Quiet))){
+  auto Load=[](const TCHAR* P){return Cast<UStaticMesh>(StaticLoadObject(UStaticMesh::StaticClass(),nullptr,P,nullptr,LOAD_NoWarn|LOAD_Quiet));};
+  UStaticMesh* Rifle=Load(TEXT("/Game/Weapons/Rifle/Meshes/SM_Rifle.SM_Rifle"));
+  UStaticMesh* Shotgun=Kind==1?Load(TEXT("/Game/Weapons/Shotgun/SM_Shotgun.SM_Shotgun")):nullptr;
+  UStaticMesh* Real=Kind==0?Load(TEXT("/Game/Weapons/Pistol/Meshes/SM_Pistol.SM_Pistol")):Shotgun?Shotgun:Rifle;
+  if(Real){
    UStaticMeshComponent* C=NewObject<UStaticMeshComponent>(this);C->SetStaticMesh(Real);
    C->SetCollisionEnabled(ECollisionEnabled::NoCollision);C->SetCastShadow(true);
    C->SetupAttachment(Manny,TEXT("HandGrip_R"));C->RegisterComponent();
-   if(Kind==1)C->SetRelativeScale3D(FVector(1.,1.15,1.15));
+   if(Shotgun&&Rifle){
+    // The pump shotgun is our own model (Tools/make-shotgun.py): turn it into the rifle's frame,
+    // found from the bounds (barrel = longest axis towards the muzzle, up = height axis).
+    auto Frame=[](const FBox& B,FVector& Fwd,FVector& Up){
+     const FVector E=B.GetExtent(),C=B.GetCenter();
+     const int32 L=E.X>=E.Y&&E.X>=E.Z?0:E.Y>=E.Z?1:2;
+     int32 H=-1;for(int32 A=0;A<3;++A)if(A!=L&&(H<0||E[A]>E[H]))H=A;
+     Fwd=FVector::ZeroVector;Fwd[L]=FMath::Abs(B.Max[L])>=FMath::Abs(B.Min[L])?1.:-1.;
+     Up=FVector::ZeroVector;Up[H]=C[H]>=0?1.:-1.;
+    };
+    FVector RF,RU,SF,SU;Frame(Rifle->GetBoundingBox(),RF,RU);Frame(Shotgun->GetBoundingBox(),SF,SU);
+    const FMatrix ToRifle=FRotationMatrix::MakeFromXZ(RF,RU),FromShotgun=FRotationMatrix::MakeFromXZ(SF,SU);
+    C->SetRelativeRotation((FromShotgun.GetTransposed()*ToRifle).Rotator());
+   }else if(Kind==1)C->SetRelativeScale3D(FVector(1.,1.15,1.15));
    GunParts.Add(C);GunLocal.Add(FTransform::Identity);bRealGun=true;
    // Barrel: the longest horizontal axis of the model.
    const FBox B=Real->GetBoundingBox();const FVector E=B.GetExtent();
-   GunAxis=E.X>=E.Y?FVector::ForwardVector:FVector::RightVector;GunReach=FMath::Max(E.X,E.Y)+FMath::Abs(FVector::DotProduct(B.GetCenter(),GunAxis));
+   GunAxis=E.X>=E.Y&&E.X>=E.Z?FVector::ForwardVector:E.Y>=E.Z?FVector::RightVector:FVector::UpVector;GunReach=FMath::Max3(E.X,E.Y,E.Z)+FMath::Abs(FVector::DotProduct(B.GetCenter(),GunAxis));
    GunLength=GunReach;
    return;
   }

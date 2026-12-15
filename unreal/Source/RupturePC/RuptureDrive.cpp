@@ -285,6 +285,8 @@ void ARuptureDrivePawn::ApplyModel(){
  if(!bHasWheelRig)FitCar(Visual,Traffic->GetModel(CarIndex),-73,Traffic->ModelYawOffset);
  if(!bSmokeTest){RefreshSpec();ApplyPaint();}
  BuildCockpit();
+ for(UMeshComponent* Body:{static_cast<UMeshComponent*>(Visual.Get()),static_cast<UMeshComponent*>(AnimatedVisual.Get())})
+  if(Body)Body->SetOwnerNoSee(bCockpitView&&Body->GetMaterialIndex(TEXT("Glass"))==INDEX_NONE);
 }
 UStaticMeshComponent* ARuptureDrivePawn::CockpitPart(USceneComponent* Parent,UStaticMesh* Shape,const FVector& Where,const FVector& SizeCm,const FRotator& Rot,const FLinearColor& Color){
  UStaticMeshComponent* P=NewObject<UStaticMeshComponent>(this);P->SetupAttachment(Parent);P->SetStaticMesh(Shape);
@@ -354,6 +356,10 @@ void ARuptureDrivePawn::UpdateBrakeLights(){
 void ARuptureDrivePawn::ToggleView(){
  if(IsOnFoot()||bMenuOpen||bShowroom)return;
  bCockpitView=!bCockpitView;CockpitYaw=CockpitPitch=0;
+ // Cars without a see-through glass slot (older models): hide the shell from the driver's eyes,
+ // so the dashboard, the wheel and the road stay visible.
+ for(UMeshComponent* Body:{static_cast<UMeshComponent*>(Visual.Get()),static_cast<UMeshComponent*>(AnimatedVisual.Get())})
+  if(Body)Body->SetOwnerNoSee(bCockpitView&&Body->GetMaterialIndex(TEXT("Glass"))==INDEX_NONE);
  CockpitCamera->SetActive(bCockpitView);Camera->SetActive(!bCockpitView);
  if(APlayerController* PC=Cast<APlayerController>(GetController()))PC->SetViewTarget(this);
 }
@@ -967,13 +973,11 @@ int32 ARuptureDrivePawn::ApplySuspension(float Dt,bool bAllowDrive){
  // Lock reduces with speed, but a sliding car always gets enough lock to counter-steer.
  const FVector LocalVel=GetActorTransform().InverseTransformVectorNoScale(Velocity);
  const float BodySlip=Speed>15.f?FMath::RadiansToDegrees(FMath::Atan2(FMath::Abs(LocalVel.Y),FMath::Max(FMath::Abs(LocalVel.X),1.))):0.f;
+ // Smoothed stick: about 0.25 s to full lock, quicker back to centre (keyboard and pad feel the same).
+ const float SteerRate=(FMath::Abs(Steering)>FMath::Abs(SteerInput)&&Steering*SteerInput>=0.f)?4.f:7.f;
+ SteerInput=FMath::FInterpConstantTo(SteerInput,Steering,Dt,SteerRate);
  const float MaxSteer=FMath::Max(FMath::Max(4.f,33.f/(1.f+Speed/42.f)),FMath::Min(33.f,BodySlip+8.f));
- SteerAngle=FMath::FInterpTo(SteerAngle,Steering*MaxSteer,Dt,10.f);
- // Light stability control: a car rotating while it slides is calmed down (not on the handbrake: drifts stay possible).
- if(!bHand&&Speed>25.f&&BodySlip>6.f){
-  const double Yaw=FVector::DotProduct(Chassis->GetPhysicsAngularVelocityInRadians(),Up);
-  Chassis->AddTorqueInRadians(-Up*Yaw*4.*FMath::Clamp((BodySlip-6.)/14.,0.,1.),NAME_None,true);
- }
+ SteerAngle=FMath::FInterpTo(SteerAngle,SteerInput*MaxSteer,Dt,10.f);
  const bool Braking=Reverse>.02f&&ForwardSpeed>70;
  const double RearDrive=DriveForce(Dt,ForwardSpeed,bAllowDrive,Braking);
  if(Throttle>.02f||Reverse>.02f){bParked=false;StillSeconds=0;}
@@ -1028,6 +1032,21 @@ int32 ARuptureDrivePawn::ApplySuspension(float Dt,bool bAllowDrive){
   // in corners without the car tipping over.
   const FVector RollCentre=Hit.ImpactPoint+Up*FVector::DotProduct(Chassis->GetCenterOfMass()-Hit.ImpactPoint,Up)*.7;
   Chassis->AddForceAtLocation(Force,RollCentre);
+ }
+ // Arcade handling (NFS style): the stick sets how fast the car turns, at any speed, and the car
+ // follows its nose instead of sliding wide. The handbrake loosens the grip for drifts.
+ if(Supports>=2&&!bParked){
+  const double Dir=ForwardSpeed>=0.?1.:-1.;
+  const float Ramp=FMath::Clamp(Speed/25.f,0.f,1.f);
+  const double WantDeg=SteerInput*95.f/(1.f+Speed/190.f)*Ramp*(bHand?1.4f:1.f);
+  const double Yaw=FVector::DotProduct(Chassis->GetPhysicsAngularVelocityInRadians(),Up);
+  Chassis->AddTorqueInRadians(Up*(FMath::DegreesToRadians(WantDeg)*Dir-Yaw)*(bHand?3.:8.),NAME_None,true);
+  const double LatV=FVector::DotProduct(Velocity,Right);
+  if(Speed>12.f){
+   const double K=bHand?.5:5.;
+   // Sideways speed is turned back into forward speed (the car keeps its momentum through the corner).
+   Chassis->AddForce((-Right*LatV*K+Fwd*Dir*FMath::Abs(LatV)*K*(bHand?.2:.55))*Ramp,NAME_None,true);
+  }
  }
  const FVector Horizontal(Velocity.X,Velocity.Y,0.);
  // Air drag: 0.5 * rho * CdA * v^2, in Unreal units (cm, kg).
@@ -1260,7 +1279,7 @@ void ARuptureDrivePawn::RefreshSpec(){
 void ARuptureDrivePawn::SetTuning(const FString& Car,const FRuptureTuning& T){Tunings.Add(Car,T);if(Car==VehicleName())RefreshSpec();}
 UStaticMesh* ARuptureDrivePawn::GetCubeMesh()const{return CubeMesh;}
 void ARuptureDrivePawn::EnterShowroom(const FTransform& Where){
- if(bCockpitView){bCockpitView=false;CockpitCamera->SetActive(false);Camera->SetActive(true);}
+ if(bCockpitView){bCockpitView=false;CockpitCamera->SetActive(false);Camera->SetActive(true);if(Visual)Visual->SetOwnerNoSee(false);if(AnimatedVisual)AnimatedVisual->SetOwnerNoSee(false);}
  bShowroom=true;Throttle=Reverse=Steering=0;bHand=false;
  Chassis->SetSimulatePhysics(false);Chassis->SetEnableGravity(false);
  SetActorTransform(Where,false,nullptr,ETeleportType::TeleportPhysics);
