@@ -1,5 +1,6 @@
 import { buildingMesh } from './building-mesh.js?v=0.5.13';
 import { TRUNK_RADIUS, TRUNK_HEIGHT, TRUNK_CENTER, TRUNK_TOP_RADIUS, TRUNK_SIDES } from './forest.js?v=0.5.10';
+import { deckCollider } from './bridge-decks.js?v=0.5.15-bridge';
 
 const BIN = 32;
 const PHYSICS_CELL = 24;
@@ -94,11 +95,13 @@ export class RegionScenery {
     const revision=region.sceneryRevision,forestRevision=forest?.revision;
     if(state.x===x&&state.z===z&&state.x0===x0&&state.z0===z0&&state.revision===revision&&state.forestRevision===forestRevision)return;
     const next=new Map();
+    const bridgeHandles=new Set();
     const sameOrigin=state.x0===x0&&state.z0===z0;
     const layers=[
       [region.nearbyBuildings(x,z,PHYSICS_RADIUS),facadeCollider],
       [region.nearbyRoadside(x,z,PHYSICS_RADIUS),boxCollider],
       [forest?.nearbyTrunks(x,z,PHYSICS_RADIUS)||[],trunkCollider],
+      [region.nearbyDecks(x,z,PHYSICS_RADIUS),deckCollider],
     ];
     for(const [items,makeCollider] of layers){
       for(const item of items){
@@ -107,18 +110,19 @@ export class RegionScenery {
         const collider=old||vehicle.world.createCollider(makeCollider(vehicle.rapier,item,x0,z0)
           .setFriction(vehicle.config.chassis.bodyFriction));
         next.set(item,collider);
+        if(makeCollider===deckCollider)bridgeHandles.add(collider.handle);
       }
     }
     for(const [item,collider] of state.colliders){
       if(next.get(item)!==collider)vehicle.world.removeCollider(collider,false);
     }
+    vehicle.bridgeHandles=bridgeHandles;
     Object.assign(state,{x,z,x0,z0,revision,forestRevision,colliders:next});
   }
 
-  walkingClear(x,z) {
+  walkingClear(x,z,y=this.region.height(x,z)) {
     const region=this.region;
     if(!region.hasTile(x,z))return false;
-    const y=region.height(x,z);
     return !region.nearbyBuildings(x,z,WALK_RADIUS).some(b=>y+.08<b.y+b.h&&y+1.78>b.y&&footprintBlocksWalker(b,x,z))
       && !region.nearbyRoadside(x,z,WALK_RADIUS).some(b=>boxBlocksWalker(b,x,z,y))
       && !region.forestView?.nearbyTrunks(x,z,WALK_RADIUS).some(tree=>Math.hypot(tree.x-x,tree.z-z)<tree.height*TRUNK_RADIUS+WALK_RADIUS);

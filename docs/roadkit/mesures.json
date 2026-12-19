@@ -1,0 +1,116 @@
+{
+  "a6-avant-jour-exterieur": {
+    "calls": 77,
+    "triangles": 1583416,
+    "cpuMs": 3.4,
+    "softwareFps": 0.5
+  },
+  "a6-avant-jour-cockpit": {
+    "calls": 47,
+    "triangles": 1511678,
+    "cpuMs": 1.5,
+    "softwareFps": 0.5
+  },
+  "a6-avant-nuit-exterieur": {
+    "calls": 76,
+    "triangles": 1581816,
+    "cpuMs": 1.6,
+    "softwareFps": 0.5
+  },
+  "a6-avant-nuit-cockpit": {
+    "calls": 46,
+    "triangles": 1510078,
+    "cpuMs": 1.1,
+    "softwareFps": 0.5
+  },
+  "a6-apres-jour-exterieur": {
+    "calls": 112,
+    "triangles": 1984135,
+    "cpuMs": 2.8,
+    "softwareFps": 0.4
+  },
+  "a6-apres-jour-cockpit": {
+    "calls": 82,
+    "triangles": 1912397,
+    "cpuMs": 1.8,
+    "softwareFps": 0.4
+  },
+  "a6-apres-nuit-exterieur": {
+    "calls": 111,
+    "triangles": 1982535,
+    "cpuMs": 2.3,
+    "softwareFps": 0.3
+  },
+  "a6-apres-nuit-cockpit": {
+    "calls": 81,
+    "triangles": 1910797,
+    "cpuMs": 2.4,
+    "softwareFps": 0.3
+  },
+  "integration": {
+    "lanes": 653,
+    "installed": true,
+    "realistic": 83754,
+    "geometry": true,
+    "intrusions": 0,
+    "metal": true,
+    "concrete": true,
+    "keyboard": true,
+    "controller": true,
+    "keysBefore": 12.250000000001304,
+    "exit": true,
+    "enter": true
+  },
+  "a36-a39-destinations": [
+    [
+      "A36",
+      [
+        "Dijon",
+        "Nancy",
+        "Metz",
+        "Paris"
+      ]
+    ],
+    [
+      "A36",
+      [
+        "Grenoble",
+        "Gen\u00e8ve",
+        "Dole-Choisey"
+      ]
+    ],
+    [
+      "A39",
+      [
+        "Beaune"
+      ]
+    ],
+    [
+      "A39",
+      [
+        "Beaune",
+        "Strasbourg",
+        "Besan\u00e7on",
+        "Dole-Authume"
+      ]
+    ],
+    [
+      "A39",
+      [
+        "Beaune"
+      ]
+    ]
+  ],
+  "a36-a39-jour-exterieur": {
+    "calls": 101,
+    "triangles": 1776251,
+    "cpuMs": 4.3,
+    "softwareFps": 0.3
+  },
+  "a36-a39-jour-cockpit": {
+    "calls": 71,
+    "triangles": 1704513,
+    "cpuMs": 1.7,
+    "softwareFps": 0.3
+  }
+}
